@@ -26,7 +26,7 @@ const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
 
 # "groesse" bestimmt, wie gross das Tier im Gehege gezeichnet wird.
 const TIERE := {
-	"kaninchen": {"name": "Kaninchen", "seltenheit": 0, "farbe": Color(0.82, 0.72, 0.6), "groesse": 0.55},
+	"kaninchen": {"name": "Kaninchen", "seltenheit": 0, "farbe": Color(0.97, 0.97, 0.97), "groesse": 0.75},
 	"ziege": {"name": "Ziege", "seltenheit": 0, "farbe": Color(0.95, 0.93, 0.88), "groesse": 0.75},
 	"ente": {"name": "Ente", "seltenheit": 0, "farbe": Color(0.95, 0.9, 0.3), "groesse": 0.5},
 	"schaf": {"name": "Schaf", "seltenheit": 0, "farbe": Color(1.0, 1.0, 1.0), "groesse": 0.8},
@@ -170,6 +170,9 @@ static func zufallstier(gebiet_index: int) -> String:
 
 ## Zeichnet ein einfaches Platzhalter-Tier (Körper, Kopf, Ohren, Augen).
 static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool) -> void:
+	if art == "kaninchen":
+		_zeichne_kaninchen(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
+		return
 	var daten: Dictionary = TIERE[art]
 	var farbe: Color = daten["farbe"]
 	var g: float = daten["groesse"] * skala
@@ -195,3 +198,81 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 	var s := seltenheit_von(art)
 	if s > 0:
 		ziel.draw_circle(pos + Vector2(0, -koerper - kopf - 6.0), 4.0, SELTENHEIT_FARBEN[s])
+
+
+## Füllt eine (gedrehte) Ellipse.
+static func _ellipse(ziel: CanvasItem, mitte: Vector2, rx: float, ry: float, farbe: Color, winkel := 0.0) -> void:
+	var punkte := PackedVector2Array()
+	for i in 24:
+		var a := TAU * i / 24.0
+		punkte.append(mitte + Vector2(cos(a) * rx, sin(a) * ry).rotated(winkel))
+	ziel.draw_colored_polygon(punkte, farbe)
+
+
+## Ellipse mit dunklem Rand.
+static func _ellipse_rand(ziel: CanvasItem, mitte: Vector2, rx: float, ry: float, farbe: Color, rand: Color, dicke: float, winkel := 0.0) -> void:
+	_ellipse(ziel, mitte, rx + dicke, ry + dicke, rand, winkel)
+	_ellipse(ziel, mitte, rx, ry, farbe, winkel)
+
+
+## Ein niedliches, flauschiges Kaninchen (weiß mit graubraunen Flecken).
+static func _zeichne_kaninchen(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
+	var s := 14.0 * g
+	var d := -1.0 if blick_links else 1.0
+	var weiss := Color(0.98, 0.98, 0.97)
+	var fleck := Color(0.62, 0.57, 0.52)
+	var rand := Color(0.45, 0.42, 0.4)
+	var rosa := Color(1.0, 0.55, 0.7)
+	var dicke: float = max(1.0, s * 0.08)
+	# Schatten
+	_ellipse(ziel, pos + Vector2(0, s * 0.95), s * 1.0, s * 0.3, Color(0, 0, 0, 0.18))
+	# Puschelschwanz
+	var schwanz := pos + Vector2(-d * s * 0.85, s * 0.25)
+	ziel.draw_circle(schwanz, s * 0.36 + dicke, rand)
+	ziel.draw_circle(schwanz, s * 0.36, weiss)
+	for i in 5:
+		var a := TAU * i / 5.0
+		ziel.draw_circle(schwanz + Vector2(cos(a), sin(a)) * s * 0.3, s * 0.12, weiss)
+	# Körper mit Fleck
+	_ellipse_rand(ziel, pos + Vector2(0, s * 0.2), s * 0.8, s * 0.75, weiss, rand, dicke)
+	_ellipse(ziel, pos + Vector2(-d * s * 0.32, s * 0.12), s * 0.42, s * 0.38, fleck)
+	# Pfoten
+	for x in [-0.32, 0.32]:
+		_ellipse_rand(ziel, pos + Vector2(s * x + d * s * 0.1, s * 0.88), s * 0.24, s * 0.15, weiss, rand, dicke * 0.8)
+	# Kopf-Position
+	var kopf := pos + Vector2(d * s * 0.25, -s * 0.7)
+	var kr := s * 0.62
+	# Lange Ohren mit dunklen Spitzen (hinter dem Kopf)
+	for seite in [-1.0, 1.0]:
+		var winkel: float = seite * 0.28 + d * 0.12
+		var basis: Vector2 = kopf + Vector2(seite * kr * 0.42, -kr * 0.55)
+		var richtung := Vector2(0, -1).rotated(winkel)
+		var mitte := basis + richtung * s * 0.55
+		_ellipse_rand(ziel, mitte, s * 0.17, s * 0.62, weiss, rand, dicke, winkel)
+		_ellipse(ziel, mitte + richtung * s * 0.42, s * 0.14, s * 0.22, fleck, winkel)
+		_ellipse(ziel, mitte + richtung * s * 0.02, s * 0.07, s * 0.36, Color(1.0, 0.8, 0.85), winkel)
+	# Kopf, flauschig
+	ziel.draw_circle(kopf, kr + dicke, rand)
+	ziel.draw_circle(kopf, kr, weiss)
+	for i in 7:
+		var a := PI * 0.15 + PI * 0.7 * i / 6.0
+		ziel.draw_circle(kopf + Vector2(cos(a), sin(a)) * kr * 0.85, kr * 0.22, weiss)
+	# Fleck um ein Auge
+	_ellipse(ziel, kopf + Vector2(-d * kr * 0.38, -kr * 0.12), kr * 0.38, kr * 0.32, fleck, -0.3 * d)
+	# Große Augen mit Glanzpunkt
+	for seite in [-1.0, 1.0]:
+		var auge: Vector2 = kopf + Vector2(d * kr * 0.12 + seite * kr * 0.36, -kr * 0.1)
+		ziel.draw_circle(auge, kr * 0.2, Color(0.08, 0.08, 0.1))
+		ziel.draw_circle(auge + Vector2(-kr * 0.06, -kr * 0.07), kr * 0.07, Color.WHITE)
+	# Bäckchen
+	for seite in [-1.0, 1.0]:
+		ziel.draw_circle(kopf + Vector2(d * kr * 0.12 + seite * kr * 0.55, kr * 0.25), kr * 0.13, Color(1.0, 0.6, 0.7, 0.45))
+	# Nase, Zähne und Schnurrhaare
+	var nase := kopf + Vector2(d * kr * 0.12, kr * 0.22)
+	ziel.draw_colored_polygon(PackedVector2Array([nase + Vector2(-kr * 0.12, -kr * 0.06), nase + Vector2(kr * 0.12, -kr * 0.06), nase + Vector2(0, kr * 0.08)]), rosa)
+	ziel.draw_rect(Rect2(nase + Vector2(-kr * 0.09, kr * 0.13), Vector2(kr * 0.18, kr * 0.16)), Color.WHITE)
+	ziel.draw_line(nase + Vector2(0, kr * 0.13), nase + Vector2(0, kr * 0.29), rand, max(1.0, dicke * 0.5))
+	if s > 8.0:
+		for seite in [-1.0, 1.0]:
+			for k in [-0.08, 0.06]:
+				ziel.draw_line(nase + Vector2(seite * kr * 0.2, kr * 0.04), nase + Vector2(seite * kr * 0.75, kr * (0.04 + k * 2.0)), Color(0.5, 0.5, 0.5, 0.8), 1.0)
