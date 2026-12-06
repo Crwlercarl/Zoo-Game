@@ -8,6 +8,8 @@ const KACHEL := 64
 const GRAS := 0
 const WEG := 1
 const GEHEGE := 2
+const STAND := 3
+const STAND_GROESSE := 2
 const GEHEGE_GROESSE := 4
 const GEHEGE_PLAETZE := 4
 const MAX_GAESTE := 90
@@ -19,6 +21,9 @@ var distanz := PackedInt32Array() # Schritte vom Eingang über Wege (-1 = nicht 
 var baeume := {} # Vector2i -> Größe
 var gehege := {} # Nummer -> {"rect": Rect2i, "tiere": Array}
 var naechste_gehege_nummer := 1
+var staende := {} # Nummer -> {"art": "essen"/"merch", "rect": Rect2i, "verdient": int}
+var stand_karte := PackedInt32Array()
+var naechste_stand_nummer := 1
 var eingang := Vector2i(BREITE / 2, HOEHE - 1)
 var gaeste: Array = []
 var biom := 0 # welche Karte (siehe TierDaten.KARTEN)
@@ -31,6 +36,11 @@ var vorschau_rect := Rect2i()
 var vorschau_ok := false
 # Hervorgehobenes Gehege (z.B. beim Tier einsetzen)
 var markiere_gehege := false
+# Verschieben im Baumenü
+var auswahl := {} # {"typ": "gehege"/"stand"/"weg", "id": Nummer oder Vector2i}
+var zieh_an := false
+var zieh_rect := Rect2i()
+var zieh_ok := false
 
 var _schrift: Font
 
@@ -51,6 +61,12 @@ func neue_karte(neues_biom: int = biom) -> void:
 	kacheln.fill(GRAS)
 	gehege_karte.resize(anzahl)
 	gehege_karte.fill(-1)
+	stand_karte.resize(anzahl)
+	stand_karte.fill(-1)
+	staende.clear()
+	naechste_stand_nummer = 1
+	auswahl = {}
+	zieh_an = false
 	gehege.clear()
 	gaeste.clear()
 	baeume.clear()
@@ -143,17 +159,142 @@ func weg_bauen(p: Vector2i) -> bool:
 
 
 func gehege_rect_bei(p: Vector2i) -> Rect2i:
-	var start := p - Vector2i(GEHEGE_GROESSE / 2, GEHEGE_GROESSE / 2)
-	start.x = clampi(start.x, 0, BREITE - GEHEGE_GROESSE)
-	start.y = clampi(start.y, 0, HOEHE - GEHEGE_GROESSE)
-	return Rect2i(start, Vector2i(GEHEGE_GROESSE, GEHEGE_GROESSE))
+	return rect_bei(p, GEHEGE_GROESSE)
+
+
+## Ein quadratisches Feld der Größe "groesse" rund um die Kachel p.
+func rect_bei(p: Vector2i, groesse: int) -> Rect2i:
+	var start := p - Vector2i(groesse / 2, groesse / 2)
+	start.x = clampi(start.x, 0, BREITE - groesse)
+	start.y = clampi(start.y, 0, HOEHE - groesse)
+	return Rect2i(start, Vector2i(groesse, groesse))
 
 
 func kann_gehege_bauen(r: Rect2i) -> bool:
+	return kann_platzieren(r, {})
+
+
+## Ist das Feld frei? Kacheln, die zum Objekt "ausser" gehören, zählen als frei.
+func kann_platzieren(r: Rect2i, ausser: Dictionary) -> bool:
 	for y in range(r.position.y, r.end.y):
 		for x in range(r.position.x, r.end.x):
-			if kachel(Vector2i(x, y)) != GRAS:
+			var p := Vector2i(x, y)
+			if not in_karte(p):
 				return false
+			if kachel(p) == GRAS:
+				continue
+			if ausser.get("typ") == "gehege" and gehege_karte[idx(p)] == ausser["id"]:
+				continue
+			if ausser.get("typ") == "stand" and stand_karte[idx(p)] == ausser["id"]:
+				continue
+			if ausser.get("typ") == "weg" and p == ausser["id"]:
+				continue
+			return false
+	return true
+
+
+# ---------------------------------------------------------------- Stände
+
+func stand_bauen(r: Rect2i, art: String) -> int:
+	if not kann_platzieren(r, {}):
+		return -1
+	var nummer := naechste_stand_nummer
+	naechste_stand_nummer += 1
+	staende[nummer] = {"art": art, "rect": r, "verdient": 0}
+	_flaeche_setzen(r, STAND, nummer)
+	queue_redraw()
+	return nummer
+
+
+func stand_bei(p: Vector2i) -> int:
+	if not in_karte(p):
+		return -1
+	return stand_karte[idx(p)]
+
+
+## Ein Stand verkauft nur etwas, wenn ein erreichbarer Weg daneben liegt.
+func rect_am_weg(r: Rect2i) -> bool:
+	for x in range(r.position.x, r.end.x):
+		if erreichbar(Vector2i(x, r.position.y - 1)) or erreichbar(Vector2i(x, r.end.y)):
+			return true
+	for y in range(r.position.y, r.end.y):
+		if erreichbar(Vector2i(r.position.x - 1, y)) or erreichbar(Vector2i(r.end.x, y)):
+			return true
+	return false
+
+
+## Jeder neue Gast kauft an jedem Stand am Weg etwas. Gibt das Geld zurück.
+func stand_einnahmen() -> int:
+	var summe := 0
+	for nummer in staende:
+		var stand: Dictionary = staende[nummer]
+		if rect_am_weg(stand["rect"]):
+			var betrag: int = TierDaten.bau_daten(stand["art"])["einnahme"]
+			stand["verdient"] += betrag
+			summe += betrag
+	return summe
+
+
+func _flaeche_setzen(r: Rect2i, art: int, nummer: int) -> void:
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			var p := Vector2i(x, y)
+			_setze(p, art)
+			gehege_karte[idx(p)] = nummer if art == GEHEGE else -1
+			stand_karte[idx(p)] = nummer if art == STAND else -1
+			baeume.erase(p)
+
+
+# ---------------------------------------------------------------- Verschieben
+
+## Was steht auf dieser Kachel? Leeres Dictionary = nichts Verschiebbares.
+func objekt_bei(p: Vector2i) -> Dictionary:
+	if gehege_bei(p) >= 0:
+		return {"typ": "gehege", "id": gehege_bei(p)}
+	if stand_bei(p) >= 0:
+		return {"typ": "stand", "id": stand_bei(p)}
+	if kachel(p) == WEG and not ist_tor_oder_eingang(p):
+		return {"typ": "weg", "id": p}
+	return {}
+
+
+func objekt_rect(obj: Dictionary) -> Rect2i:
+	match obj.get("typ", ""):
+		"gehege":
+			return gehege[obj["id"]]["rect"]
+		"stand":
+			return staende[obj["id"]]["rect"]
+		"weg":
+			return Rect2i(obj["id"], Vector2i.ONE)
+	return Rect2i()
+
+
+## Verschiebt ein Objekt so, dass seine linke obere Ecke bei "ziel" liegt.
+func verschieben(obj: Dictionary, ziel: Vector2i) -> bool:
+	var alt := objekt_rect(obj)
+	var neu := Rect2i(ziel, alt.size)
+	if neu.position == alt.position or not kann_platzieren(neu, obj):
+		return false
+	match obj["typ"]:
+		"gehege":
+			_flaeche_setzen(alt, GRAS, -1)
+			_flaeche_setzen(neu, GEHEGE, obj["id"])
+			gehege[obj["id"]]["rect"] = neu
+			var versatz := Vector2(neu.position - alt.position) * KACHEL
+			for tier in gehege[obj["id"]]["tiere"]:
+				tier["pos"] += versatz
+				tier["ziel"] += versatz
+		"stand":
+			_flaeche_setzen(alt, GRAS, -1)
+			_flaeche_setzen(neu, STAND, obj["id"])
+			staende[obj["id"]]["rect"] = neu
+		"weg":
+			_setze(alt.position, GRAS)
+			_setze(neu.position, WEG)
+			baeume.erase(neu.position)
+			obj["id"] = neu.position
+	berechne_distanz()
+	queue_redraw()
 	return true
 
 
@@ -163,12 +304,7 @@ func gehege_bauen(r: Rect2i) -> int:
 	var nummer := naechste_gehege_nummer
 	naechste_gehege_nummer += 1
 	gehege[nummer] = {"rect": r, "tiere": []}
-	for y in range(r.position.y, r.end.y):
-		for x in range(r.position.x, r.end.x):
-			var p := Vector2i(x, y)
-			_setze(p, GEHEGE)
-			gehege_karte[idx(p)] = nummer
-			baeume.erase(p)
+	_flaeche_setzen(r, GEHEGE, nummer)
 	queue_redraw()
 	return nummer
 
@@ -204,6 +340,13 @@ func abreissen(p: Vector2i) -> Dictionary:
 		gehege.erase(nummer)
 		queue_redraw()
 		return {"was": "gehege", "tiere": arten}
+	if art == STAND:
+		var nummer := stand_bei(p)
+		var stand_art: String = staende[nummer]["art"]
+		_flaeche_setzen(staende[nummer]["rect"], GRAS, -1)
+		staende.erase(nummer)
+		queue_redraw()
+		return {"was": "stand", "art": stand_art}
 	if baeume.has(p):
 		baeume.erase(p)
 		queue_redraw()
@@ -408,11 +551,13 @@ func _draw() -> void:
 						draw_rect(Rect2(r.position + Vector2(KACHEL - 5, 0), Vector2(5, KACHEL)), weg_rand)
 					if distanz[idx(p)] < 0:
 						draw_rect(r, Color(0.8, 0.1, 0.1, 0.25))
-				GEHEGE:
+				GEHEGE, STAND:
 					draw_rect(r, gras_hell)
-	# Gehege
+	# Gehege und Stände
 	for nummer in gehege:
 		_zeichne_gehege(nummer)
+	for nummer in staende:
+		_zeichne_stand(nummer)
 	# Bäume
 	var krone: Color = karte["baum"][0]
 	var krone2: Color = karte["baum"][1]
@@ -461,8 +606,19 @@ func _draw() -> void:
 		draw_rect(vr, farbe)
 		draw_rect(vr, farbe * Color(1, 1, 1, 2.5), false, 4.0)
 		if vorschau_ok:
-			draw_string(_schrift, vr.position + Vector2(0, vr.size.y / 2), "Nochmal tippen zum Bauen",
+			draw_string(_schrift, vr.position + Vector2(0, vr.size.y / 2), "Nochmal tippen",
 				HORIZONTAL_ALIGNMENT_CENTER, vr.size.x, 20, Color.WHITE)
+	# Auswahl zum Verschieben
+	if not auswahl.is_empty():
+		var ar := objekt_rect(auswahl)
+		var apr := Rect2(Vector2(ar.position) * KACHEL, Vector2(ar.size) * KACHEL).grow(4)
+		var puls := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 150.0)
+		draw_rect(apr, Color(1.0, 0.85, 0.2, puls), false, 6.0)
+	if zieh_an:
+		var farbe := Color(0.2, 1.0, 0.3, 0.4) if zieh_ok else Color(1.0, 0.2, 0.2, 0.4)
+		var zr := Rect2(Vector2(zieh_rect.position) * KACHEL, Vector2(zieh_rect.size) * KACHEL)
+		draw_rect(zr, farbe)
+		draw_rect(zr, farbe * Color(1, 1, 1, 2.2), false, 4.0)
 
 
 func _zeichne_tor(p: Vector2i, text: String, offen: bool) -> void:
@@ -485,6 +641,28 @@ func _zeichne_tor(p: Vector2i, text: String, offen: bool) -> void:
 	var schild := m - aussen * (54.0 if aussen.x == 0 else breite / 2 + 40)
 	draw_rect(Rect2(schild - Vector2(breite / 2, 14), Vector2(breite, 26)), Color(0.75, 0.2, 0.15, 0.9) if offen else Color(0.3, 0.3, 0.3, 0.9))
 	draw_string(_schrift, schild + Vector2(-breite / 2, 6), text, HORIZONTAL_ALIGNMENT_CENTER, breite, 16, Color.WHITE)
+
+
+func _zeichne_stand(nummer: int) -> void:
+	var stand: Dictionary = staende[nummer]
+	var r: Rect2i = stand["rect"]
+	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL).grow(-6)
+	var daten := TierDaten.bau_daten(stand["art"])
+	var farbe: Color = daten["farbe"]
+	# Schatten und Theke
+	draw_rect(Rect2(pr.position + Vector2(6, 8), pr.size), Color(0, 0, 0, 0.2))
+	draw_rect(Rect2(pr.position + Vector2(0, pr.size.y * 0.4), Vector2(pr.size.x, pr.size.y * 0.6)), Color(0.72, 0.5, 0.3))
+	draw_rect(Rect2(pr.position + Vector2(8, pr.size.y * 0.5), Vector2(pr.size.x - 16, pr.size.y * 0.25)), Color(0.95, 0.9, 0.8))
+	# Gestreiftes Dach
+	var streifen := 6
+	var breite := pr.size.x / streifen
+	for i in streifen:
+		var f := farbe if i % 2 == 0 else Color.WHITE
+		draw_rect(Rect2(pr.position + Vector2(i * breite, 0), Vector2(breite, pr.size.y * 0.4)), f)
+	draw_string(_schrift, pr.position + Vector2(0, pr.size.y - 10), daten["schild"], HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color(0.25, 0.12, 0.05))
+	if not rect_am_weg(r):
+		draw_rect(Rect2(pr.position + Vector2(0, -26), Vector2(pr.size.x, 22)), Color(0.8, 0.1, 0.1, 0.9))
+		draw_string(_schrift, pr.position + Vector2(0, -9), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color.WHITE)
 
 
 func _zeichne_gehege(nummer: int) -> void:
@@ -545,7 +723,11 @@ func als_daten() -> Dictionary:
 	var baum_liste := []
 	for p in baeume:
 		baum_liste.append([p.x, p.y, baeume[p]])
-	return {"wege": wege, "gehege": liste, "baeume": baum_liste}
+	var stand_liste := []
+	for nummer in staende:
+		var sr: Rect2i = staende[nummer]["rect"]
+		stand_liste.append({"x": sr.position.x, "y": sr.position.y, "art": staende[nummer]["art"], "verdient": staende[nummer]["verdient"]})
+	return {"wege": wege, "gehege": liste, "baeume": baum_liste, "staende": stand_liste}
 
 
 ## Lädt die Karte. Gibt Tiere zurück, die hier nicht leben können.
@@ -564,6 +746,13 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 			for art in g["tiere"]:
 				if TierDaten.TIERE.has(art) and not tier_einsetzen(nummer, art):
 					abgelehnt.append(art)
+	for st in d.get("staende", []):
+		var art: String = str(st.get("art", ""))
+		if TierDaten.bau_daten(art).is_empty():
+			continue
+		var nummer := stand_bauen(Rect2i(int(st["x"]), int(st["y"]), STAND_GROESSE, STAND_GROESSE), art)
+		if nummer >= 0:
+			staende[nummer]["verdient"] = int(st.get("verdient", 0))
 	_tore_setzen()
 	berechne_distanz()
 	queue_redraw()

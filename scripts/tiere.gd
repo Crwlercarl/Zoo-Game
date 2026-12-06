@@ -90,6 +90,29 @@ const KARTEN := [
 ]
 
 
+# Alles, was man im Baumenü bauen kann. Neue Bauten einfach hier ergänzen.
+# "groesse" = Kacheln pro Seite, "einnahme" = Geld pro neuem Gast (nur Stände).
+const BAUTEN := [
+	{"id": "weg", "name": "Weg", "preis": 10, "groesse": 1,
+		"text": "Gäste laufen auf Wegen. Wische, um viele auf einmal zu bauen."},
+	{"id": "gehege", "name": "Gehege", "preis": 300, "groesse": 4,
+		"text": "Platz für 4 Tiere. Muss an einem Weg liegen."},
+	{"id": "essen", "name": "Essensstand", "preis": 400, "groesse": 2, "einnahme": 3,
+		"farbe": Color(0.85, 0.2, 0.15), "schild": "SNACKS",
+		"text": "Gäste kaufen Snacks: +3 $ pro Gast. Muss an einem Weg liegen."},
+	{"id": "merch", "name": "Merchstand", "preis": 600, "groesse": 2, "einnahme": 5,
+		"farbe": Color(0.2, 0.4, 0.85), "schild": "SOUVENIRS",
+		"text": "Gäste kaufen Souvenirs: +5 $ pro Gast. Muss an einem Weg liegen."},
+]
+
+
+static func bau_daten(id: String) -> Dictionary:
+	for b in BAUTEN:
+		if b["id"] == id:
+			return b
+	return {}
+
+
 ## In welchem Biom (welcher Karte) lebt dieses Tier?
 static func biom_von(art: String) -> int:
 	for i in GEBIETE.size():

@@ -1,8 +1,9 @@
 extends Node2D
 ## Das Hauptspiel: Geld, Expeditionen, Speichern und die Steuerung per Finger.
 
-const WEG_KOSTEN := 10
+const WEG_KOSTEN := 10 # muss zu TierDaten.BAUTEN passen
 const GEHEGE_KOSTEN := 300
+const BAU_MODI := ["bauen", "weg", "gehege", "essen", "merch", "abriss"]
 const EINTRITT := 8
 const START_GELD := 1000
 const SPEICHER_PFAD := "user://spielstand.json"
@@ -35,6 +36,8 @@ var _bewegt := false
 var _zwei_finger := false
 var _letzter_abstand := 0.0
 var _letzte_weg_kachel := Vector2i(-99, -99)
+var _zieht := false # wird gerade ein Objekt gezogen?
+var _zieh_griff := Vector2i.ZERO
 
 
 func _ready() -> void:
@@ -97,7 +100,7 @@ func _process(delta: float) -> void:
 		while _gast_timer_je_karte[i] >= abstand:
 			_gast_timer_je_karte[i] -= abstand
 			if welten[i].gast_spawnen():
-				geld += EINTRITT
+				geld += EINTRITT + welten[i].stand_einnahmen()
 				gaeste_gesamt += 1
 	# Brutstation: Babys kommen in die Kiste
 	for nest in nester:
@@ -257,6 +260,10 @@ func brut_beenden(i: int) -> void:
 func modus_setzen(neuer_modus: String) -> void:
 	modus = neuer_modus
 	welt.vorschau_an = false
+	welt.zieh_an = false
+	_zieht = false
+	if modus != "bauen":
+		welt.auswahl = {}
 	welt.markiere_gehege = modus == "einsetzen"
 	ui.modus_anzeigen(modus)
 
@@ -310,6 +317,10 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 			var nummer: int = welt.gehege_bei(p)
 			if nummer >= 0:
 				ui.zeige_gehege_info(nummer)
+			elif welt.stand_bei(p) >= 0:
+				var stand: Dictionary = welt.staende[welt.stand_bei(p)]
+				var bau := TierDaten.bau_daten(stand["art"])
+				ui.meldung("%s: +%d $ pro Gast, bisher %d $ verdient." % [bau["name"], bau["einnahme"], stand["verdient"]])
 			elif welt.tore.has(p):
 				if freigeschaltet[welt.tore[p]]:
 					karte_wechseln(welt.tore[p])
@@ -319,8 +330,10 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 				karte_wechseln(TierDaten.KARTEN[aktive_karte]["eltern"])
 		"weg":
 			_weg_bauen(p)
-		"gehege":
-			_gehege_tippen(p)
+		"gehege", "essen", "merch":
+			_platzieren(modus, p)
+		"bauen":
+			_verschieben_tippen(p)
 		"abriss":
 			_abreissen(p)
 		"einsetzen":
@@ -337,29 +350,59 @@ func _weg_bauen(p: Vector2i) -> void:
 		geld -= WEG_KOSTEN
 
 
-func _gehege_tippen(p: Vector2i) -> void:
+## Gehege und Stände: erst tippen = Vorschau, nochmal tippen = bauen.
+func _platzieren(bau_id: String, p: Vector2i) -> void:
+	var bau := TierDaten.bau_daten(bau_id)
+	var preis: int = bau["preis"]
 	if welt.vorschau_an and welt.vorschau_ok and welt.vorschau_rect.has_point(p):
-		if geld < GEHEGE_KOSTEN:
-			ui.meldung("Nicht genug Geld für ein Gehege!")
+		if geld < preis:
+			ui.meldung("Nicht genug Geld! %s kostet %d $." % [bau["name"], preis])
 			return
-		var nummer: int = welt.gehege_bauen(welt.vorschau_rect)
+		var nummer: int
+		if bau_id == "gehege":
+			nummer = welt.gehege_bauen(welt.vorschau_rect)
+		else:
+			nummer = welt.stand_bauen(welt.vorschau_rect, bau_id)
 		welt.vorschau_an = false
-		if nummer >= 0:
-			geld -= GEHEGE_KOSTEN
-			if welt.gehege_sichtbar(nummer):
-				ui.meldung("Gehege gebaut! Setze jetzt Tiere aus der Kiste ein.")
-			else:
-				ui.meldung("Gehege gebaut! Verbinde es noch mit einem Weg.")
-			if not kiste.is_empty():
-				modus_setzen("ansehen")
+		if nummer < 0:
+			return
+		geld -= preis
+		if not welt.rect_am_weg(welt.vorschau_rect):
+			ui.meldung("%s gebaut! Jetzt fehlt noch ein Weg daneben." % bau["name"])
+		elif bau_id == "gehege":
+			ui.meldung("Gehege gebaut! Setze jetzt Tiere aus der Kiste ein.")
+		else:
+			ui.meldung("%s gebaut! Jeder neue Gast kauft hier etwas." % bau["name"])
 		return
-	welt.vorschau_rect = welt.gehege_rect_bei(p)
-	welt.vorschau_ok = welt.kann_gehege_bauen(welt.vorschau_rect)
+	welt.vorschau_rect = welt.rect_bei(p, bau["groesse"])
+	welt.vorschau_ok = welt.kann_platzieren(welt.vorschau_rect, {})
 	welt.vorschau_an = true
 	if not welt.vorschau_ok:
-		ui.meldung("Hier ist kein Platz. Gehege brauchen 4x4 freie Wiese.")
-	elif geld < GEHEGE_KOSTEN:
-		ui.meldung("Ein Gehege kostet %d $." % GEHEGE_KOSTEN)
+		ui.meldung("Hier ist kein Platz. %s braucht %dx%d freie Wiese." % [bau["name"], bau["groesse"], bau["groesse"]])
+	elif geld < preis:
+		ui.meldung("%s kostet %d $." % [bau["name"], preis])
+
+
+## Verschiebe-Modus: Tippe etwas an, dann tippe dorthin, wo es hin soll (oder ziehe es).
+func _verschieben_tippen(p: Vector2i) -> void:
+	var obj: Dictionary = welt.objekt_bei(p)
+	if not welt.auswahl.is_empty():
+		var rect: Rect2i = welt.objekt_rect(welt.auswahl)
+		if rect.has_point(p):
+			welt.auswahl = {}
+			return
+		if obj.is_empty():
+			var ziel: Rect2i = welt.rect_bei(p, rect.size.x)
+			if welt.verschieben(welt.auswahl, ziel.position):
+				ui.meldung("Verschoben!", 1.5)
+			else:
+				ui.meldung("Dort ist kein Platz.")
+			return
+	if obj.is_empty():
+		ui.meldung("Tippe auf ein Gehege, einen Stand oder einen Weg, um es zu verschieben.")
+		return
+	welt.auswahl = obj
+	ui.meldung("Ausgewählt. Tippe auf eine freie Stelle oder ziehe es dorthin.", 3.0)
 
 
 func _abreissen(p: Vector2i) -> void:
@@ -373,6 +416,8 @@ func _abreissen(p: Vector2i) -> void:
 		kiste.append_array(ergebnis["tiere"])
 		if not ergebnis["tiere"].is_empty():
 			ui.meldung("Die Tiere sind zurück in der Kiste.")
+	elif ergebnis.get("was") == "stand":
+		geld += int(TierDaten.bau_daten(ergebnis["art"])["preis"]) / 2
 
 
 func _einsetzen(p: Vector2i) -> void:
@@ -443,13 +488,31 @@ func _unhandled_input(event: InputEvent) -> void:
 				_bewegt = false
 				_zwei_finger = false
 				_letzte_weg_kachel = Vector2i(-99, -99)
+				# Ausgewähltes Objekt anfassen zum Ziehen
+				if modus == "bauen" and not welt.auswahl.is_empty():
+					var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(event.position))
+					var rect: Rect2i = welt.objekt_rect(welt.auswahl)
+					if rect.has_point(p):
+						_zieht = true
+						_zieh_griff = p - rect.position
 			elif _finger.size() == 2:
 				_zwei_finger = true
+				_zieht = false
+				welt.zieh_an = false
 				_letzter_abstand = _finger_abstand()
 		else:
 			if not _finger.has(event.index):
 				return
 			_finger.erase(event.index)
+			if _zieht:
+				_zieht = false
+				if welt.zieh_an:
+					welt.zieh_an = false
+					if welt.zieh_ok and welt.verschieben(welt.auswahl, welt.zieh_rect.position):
+						ui.meldung("Verschoben!", 1.5)
+					elif not welt.zieh_ok:
+						ui.meldung("Dort ist kein Platz.")
+					return
 			if _finger.is_empty() and not _bewegt and not _zwei_finger:
 				_tippen(event.position)
 			if _finger.size() == 1:
@@ -471,7 +534,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				if modus == "weg":
 					_weg_malen(_start_pos)
 			if _bewegt:
-				if modus == "weg":
+				if _zieht:
+					var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(event.position))
+					var groesse: Vector2i = welt.objekt_rect(welt.auswahl).size
+					welt.zieh_rect = Rect2i(p - _zieh_griff, groesse)
+					welt.zieh_ok = welt.kann_platzieren(welt.zieh_rect, welt.auswahl)
+					welt.zieh_an = true
+				elif modus == "weg":
 					_weg_malen(event.position)
 				else:
 					kamera.position -= event.relative / kamera.zoom

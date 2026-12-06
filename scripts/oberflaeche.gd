@@ -28,6 +28,8 @@ var meldung_label: Label
 var meldung_zeit := 0.0
 
 var modus_knoepfe := {}
+var bau_leiste: PanelContainer
+var bau_knoepfe := {}
 var kiste_knopf: Button
 var fenster: Array[Control] = []
 
@@ -210,13 +212,15 @@ func _baue_untere_leiste() -> void:
 	var gruppe := ButtonGroup.new()
 	var modi := [
 		["ansehen", "Ansehen"],
-		["weg", "Weg\n%d $" % spiel.WEG_KOSTEN],
-		["gehege", "Gehege\n%d $" % spiel.GEHEGE_KOSTEN],
-		["abriss", "Abriss"],
+		["bauen", "Bauen"],
 	]
 	for m in modi:
 		var modus: String = m[0]
-		var b := _knopf(m[1], func(): spiel.modus_setzen(modus))
+		var b := _knopf(m[1], func():
+			if modus == "bauen" and spiel.modus in spiel.BAU_MODI:
+				spiel.modus_setzen("ansehen") # nochmal tippen schließt das Baumenü
+			else:
+				spiel.modus_setzen(modus))
 		b.toggle_mode = true
 		b.button_group = gruppe
 		b.custom_minimum_size = Vector2(100, 76)
@@ -242,6 +246,7 @@ func _baue_untere_leiste() -> void:
 			if kind.custom_minimum_size.x > 100:
 				kind.custom_minimum_size.x = 100
 	reihe.add_child(hilfe)
+	_baue_bau_leiste()
 
 	hinweis_label = _label("", 20)
 	hinweis_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -253,6 +258,37 @@ func _baue_untere_leiste() -> void:
 	hinweis_label.add_theme_constant_override("outline_size", 6)
 	hinweis_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wurzel.add_child(hinweis_label)
+
+
+## Das Baumenü: eine Leiste über der unteren Leiste mit allem, was man bauen kann.
+func _baue_bau_leiste() -> void:
+	bau_leiste = PanelContainer.new()
+	bau_leiste.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	bau_leiste.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bau_leiste.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bau_leiste.position.y -= 98
+	bau_leiste.visible = false
+	wurzel.add_child(bau_leiste)
+	var reihe := HBoxContainer.new()
+	reihe.add_theme_constant_override("separation", 8)
+	bau_leiste.add_child(reihe)
+	var gruppe := ButtonGroup.new()
+	var eintraege := [["bauen", "Verschieben", ""]]
+	for bau in TierDaten.BAUTEN:
+		eintraege.append([bau["id"], bau["name"], "%d $" % bau["preis"]])
+	eintraege.append(["abriss", "Abreißen", "½ zurück"])
+	for e in eintraege:
+		var modus: String = e[0]
+		var b := _knopf(e[1] + ("\n" + e[2] if e[2] != "" else ""), func(): spiel.modus_setzen(modus))
+		b.toggle_mode = true
+		b.button_group = gruppe
+		b.custom_minimum_size = Vector2(130, 70)
+		b.add_theme_font_size_override("font_size", 19)
+		reihe.add_child(b)
+		bau_knoepfe[modus] = b
+	var fertig := _knopf("Fertig", func(): spiel.modus_setzen("ansehen"))
+	fertig.custom_minimum_size = Vector2(100, 70)
+	reihe.add_child(fertig)
 
 
 func _baue_meldung() -> void:
@@ -650,7 +686,7 @@ func _baue_hilfe() -> void:
 	hilfe_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
 	var text := _label(
-		"1.  Baue mit \"Gehege\" ein Gehege direkt neben einen Weg.\n" +
+		"1.  Tippe auf \"Bauen\" und baue ein Gehege direkt neben einen Weg.\n" +
 		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege.\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
 		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
@@ -883,9 +919,19 @@ func meldung(text: String, dauer := 3.0) -> void:
 
 
 func modus_anzeigen(modus: String) -> void:
-	for m in modus_knoepfe:
-		modus_knoepfe[m].set_pressed_no_signal(m == modus)
+	var im_baumenue: bool = modus in spiel.BAU_MODI
+	modus_knoepfe["ansehen"].set_pressed_no_signal(modus == "ansehen")
+	modus_knoepfe["bauen"].set_pressed_no_signal(im_baumenue)
+	bau_leiste.visible = im_baumenue
+	for m in bau_knoepfe:
+		bau_knoepfe[m].set_pressed_no_signal(m == modus)
+	hinweis_label.offset_bottom = -215.0 if im_baumenue else -100.0
+	hinweis_label.offset_top = hinweis_label.offset_bottom - 30.0
 	match modus:
+		"bauen":
+			hinweis_label.text = "Baumenü: Tippe auf Gebautes, um es auszuwählen. Dann tippe dorthin, wo es hin soll, oder ziehe es."
+		"essen", "merch":
+			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg. Nochmal tippen zum Bauen."
 		"ansehen":
 			hinweis_label.text = "Tippe auf ein Gehege, um die Tiere anzusehen."
 		"weg":
@@ -893,7 +939,7 @@ func modus_anzeigen(modus: String) -> void:
 		"gehege":
 			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg."
 		"abriss":
-			hinweis_label.text = "Tippe auf Weg, Gehege oder Baum zum Abreißen (halbes Geld zurück)."
+			hinweis_label.text = "Tippe auf Weg, Gehege, Stand oder Baum zum Abreißen (halbes Geld zurück)."
 		"einsetzen":
 			hinweis_label.text = "Tippe auf ein Gehege mit grünem Rahmen, um das Tier einzusetzen."
 
@@ -903,4 +949,6 @@ func ist_ueber_ui(pos: Vector2) -> bool:
 	for f in fenster:
 		if f.visible:
 			return true
+	if bau_leiste.visible and bau_leiste.get_global_rect().has_point(pos):
+		return true
 	return obere_leiste.get_global_rect().has_point(pos) or untere_leiste.get_global_rect().has_point(pos)

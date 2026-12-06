@@ -7,7 +7,9 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 
 ## So spielst du
 
-1. Baue mit **Gehege** ein Gehege direkt neben einen Weg (einmal tippen = Vorschau, nochmal tippen = bauen).
+1. Tippe auf **Bauen**. Im Baumenü siehst du alles, was du bauen kannst: Wege, Gehege, Essensstände und Merchstände. Baue ein Gehege direkt neben einen Weg (einmal tippen = Vorschau, nochmal tippen = bauen).
+   Mit **Verschieben** tippst du etwas Gebautes an und tippst dann dorthin, wo es hin soll. Du kannst es auch mit dem Finger dorthin ziehen.
+   Stände bringen Geld: Jeder neue Gast kauft an jedem Stand am Weg etwas.
 2. Öffne die **Kiste** und setze deine Tiere ins Gehege.
 3. Gäste kommen durch den Eingang und zahlen Eintritt.
 4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast. Das Tier flitzt sofort los: Tippe es schnell an, um es zu fangen. Jedes Biom hat Tiere in allen vier Seltenheitsstufen.
@@ -20,7 +22,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 Ziel: Sammle alle 27 Tierarten im **Album**.
 
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.
-Im Weg-Modus wischst du über die Wiese, um Wege zu malen.
+Beim Wegebauen wischst du über die Wiese, um Wege zu malen.
 
 ## Das Spiel aufs Handy holen
 
@@ -50,7 +52,7 @@ Dein Spielstand bleibt erhalten.
 
 | Datei | Inhalt |
 |---|---|
-| `scripts/tiere.gd` | Alle Tierarten und Expeditions-Gebiete. Hier kannst du neue Tiere hinzufügen. |
+| `scripts/tiere.gd` | Alle Tierarten, Gebiete, Karten und Bauten. Hier kannst du neue Tiere oder Gebäude hinzufügen. |
 | `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles gezeichnet wird. |
 | `scripts/hauptspiel.gd` | Geld, Preise, Expeditionen, Speichern und Steuerung. |
 | `scripts/oberflaeche.gd` | Knöpfe, Fenster und das Fang-Minispiel. |
