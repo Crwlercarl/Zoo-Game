@@ -176,6 +176,9 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 	if art == "ziege":
 		_zeichne_ziege(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
 		return
+	if art == "schaf":
+		_zeichne_schaf(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
+		return
 	if art == "ente":
 		_zeichne_ente(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
 		return
@@ -413,3 +416,77 @@ static func _zeichne_ziege(ziel: CanvasItem, pos: Vector2, g: float, blick_links
 	var nase := kopf + Vector2(d * kr * 0.08, kr * 0.42)
 	_ellipse_rand(ziel, nase, kr * 0.24, kr * 0.14, Color(0.85, 0.5, 0.55), rand, dicke * 0.7)
 	ziel.draw_arc(nase + Vector2(0, kr * 0.05), kr * 0.28, PI * 0.2, PI * 0.8, 8, rand, max(1.0, dicke * 0.8))
+
+
+## Ein fröhliches, flauschiges Schaf mit dunklem Gesicht und Schlappohren.
+static func _zeichne_schaf(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
+	var s := 14.0 * g
+	var d := -1.0 if blick_links else 1.0
+	var rand := Color(0.18, 0.2, 0.26)
+	var dicke: float = max(1.0, s * 0.07)
+	var wolle := Color(0.98, 0.96, 0.9)
+	var wolle_schatten := Color(0.78, 0.82, 0.88)
+	var gesicht := Color(0.33, 0.4, 0.52)
+	var schnauze := Color(0.9, 0.78, 0.55)
+	# Schatten (das Schaf hüpft etwas über dem Boden)
+	_ellipse(ziel, pos + Vector2(0, s * 1.3), s * 0.9, s * 0.22, Color(0, 0, 0, 0.18))
+	# Dunkle Beine mit Hufen, leicht schräg wie beim Hüpfen
+	for bein in [[-0.55, -0.25], [-0.2, 0.15], [0.3, -0.2], [0.6, 0.3]]:
+		var oben := pos + Vector2(d * s * bein[0], s * 0.35)
+		var unten := oben + Vector2(d * s * bein[1], s * 0.8)
+		ziel.draw_line(oben, unten, rand, s * 0.22 + dicke * 2)
+		ziel.draw_line(oben, unten, gesicht, s * 0.22)
+		ziel.draw_circle(unten, s * 0.14, rand)
+	# Wollkörper aus vielen Löckchen
+	var locken := 14
+	for lage in [0, 1, 2]:
+		for i in locken:
+			var a := TAU * i / locken
+			var p := pos + Vector2(cos(a) * s * 0.85, sin(a) * s * 0.55)
+			var r := s * 0.32
+			if lage == 0:
+				ziel.draw_circle(p, r + dicke, rand)
+			elif lage == 1:
+				ziel.draw_circle(p, r, wolle_schatten if sin(a) > 0.3 else wolle)
+	_ellipse(ziel, pos, s * 0.85, s * 0.55, wolle)
+	for i in 5:
+		var p := pos + Vector2(s * (-0.55 + i * 0.27), s * (0.05 + 0.2 * (i % 2)))
+		ziel.draw_circle(p, s * 0.16, wolle_schatten)
+		ziel.draw_circle(p + Vector2(-s * 0.03, -s * 0.04), s * 0.13, wolle)
+	# Kopf: länglich, dunkel, etwas nach vorne geneigt
+	var kopf := pos + Vector2(d * s * 0.75, -s * 0.55)
+	var kr := s * 0.5
+	var neigung := d * 0.35
+	# Schlappohren
+	for seite in [-1.0, 1.0]:
+		var ohr: Vector2 = kopf + Vector2(seite * kr * 0.95, -kr * 0.35)
+		_ellipse_rand(ziel, ohr, kr * 0.5, kr * 0.2, gesicht, rand, dicke, seite * 0.45)
+	_ellipse_rand(ziel, kopf, kr * 0.75, kr * 1.0, gesicht, rand, dicke, neigung)
+	# Helle Schnauze
+	var schnauze_pos := kopf + Vector2(d * kr * 0.3, kr * 0.45)
+	_ellipse(ziel, schnauze_pos, kr * 0.5, kr * 0.42, schnauze, neigung)
+	# Wolllocke auf dem Kopf
+	for i in 4:
+		var p := kopf + Vector2(kr * (-0.45 + i * 0.3) - d * kr * 0.2, -kr * 0.95 + (i % 2) * kr * 0.1)
+		ziel.draw_circle(p, kr * 0.28 + dicke, rand)
+	for i in 4:
+		var p := kopf + Vector2(kr * (-0.45 + i * 0.3) - d * kr * 0.2, -kr * 0.95 + (i % 2) * kr * 0.1)
+		ziel.draw_circle(p, kr * 0.28, wolle)
+	# Große Augen
+	for seite in [-1.0, 1.0]:
+		var auge: Vector2 = kopf + Vector2(d * kr * 0.05 + seite * kr * 0.33, -kr * 0.3)
+		_ellipse(ziel, auge, kr * 0.28 + dicke * 0.6, kr * 0.33 + dicke * 0.6, rand)
+		_ellipse(ziel, auge, kr * 0.28, kr * 0.33, Color.WHITE)
+		ziel.draw_circle(auge + Vector2(d * kr * 0.08, kr * 0.04), kr * 0.11, Color(0.05, 0.05, 0.08))
+		ziel.draw_circle(auge + Vector2(d * kr * 0.04, -kr * 0.02), kr * 0.04, Color.WHITE)
+	# Offener, lachender Mund mit Zunge
+	var mund := schnauze_pos + Vector2(-d * kr * 0.05, kr * 0.12)
+	var mund_punkte := PackedVector2Array()
+	for i in 9:
+		var a := PI * i / 8.0
+		mund_punkte.append(mund + Vector2(cos(a) * kr * 0.32, sin(a) * kr * 0.3))
+	ziel.draw_colored_polygon(mund_punkte, Color(0.35, 0.1, 0.1))
+	_ellipse(ziel, mund + Vector2(0, kr * 0.17), kr * 0.18, kr * 0.09, Color(0.95, 0.45, 0.3))
+	ziel.draw_polyline(mund_punkte, rand, max(1.0, dicke * 0.7))
+	# Nase
+	ziel.draw_arc(schnauze_pos + Vector2(d * kr * 0.12, -kr * 0.15), kr * 0.1, 0.2, PI - 0.2, 6, rand, max(1.0, dicke * 0.7))
