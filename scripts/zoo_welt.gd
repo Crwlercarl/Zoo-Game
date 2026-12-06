@@ -224,6 +224,16 @@ func tier_einsetzen(nummer: int, art: String) -> bool:
 	return true
 
 
+## Nimmt ein Tier aus dem Gehege und gibt seine Art zurück.
+func tier_entfernen(nummer: int, index: int) -> String:
+	var tiere: Array = gehege[nummer]["tiere"]
+	if index < 0 or index >= tiere.size():
+		return ""
+	var art: String = tiere[index]["art"]
+	tiere.remove_at(index)
+	return art
+
+
 func _zufallspunkt_in(r: Rect2i) -> Vector2:
 	var oben_links := Vector2(r.position) * KACHEL + Vector2(28, 36)
 	var unten_rechts := Vector2(r.end) * KACHEL - Vector2(28, 22)

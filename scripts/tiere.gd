@@ -15,6 +15,12 @@ const SELTENHEIT_FARBEN := [
 const SELTENHEIT_GEWICHT := [60, 28, 10, 2]
 # Wie viele Gäste ein Tier dieser Stufe anlockt (Attraktivität)
 const SELTENHEIT_WERT := [2, 6, 15, 40]
+# Wie viel Geld ein Tier auf dem Markt bringt
+const SELTENHEIT_PREIS := [30, 120, 450, 1800]
+# Wie viele Sekunden ein Tierpaar in der Brutstation für ein Baby braucht
+const BRUT_ZEIT := [30.0, 60.0, 120.0, 240.0]
+# Was die Nester der Brutstation kosten (das erste ist gratis)
+const NEST_PREISE := [0, 1000, 3000]
 # Wie schnell das Tier beim Fangen herumflitzt (Pixel pro Sekunde)
 const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
 
@@ -101,6 +107,14 @@ static func name_von(art: String) -> String:
 
 static func seltenheit_von(art: String) -> int:
 	return TIERE[art]["seltenheit"]
+
+
+static func preis_von(art: String) -> int:
+	return SELTENHEIT_PREIS[seltenheit_von(art)]
+
+
+static func brutzeit_von(art: String) -> float:
+	return BRUT_ZEIT[seltenheit_von(art)]
 
 
 static func wert_von(art: String) -> int:

@@ -14,6 +14,12 @@ var gaeste_label: Label
 var tiere_label: Label
 var attr_label: Label
 var karte_label: Label
+var markt_fenster: Control
+var markt_liste: VBoxContainer
+var brut_fenster: Control
+var brut_liste: VBoxContainer
+var brut_anzeigen: Array = [] # [Nest-Nummer, ProgressBar, Label] zum Aktualisieren
+var _brut_stand := "" # merkt sich, ob sich in der Brutstation etwas geändert hat
 var karten_fenster: Control
 var karten_raster: GridContainer
 var hinweis_label: Label
@@ -64,6 +70,8 @@ func _ready() -> void:
 	_baue_meldung()
 	_baue_expedition()
 	_baue_karten()
+	_baue_markt()
+	_baue_brut()
 	_baue_kiste()
 	_baue_album()
 	_baue_info()
@@ -197,7 +205,7 @@ func _baue_untere_leiste() -> void:
 	wurzel.add_child(untere_leiste)
 	var reihe := HBoxContainer.new()
 	reihe.alignment = BoxContainer.ALIGNMENT_CENTER
-	reihe.add_theme_constant_override("separation", 8)
+	reihe.add_theme_constant_override("separation", 6)
 	untere_leiste.add_child(reihe)
 	var gruppe := ButtonGroup.new()
 	var modi := [
@@ -211,21 +219,28 @@ func _baue_untere_leiste() -> void:
 		var b := _knopf(m[1], func(): spiel.modus_setzen(modus))
 		b.toggle_mode = true
 		b.button_group = gruppe
-		b.custom_minimum_size = Vector2(112, 76)
+		b.custom_minimum_size = Vector2(100, 76)
 		reihe.add_child(b)
 		modus_knoepfe[modus] = b
 	modus_knoepfe["ansehen"].button_pressed = true
 	var abstand := Control.new()
-	abstand.custom_minimum_size = Vector2(16, 0)
+	abstand.custom_minimum_size = Vector2(8, 0)
 	reihe.add_child(abstand)
 	reihe.add_child(_knopf("Karten", func(): _oeffne(karten_fenster)))
 	reihe.add_child(_knopf("Expedition", func(): _oeffne(expedition_fenster)))
 	kiste_knopf = _knopf("Kiste", func(): _oeffne(kiste_fenster))
-	kiste_knopf.custom_minimum_size = Vector2(100, 76)
+	kiste_knopf.custom_minimum_size = Vector2(90, 76)
 	reihe.add_child(kiste_knopf)
+	reihe.add_child(_knopf("Markt", func(): _oeffne(markt_fenster)))
+	reihe.add_child(_knopf("Brut-\nstation", func(): _oeffne(brut_fenster)))
 	reihe.add_child(_knopf("Album", func(): _oeffne(album_fenster)))
 	var hilfe := _knopf("?", func(): _oeffne(hilfe_fenster))
-	hilfe.custom_minimum_size = Vector2(70, 76)
+	hilfe.custom_minimum_size = Vector2(60, 76)
+	for kind in reihe.get_children():
+		if kind is Button:
+			kind.add_theme_font_size_override("font_size", 20)
+			if kind.custom_minimum_size.x > 100:
+				kind.custom_minimum_size.x = 100
 	reihe.add_child(hilfe)
 
 	hinweis_label = _label("", 20)
@@ -347,6 +362,170 @@ func zeige_karten() -> void:
 	_oeffne(karten_fenster)
 
 
+func _baue_markt() -> void:
+	var teile := _fenster("Markt")
+	markt_fenster = teile[0]
+	var inhalt: VBoxContainer = teile[1]
+	inhalt.add_child(_label("Verkaufe Tiere aus deiner Kiste, die du nicht mehr brauchst.\nTiere im Gehege kannst du verkaufen, wenn du auf das Gehege tippst.", 20))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(760, 380)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inhalt.add_child(scroll)
+	markt_liste = VBoxContainer.new()
+	markt_liste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(markt_liste)
+
+
+func markt_neu_fuellen() -> void:
+	for kind in markt_liste.get_children():
+		kind.queue_free()
+	if spiel.kiste.is_empty():
+		markt_liste.add_child(_label("Deine Kiste ist leer. Es gibt nichts zu verkaufen."))
+		return
+	# Gleiche Tiere zusammenfassen
+	var anzahl := {}
+	for art in spiel.kiste:
+		anzahl[art] = anzahl.get(art, 0) + 1
+	for art in anzahl:
+		var reihe := HBoxContainer.new()
+		reihe.add_theme_constant_override("separation", 12)
+		reihe.add_child(_tier_bild(art, Vector2(80, 64), 1.5))
+		var s := TierDaten.seltenheit_von(art)
+		var text := _label("%s  x%d\n%s, je %d $" % [TierDaten.name_von(art), anzahl[art], TierDaten.SELTENHEIT_NAMEN[s], TierDaten.preis_von(art)])
+		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		reihe.add_child(text)
+		var art_kopie: String = art
+		var eins := _knopf("1 verkaufen", func():
+			spiel.tier_verkaufen(art_kopie, 1)
+			markt_neu_fuellen())
+		eins.custom_minimum_size = Vector2(170, 60)
+		reihe.add_child(eins)
+		if anzahl[art] > 1:
+			var alle := _knopf("Alle verkaufen", func():
+				spiel.tier_verkaufen(art_kopie, 999)
+				markt_neu_fuellen())
+			alle.custom_minimum_size = Vector2(190, 60)
+			reihe.add_child(alle)
+		else:
+			var platz := Control.new()
+			platz.custom_minimum_size = Vector2(190, 60)
+			reihe.add_child(platz)
+		markt_liste.add_child(reihe)
+
+
+func _baue_brut() -> void:
+	var teile := _fenster("Brutstation")
+	brut_fenster = teile[0]
+	var inhalt: VBoxContainer = teile[1]
+	inhalt.add_child(_label("Setze 2 Tiere derselben Art aus der Kiste in ein Nest.\nSie bekommen immer wieder Babys, die in deine Kiste kommen.", 20))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(820, 400)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inhalt.add_child(scroll)
+	brut_liste = VBoxContainer.new()
+	brut_liste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brut_liste.add_theme_constant_override("separation", 14)
+	scroll.add_child(brut_liste)
+
+
+func _brut_zustand() -> String:
+	return JSON.stringify([spiel.kiste.size(), spiel.geld >= 1000, spiel.geld >= 3000,
+		spiel.nester.map(func(n): return [n["offen"], n["art"]])])
+
+
+func brut_neu_fuellen() -> void:
+	_brut_stand = _brut_zustand()
+	brut_anzeigen.clear()
+	for kind in brut_liste.get_children():
+		kind.queue_free()
+	# Welche Paare gibt es in der Kiste?
+	var anzahl := {}
+	for art in spiel.kiste:
+		anzahl[art] = anzahl.get(art, 0) + 1
+	var paare: Array = []
+	for art in anzahl:
+		if anzahl[art] >= 2:
+			paare.append(art)
+	for i in spiel.nester.size():
+		var nest: Dictionary = spiel.nester[i]
+		var kasten := PanelContainer.new()
+		var stil := StyleBoxFlat.new()
+		stil.bg_color = Color(0.2, 0.28, 0.22)
+		stil.set_corner_radius_all(12)
+		stil.set_content_margin_all(12)
+		kasten.add_theme_stylebox_override("panel", stil)
+		brut_liste.add_child(kasten)
+		var spalte := VBoxContainer.new()
+		kasten.add_child(spalte)
+		var nr: int = i
+		if not nest["offen"]:
+			var reihe := HBoxContainer.new()
+			spalte.add_child(reihe)
+			var l := _label("Nest %d  –  noch gesperrt" % (i + 1))
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			reihe.add_child(l)
+			var preis: int = TierDaten.NEST_PREISE[i]
+			var b := _knopf("Kaufen: %d $" % preis, func():
+				spiel.nest_freischalten(nr)
+				brut_neu_fuellen())
+			b.custom_minimum_size = Vector2(220, 56)
+			b.disabled = spiel.geld < preis or (i > 0 and not spiel.nester[i - 1]["offen"])
+			reihe.add_child(b)
+		elif nest["art"] != "":
+			var art: String = nest["art"]
+			var reihe := HBoxContainer.new()
+			reihe.add_theme_constant_override("separation", 12)
+			spalte.add_child(reihe)
+			reihe.add_child(_tier_bild(art, Vector2(70, 60), 1.3))
+			reihe.add_child(_tier_bild(art, Vector2(70, 60), 1.3))
+			var info := VBoxContainer.new()
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			reihe.add_child(info)
+			info.add_child(_label("Nest %d: %s-Paar" % [i + 1, TierDaten.name_von(art)]))
+			var balken := ProgressBar.new()
+			balken.custom_minimum_size = Vector2(300, 22)
+			balken.show_percentage = false
+			balken.max_value = TierDaten.brutzeit_von(art)
+			info.add_child(balken)
+			var zeit := _label("", 18)
+			info.add_child(zeit)
+			brut_anzeigen.append([nr, balken, zeit])
+			var zurueck := _knopf("Paar zurück\nin die Kiste", func():
+				spiel.brut_beenden(nr)
+				brut_neu_fuellen())
+			zurueck.custom_minimum_size = Vector2(200, 64)
+			reihe.add_child(zurueck)
+		else:
+			spalte.add_child(_label("Nest %d  –  frei" % (i + 1)))
+			if paare.is_empty():
+				spalte.add_child(_label("Du hast kein Paar in der Kiste. Fange 2 Tiere derselben Art\noder hole sie über das Gehege in die Kiste.", 18))
+			else:
+				var raster := GridContainer.new()
+				raster.columns = 3
+				raster.add_theme_constant_override("h_separation", 8)
+				raster.add_theme_constant_override("v_separation", 8)
+				spalte.add_child(raster)
+				for art in paare:
+					var art_kopie: String = art
+					var b := _knopf("%s (%d)" % [TierDaten.name_von(art), anzahl[art]], func():
+						spiel.brut_starten(nr, art_kopie)
+						brut_neu_fuellen())
+					b.custom_minimum_size = Vector2(250, 56)
+					raster.add_child(b)
+	_brut_anzeigen_aktualisieren()
+
+
+func _brut_anzeigen_aktualisieren() -> void:
+	for eintrag in brut_anzeigen:
+		var nest: Dictionary = spiel.nester[eintrag[0]]
+		if nest["art"] == "":
+			continue
+		var gesamt: float = TierDaten.brutzeit_von(nest["art"])
+		eintrag[1].value = gesamt - nest["rest"]
+		eintrag[2].text = "Nächstes Baby in %d Sekunden" % ceili(nest["rest"])
+
+
 func _baue_kiste() -> void:
 	var teile := _fenster("Transportkiste")
 	kiste_fenster = teile[0]
@@ -441,13 +620,27 @@ func zeige_gehege_info(nummer: int) -> void:
 		info_liste.add_child(warnung)
 	if tiere.is_empty():
 		info_liste.add_child(_label("Noch leer. Setze Tiere aus der Kiste hier ein."))
-	for tier in tiere:
+	for i in tiere.size():
+		var tier: Dictionary = tiere[i]
 		var reihe := HBoxContainer.new()
+		reihe.add_theme_constant_override("separation", 10)
 		reihe.add_child(_tier_bild(tier["art"], Vector2(80, 60), 1.4))
 		var s := TierDaten.seltenheit_von(tier["art"])
-		var text := _label("%s  (%s, lockt +%d)" % [TierDaten.name_von(tier["art"]), TierDaten.SELTENHEIT_NAMEN[s], TierDaten.SELTENHEIT_WERT[s]])
+		var text := _label("%s\n%s, lockt +%d" % [TierDaten.name_von(tier["art"]), TierDaten.SELTENHEIT_NAMEN[s], TierDaten.SELTENHEIT_WERT[s]], 20)
 		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.custom_minimum_size = Vector2(250, 0)
 		reihe.add_child(text)
+		var index: int = i
+		var raus := _knopf("In die Kiste", func():
+			spiel.tier_aus_gehege(nummer, index, false)
+			zeige_gehege_info(nummer))
+		raus.custom_minimum_size = Vector2(170, 56)
+		reihe.add_child(raus)
+		var weg := _knopf("Verkaufen\n%d $" % TierDaten.preis_von(tier["art"]), func():
+			spiel.tier_aus_gehege(nummer, index, true)
+			zeige_gehege_info(nummer))
+		weg.custom_minimum_size = Vector2(150, 56)
+		reihe.add_child(weg)
 		info_liste.add_child(reihe)
 	_oeffne(info_fenster)
 
@@ -462,7 +655,8 @@ func _baue_hilfe() -> void:
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
 		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
-		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n\n" +
+		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
+		"7.  Im \"Markt\" verkaufst du Tiere. In der \"Brutstation\" bekommen Tierpaare Babys.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
 		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 22)
 	inhalt.add_child(text)
@@ -599,6 +793,11 @@ func _process(delta: float) -> void:
 		meldung_zeit -= delta
 		if meldung_zeit <= 0.0:
 			meldung_box.visible = false
+	if brut_fenster and brut_fenster.visible:
+		if _brut_zustand() != _brut_stand:
+			brut_neu_fuellen()
+		else:
+			_brut_anzeigen_aktualisieren()
 	if fang_aktiv:
 		fang_rest -= delta
 		fang_richtungswechsel -= delta
@@ -652,6 +851,10 @@ func _oeffne(f: Control) -> void:
 		return
 	if f == kiste_fenster:
 		kiste_neu_fuellen()
+	elif f == markt_fenster:
+		markt_neu_fuellen()
+	elif f == brut_fenster:
+		brut_neu_fuellen()
 	elif f == karten_fenster:
 		karten_neu_fuellen()
 	elif f == album_fenster:

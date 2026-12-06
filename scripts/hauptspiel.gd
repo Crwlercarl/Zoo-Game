@@ -22,6 +22,8 @@ var geld := START_GELD
 var kiste: Array = [] # gefangene Tiere, die noch kein Gehege haben
 var entdeckt := {} # alle Arten, die man schon einmal gefangen hat
 var gaeste_gesamt := 0
+# Brutstation: jedes Nest hat "offen" (gekauft), "art" (Tierpaar oder "") und "rest" (Sekunden bis zum Baby)
+var nester: Array = []
 var modus := "ansehen"
 var einsetz_index := -1
 var _speicher_timer := 0.0
@@ -52,11 +54,13 @@ func _ready() -> void:
 	ui = preload("res://scripts/oberflaeche.gd").new()
 	ui.spiel = self
 	add_child(ui)
-	if not laden():
+	var erster_start := not laden()
+	if erster_start:
 		_neu_anlegen()
-		ui.zeige_hilfe()
 	kamera.zoom = Vector2(0.8, 0.8)
 	karte_wechseln(aktive_karte, false)
+	if erster_start:
+		ui.zeige_hilfe()
 	ui.aktualisieren()
 
 
@@ -65,6 +69,7 @@ func _neu_anlegen() -> void:
 	kiste = ["kaninchen", "ziege"]
 	entdeckt = {"kaninchen": true, "ziege": true}
 	gaeste_gesamt = 0
+	nester = _neue_nester()
 	for i in welten.size():
 		freigeschaltet[i] = i == 0
 		welten[i].neue_karte(i)
@@ -94,6 +99,15 @@ func _process(delta: float) -> void:
 			if welten[i].gast_spawnen():
 				geld += EINTRITT
 				gaeste_gesamt += 1
+	# Brutstation: Babys kommen in die Kiste
+	for nest in nester:
+		if nest["art"] == "":
+			continue
+		nest["rest"] -= delta
+		if nest["rest"] <= 0.0:
+			nest["rest"] = TierDaten.brutzeit_von(nest["art"])
+			kiste.append(nest["art"])
+			ui.meldung("Ein Baby ist geboren: %s! Es wartet in der Kiste." % TierDaten.name_von(nest["art"]), 4.0)
 	# Automatisch speichern
 	_speicher_timer += delta
 	if _speicher_timer > 15.0:
@@ -167,6 +181,75 @@ func karte_freischalten(i: int) -> void:
 	karte_wechseln(i)
 	ui.meldung("%s freigeschaltet! Baue in %s einen Weg bis zum Tor, damit Gäste herkommen." %
 		[TierDaten.KARTEN[i]["name"], TierDaten.KARTEN[eltern]["name"]], 5.0)
+
+
+# ---------------------------------------------------------------- Markt
+
+func tier_verkaufen(art: String, anzahl := 1) -> void:
+	var verkauft := 0
+	while verkauft < anzahl and kiste.has(art):
+		kiste.erase(art)
+		geld += TierDaten.preis_von(art)
+		verkauft += 1
+	if verkauft > 0:
+		ui.meldung("%dx %s verkauft für %d $." % [verkauft, TierDaten.name_von(art), verkauft * TierDaten.preis_von(art)])
+		speichern()
+
+
+## Holt ein Tier aus dem Gehege. Verkauft es sofort oder legt es in die Kiste.
+func tier_aus_gehege(nummer: int, index: int, verkaufen: bool) -> void:
+	var art: String = welt.tier_entfernen(nummer, index)
+	if art == "":
+		return
+	if verkaufen:
+		geld += TierDaten.preis_von(art)
+		ui.meldung("%s verkauft für %d $." % [TierDaten.name_von(art), TierDaten.preis_von(art)])
+	else:
+		kiste.append(art)
+		ui.meldung("%s ist jetzt in der Kiste." % TierDaten.name_von(art))
+	speichern()
+
+
+# ---------------------------------------------------------------- Brutstation
+
+func _neue_nester() -> Array:
+	var liste := []
+	for i in TierDaten.NEST_PREISE.size():
+		liste.append({"offen": i == 0, "art": "", "rest": 0.0})
+	return liste
+
+
+func nest_freischalten(i: int) -> void:
+	var preis: int = TierDaten.NEST_PREISE[i]
+	if geld < preis:
+		ui.meldung("Ein weiteres Nest kostet %d $." % preis)
+		return
+	geld -= preis
+	nester[i]["offen"] = true
+	speichern()
+
+
+func brut_starten(i: int, art: String) -> void:
+	if not nester[i]["offen"] or nester[i]["art"] != "":
+		return
+	if kiste.count(art) < 2:
+		ui.meldung("Du brauchst 2 Tiere derselben Art in der Kiste.")
+		return
+	kiste.erase(art)
+	kiste.erase(art)
+	nester[i]["art"] = art
+	nester[i]["rest"] = TierDaten.brutzeit_von(art)
+	speichern()
+
+
+func brut_beenden(i: int) -> void:
+	var art: String = nester[i]["art"]
+	if art == "":
+		return
+	kiste.append(art)
+	kiste.append(art)
+	nester[i]["art"] = ""
+	speichern()
 
 
 # ---------------------------------------------------------------- Aktionen
@@ -424,6 +507,7 @@ func speichern() -> void:
 		"entdeckt": entdeckt.keys(),
 		"gaeste_gesamt": gaeste_gesamt,
 		"karten": [],
+		"nester": nester,
 	}
 	for i in welten.size():
 		daten["karten"].append({"offen": freigeschaltet[i], "welt": welten[i].als_daten()})
@@ -458,6 +542,15 @@ func laden() -> bool:
 			kiste.append_array(welten[i].aus_daten(k["welt"], i))
 		else:
 			welten[i].neue_karte(i)
+	nester = _neue_nester()
+	var gespeicherte_nester: Array = daten.get("nester", [])
+	for i in min(nester.size(), gespeicherte_nester.size()):
+		var n: Dictionary = gespeicherte_nester[i]
+		nester[i]["offen"] = i == 0 or bool(n.get("offen", false))
+		var art: String = str(n.get("art", ""))
+		if TierDaten.TIERE.has(art):
+			nester[i]["art"] = art
+			nester[i]["rest"] = float(n.get("rest", TierDaten.brutzeit_von(art)))
 	aktive_karte = clampi(int(daten.get("aktiv", 0)), 0, welten.size() - 1)
 	if not freigeschaltet[aktive_karte]:
 		aktive_karte = 0
