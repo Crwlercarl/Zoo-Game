@@ -27,7 +27,7 @@ const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
 # "groesse" bestimmt, wie gross das Tier im Gehege gezeichnet wird.
 const TIERE := {
 	"kaninchen": {"name": "Kaninchen", "seltenheit": 0, "farbe": Color(0.97, 0.97, 0.97), "groesse": 0.75},
-	"ziege": {"name": "Ziege", "seltenheit": 0, "farbe": Color(0.95, 0.93, 0.88), "groesse": 0.75},
+	"ziege": {"name": "Ziege", "seltenheit": 0, "farbe": Color(0.88, 0.78, 0.58), "groesse": 0.85},
 	"ente": {"name": "Ente", "seltenheit": 0, "farbe": Color(0.3, 0.6, 0.25), "groesse": 0.7},
 	"schaf": {"name": "Schaf", "seltenheit": 0, "farbe": Color(1.0, 1.0, 1.0), "groesse": 0.8},
 	"pfau": {"name": "Pfau", "seltenheit": 1, "farbe": Color(0.15, 0.45, 0.85), "groesse": 0.7},
@@ -172,6 +172,9 @@ static func zufallstier(gebiet_index: int) -> String:
 static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool) -> void:
 	if art == "kaninchen":
 		_zeichne_kaninchen(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
+		return
+	if art == "ziege":
+		_zeichne_ziege(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
 		return
 	if art == "ente":
 		_zeichne_ente(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
@@ -336,3 +339,77 @@ static func _zeichne_ente(ziel: CanvasItem, pos: Vector2, g: float, blick_links:
 	_ellipse_rand(ziel, sp + Vector2(0, kr * 0.12), kr * 0.5, kr * 0.2, schnabel.darkened(0.1), rand, dicke * 0.8, d * 0.1)
 	_ellipse(ziel, sp + Vector2(0, kr * 0.13), kr * 0.3, kr * 0.09, Color(0.95, 0.5, 0.55), d * 0.1)
 	_ellipse_rand(ziel, sp, kr * 0.58, kr * 0.16, schnabel, rand, dicke * 0.8, -d * 0.08)
+
+
+## Eine freundliche Ziege mit gebogenen Hörnern und orangem Schopf.
+static func _zeichne_ziege(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
+	var s := 14.0 * g
+	var d := -1.0 if blick_links else 1.0
+	var rand := Color(0.22, 0.18, 0.15)
+	var dicke: float = max(1.0, s * 0.07)
+	var fell := Color(0.89, 0.8, 0.6)
+	var hell := Color(0.97, 0.94, 0.85)
+	var orange := Color(0.92, 0.6, 0.3)
+	var huf := Color(0.4, 0.38, 0.38)
+	# Schatten
+	_ellipse(ziel, pos + Vector2(0, s * 0.95), s * 1.1, s * 0.25, Color(0, 0, 0, 0.18))
+	# Beine (hintere etwas dunkler)
+	for bein in [[-0.6, 0.85], [0.55, 0.85], [-0.4, 1.0], [0.75, 1.0]]:
+		var x: float = d * s * bein[0]
+		var schatten: float = bein[1]
+		var oben := pos + Vector2(x, s * 0.2)
+		var breite := s * 0.22
+		ziel.draw_rect(Rect2(oben - Vector2(breite / 2 + dicke, 0), Vector2(breite + dicke * 2, s * 0.75)), rand)
+		ziel.draw_rect(Rect2(oben - Vector2(breite / 2, 0), Vector2(breite, s * 0.4)), fell * Color(schatten, schatten, schatten))
+		ziel.draw_rect(Rect2(oben + Vector2(-breite / 2, s * 0.4), Vector2(breite, s * 0.22)), orange * Color(schatten, schatten, schatten))
+		ziel.draw_rect(Rect2(oben + Vector2(-breite / 2, s * 0.62), Vector2(breite, s * 0.12)), huf)
+	# Schwanz hinten, nach oben
+	var schwanz := pos + Vector2(-d * s * 0.95, -s * 0.35)
+	_ellipse_rand(ziel, schwanz, s * 0.13, s * 0.32, orange, rand, dicke, -d * 0.5)
+	# Körper mit hellem Bauch
+	_ellipse_rand(ziel, pos, s * 0.9, s * 0.52, fell, rand, dicke)
+	_ellipse(ziel, pos + Vector2(0, s * 0.26), s * 0.6, s * 0.18, hell)
+	# Hals und helle Brust
+	var kopf := pos + Vector2(d * s * 0.95, -s * 0.85)
+	var hals := PackedVector2Array([pos + Vector2(d * s * 0.45, -s * 0.35), kopf + Vector2(-d * s * 0.25, s * 0.1),
+		kopf + Vector2(d * s * 0.2, s * 0.25), pos + Vector2(d * s * 0.95, s * 0.1)])
+	ziel.draw_colored_polygon(hals, fell)
+	_ellipse(ziel, pos + Vector2(d * s * 0.75, -s * 0.05), s * 0.25, s * 0.38, hell)
+	var kr := s * 0.48
+	# Gebogene Hörner: erst nach oben, dann nach hinten
+	for k in [-0.42, 0.38]:
+		var basis: Vector2 = kopf + Vector2(kr * k, -kr * 0.65)
+		var spitze := basis + Vector2(-d * kr * 0.85 + kr * k * 0.6, -kr * 0.95)
+		var kontrolle := basis + Vector2(d * kr * 0.1 + kr * k * 0.4, -kr * 1.4)
+		for lage in [0, 1]:
+			for i in 21:
+				var t := i / 20.0
+				var p := basis.lerp(kontrolle, t).lerp(kontrolle.lerp(spitze, t), t)
+				var r := kr * (0.2 - 0.12 * t)
+				if lage == 0:
+					ziel.draw_circle(p, r + dicke, rand)
+				else:
+					ziel.draw_circle(p, r, Color(0.62, 0.62, 0.64) if i % 5 != 4 else Color(0.5, 0.5, 0.52))
+	# Ohren seitlich, rosa innen
+	for seite in [-1.0, 1.0]:
+		var ohr: Vector2 = kopf + Vector2(seite * kr * 0.95, -kr * 0.35)
+		_ellipse_rand(ziel, ohr, kr * 0.45, kr * 0.2, fell, rand, dicke, seite * 0.35)
+		_ellipse(ziel, ohr, kr * 0.3, kr * 0.11, Color(0.95, 0.55, 0.62), seite * 0.35)
+	# Kopf mit heller Schnauze
+	_ellipse_rand(ziel, kopf, kr * 0.8, kr, fell, rand, dicke)
+	_ellipse(ziel, kopf + Vector2(d * kr * 0.05, kr * 0.5), kr * 0.55, kr * 0.4, hell)
+	# Oranger Schopf
+	for i in 3:
+		_ellipse(ziel, kopf + Vector2(kr * (-0.25 + i * 0.2), -kr * 0.8), kr * 0.16, kr * 0.3, orange, (i - 1) * 0.5)
+	# Große braune Augen
+	for seite in [-1.0, 1.0]:
+		var auge: Vector2 = kopf + Vector2(d * kr * 0.1 + seite * kr * 0.36, -kr * 0.1)
+		ziel.draw_circle(auge, kr * 0.25 + dicke * 0.6, rand)
+		ziel.draw_circle(auge, kr * 0.25, Color.WHITE)
+		ziel.draw_circle(auge + Vector2(d * kr * 0.04, kr * 0.03), kr * 0.16, Color(0.45, 0.25, 0.12))
+		ziel.draw_circle(auge + Vector2(d * kr * 0.05, kr * 0.04), kr * 0.08, Color(0.05, 0.05, 0.05))
+		ziel.draw_circle(auge + Vector2(0, -kr * 0.05), kr * 0.05, Color.WHITE)
+	# Rosa Nase und Lächeln
+	var nase := kopf + Vector2(d * kr * 0.08, kr * 0.42)
+	_ellipse_rand(ziel, nase, kr * 0.24, kr * 0.14, Color(0.85, 0.5, 0.55), rand, dicke * 0.7)
+	ziel.draw_arc(nase + Vector2(0, kr * 0.05), kr * 0.28, PI * 0.2, PI * 0.8, 8, rand, max(1.0, dicke * 0.8))
