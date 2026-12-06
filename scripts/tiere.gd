@@ -25,6 +25,9 @@ const TIERE := {
 	"ente": {"name": "Ente", "seltenheit": 0, "farbe": Color(0.95, 0.9, 0.3), "groesse": 0.5},
 	"schaf": {"name": "Schaf", "seltenheit": 0, "farbe": Color(1.0, 1.0, 1.0), "groesse": 0.8},
 	"pfau": {"name": "Pfau", "seltenheit": 1, "farbe": Color(0.15, 0.45, 0.85), "groesse": 0.7},
+	"esel": {"name": "Esel", "seltenheit": 1, "farbe": Color(0.6, 0.58, 0.55), "groesse": 0.9},
+	"alpaka": {"name": "Alpaka", "seltenheit": 2, "farbe": Color(0.93, 0.85, 0.7), "groesse": 0.95},
+	"weisser_hirsch": {"name": "Weißer Hirsch", "seltenheit": 3, "farbe": Color(0.98, 0.97, 0.93), "groesse": 1.1},
 	"erdmaennchen": {"name": "Erdmännchen", "seltenheit": 0, "farbe": Color(0.8, 0.62, 0.38), "groesse": 0.5},
 	"zebra": {"name": "Zebra", "seltenheit": 1, "farbe": Color(0.92, 0.92, 0.92), "groesse": 1.0},
 	"flamingo": {"name": "Flamingo", "seltenheit": 1, "farbe": Color(1.0, 0.5, 0.65), "groesse": 0.75},
@@ -32,10 +35,14 @@ const TIERE := {
 	"loewe": {"name": "Löwe", "seltenheit": 2, "farbe": Color(0.85, 0.6, 0.25), "groesse": 1.05},
 	"elefant": {"name": "Elefant", "seltenheit": 2, "farbe": Color(0.6, 0.6, 0.65), "groesse": 1.4},
 	"nashorn": {"name": "Nashorn", "seltenheit": 3, "farbe": Color(0.5, 0.5, 0.55), "groesse": 1.3},
+	"polarfuchs": {"name": "Polarfuchs", "seltenheit": 0, "farbe": Color(0.96, 0.96, 0.98), "groesse": 0.6},
+	"rentier": {"name": "Rentier", "seltenheit": 1, "farbe": Color(0.55, 0.42, 0.3), "groesse": 1.0},
 	"robbe": {"name": "Robbe", "seltenheit": 0, "farbe": Color(0.45, 0.45, 0.5), "groesse": 0.8},
 	"pinguin": {"name": "Pinguin", "seltenheit": 1, "farbe": Color(0.15, 0.15, 0.2), "groesse": 0.6},
 	"eisbaer": {"name": "Eisbär", "seltenheit": 2, "farbe": Color(0.97, 0.97, 1.0), "groesse": 1.3},
 	"schneeleopard": {"name": "Schneeleopard", "seltenheit": 3, "farbe": Color(0.88, 0.88, 0.85), "groesse": 1.0},
+	"faultier": {"name": "Faultier", "seltenheit": 0, "farbe": Color(0.55, 0.47, 0.38), "groesse": 0.7},
+	"gorilla": {"name": "Gorilla", "seltenheit": 2, "farbe": Color(0.22, 0.22, 0.24), "groesse": 1.2},
 	"papagei": {"name": "Papagei", "seltenheit": 0, "farbe": Color(0.2, 0.8, 0.3), "groesse": 0.5},
 	"affe": {"name": "Affe", "seltenheit": 1, "farbe": Color(0.55, 0.38, 0.22), "groesse": 0.8},
 	"tiger": {"name": "Tiger", "seltenheit": 2, "farbe": Color(1.0, 0.55, 0.1), "groesse": 1.1},
@@ -43,14 +50,14 @@ const TIERE := {
 }
 
 const GEBIETE := [
-	{"name": "Bauernhof-Land", "kosten": 50, "dauer": 6.0,
-		"tiere": ["kaninchen", "ziege", "ente", "schaf", "pfau"]},
-	{"name": "Savanne", "kosten": 200, "dauer": 12.0,
+	{"name": "Bauernhof-Land", "kosten": 50,
+		"tiere": ["kaninchen", "ziege", "ente", "schaf", "pfau", "esel", "alpaka", "weisser_hirsch"]},
+	{"name": "Savanne", "kosten": 200,
 		"tiere": ["erdmaennchen", "zebra", "flamingo", "giraffe", "loewe", "elefant", "nashorn"]},
-	{"name": "Eiswelt", "kosten": 350, "dauer": 15.0,
-		"tiere": ["robbe", "pinguin", "eisbaer", "schneeleopard"]},
-	{"name": "Dschungel", "kosten": 500, "dauer": 20.0,
-		"tiere": ["papagei", "affe", "tiger", "panda"]},
+	{"name": "Eiswelt", "kosten": 350,
+		"tiere": ["robbe", "polarfuchs", "pinguin", "rentier", "eisbaer", "schneeleopard"]},
+	{"name": "Dschungel", "kosten": 500,
+		"tiere": ["papagei", "faultier", "affe", "tiger", "gorilla", "panda"]},
 ]
 
 
@@ -100,18 +107,28 @@ static func wert_von(art: String) -> int:
 	return SELTENHEIT_WERT[seltenheit_von(art)]
 
 
-## Wählt per Zufall ein Tier aus einem Gebiet. Seltene Tiere kommen seltener.
+## Wählt per Zufall ein Tier aus einem Gebiet.
+## Zuerst wird die Seltenheit ausgelost (60 % Häufig, 28 % Selten,
+## 10 % Sehr selten, 2 % Legendär), dann ein Tier dieser Stufe.
 static func zufallstier(gebiet_index: int) -> String:
 	var liste: Array = GEBIETE[gebiet_index]["tiere"]
 	var summe := 0
-	for art in liste:
-		summe += SELTENHEIT_GEWICHT[seltenheit_von(art)]
+	for g in SELTENHEIT_GEWICHT:
+		summe += g
 	var wurf := randi() % summe
-	for art in liste:
-		wurf -= SELTENHEIT_GEWICHT[seltenheit_von(art)]
+	var stufe := 0
+	for i in SELTENHEIT_GEWICHT.size():
+		wurf -= SELTENHEIT_GEWICHT[i]
 		if wurf < 0:
-			return art
-	return liste[0]
+			stufe = i
+			break
+	var passend: Array = []
+	for art in liste:
+		if seltenheit_von(art) == stufe:
+			passend.append(art)
+	if passend.is_empty():
+		return liste[randi() % liste.size()]
+	return passend[randi() % passend.size()]
 
 
 ## Zeichnet ein einfaches Platzhalter-Tier (Körper, Kopf, Ohren, Augen).

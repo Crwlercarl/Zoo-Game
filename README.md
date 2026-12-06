@@ -10,12 +10,12 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 1. Baue mit **Gehege** ein Gehege direkt neben einen Weg (einmal tippen = Vorschau, nochmal tippen = bauen).
 2. Öffne die **Kiste** und setze deine Tiere ins Gehege.
 3. Gäste kommen durch den Eingang und zahlen Eintritt.
-4. Starte eine **Expedition**. Wenn das Team zurück ist, tippe das Tier schnell an, um es zu fangen.
+4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast. Das Tier flitzt sofort los: Tippe es schnell an, um es zu fangen. Jedes Biom hat Tiere in allen vier Seltenheitsstufen.
 5. Seltene Tiere (blau, lila, gold) locken viel mehr Gäste an.
 
 6. Unter **Karten** schaltest du neue Biome frei: Savanne, Eiswelt und Dschungel. Jede Karte ist gleich groß und hat ihre eigenen Tiere. Baue einen Weg bis zum Tor, um sie mit deinem Park zu verbinden. Nur dann kommen dort Gäste hin.
 
-Ziel: Sammle alle 20 Tierarten im **Album**.
+Ziel: Sammle alle 27 Tierarten im **Album**.
 
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.
 Im Weg-Modus wischst du über die Wiese, um Wege zu malen.

@@ -13,7 +13,6 @@ var geld_label: Label
 var gaeste_label: Label
 var tiere_label: Label
 var attr_label: Label
-var expedition_label: Label
 var karte_label: Label
 var karten_fenster: Control
 var karten_raster: GridContainer
@@ -182,10 +181,8 @@ func _baue_obere_leiste() -> void:
 	gaeste_label = _label("")
 	tiere_label = _label("")
 	attr_label = _label("")
-	expedition_label = _label("")
-	expedition_label.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
 	reihe.add_theme_constant_override("separation", 26)
-	for l in [karte_label, geld_label, gaeste_label, tiere_label, attr_label, expedition_label]:
+	for l in [karte_label, geld_label, gaeste_label, tiere_label, attr_label]:
 		reihe.add_child(l)
 
 
@@ -260,7 +257,7 @@ func _baue_expedition() -> void:
 	var teile := _fenster("Expedition: Tiere fangen")
 	expedition_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
-	inhalt.add_child(_label("Schicke ein Team los. Wenn es zurück ist, musst du das Tier schnell antippen!\nJedes Tier kann nur auf der Karte seines Gebiets leben.", 20))
+	inhalt.add_child(_label("Wähle ein Gebiet und tippe das Tier schnell an, um es zu fangen!\nExpeditionen gehen nur in Biome, die du schon freigeschaltet hast.", 20))
 	for i in TierDaten.GEBIETE.size():
 		var gebiet: Dictionary = TierDaten.GEBIETE[i]
 		var reihe := HBoxContainer.new()
@@ -269,7 +266,7 @@ func _baue_expedition() -> void:
 		var spalte := VBoxContainer.new()
 		spalte.custom_minimum_size = Vector2(620, 0)
 		reihe.add_child(spalte)
-		var name_label := _label("%s   –   %d $, %d Sekunden" % [gebiet["name"], gebiet["kosten"], int(gebiet["dauer"])], 24)
+		var name_label := _label("%s   –   %d $" % [gebiet["name"], gebiet["kosten"]], 24)
 		spalte.add_child(name_label)
 		var tierliste := _label("", 18)
 		tierliste.add_theme_color_override("font_color", Color(0.75, 0.85, 0.75))
@@ -639,15 +636,12 @@ func aktualisieren() -> void:
 		karte_label.add_theme_color_override("font_color", Color(1.0, 0.5, 0.4))
 	else:
 		karte_label.add_theme_color_override("font_color", Color(0.7, 1.0, 0.6))
-	if spiel.expedition_gebiet >= 0:
-		expedition_label.text = "Expedition: noch %d s" % ceili(spiel.expedition_rest)
-	else:
-		expedition_label.text = ""
 	kiste_knopf.text = "Kiste\n(%d)" % spiel.kiste.size()
 	for i in expedition_knoepfe.size():
 		var kosten: int = TierDaten.GEBIETE[i]["kosten"]
-		expedition_knoepfe[i].disabled = spiel.expedition_gebiet >= 0 or fang_aktiv or spiel.geld < kosten
-		expedition_knoepfe[i].text = "Unterwegs..." if spiel.expedition_gebiet == i else "Starten"
+		var offen: bool = spiel.freigeschaltet[i]
+		expedition_knoepfe[i].disabled = not offen or fang_aktiv or spiel.geld < kosten
+		expedition_knoepfe[i].text = "Starten" if offen else "Gesperrt"
 
 
 func _oeffne(f: Control) -> void:
@@ -668,6 +662,8 @@ func _oeffne(f: Control) -> void:
 			for art in TierDaten.GEBIETE[i]["tiere"]:
 				namen.append(TierDaten.name_von(art) if spiel.entdeckt.has(art) else "???")
 			expedition_tierlisten[i].text = "Tiere: " + ", ".join(namen)
+			if not spiel.freigeschaltet[i]:
+				expedition_tierlisten[i].text = "Gesperrt: Schalte die Karte unter \"Karten\" frei."
 	f.visible = true
 
 

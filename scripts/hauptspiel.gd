@@ -24,8 +24,6 @@ var entdeckt := {} # alle Arten, die man schon einmal gefangen hat
 var gaeste_gesamt := 0
 var modus := "ansehen"
 var einsetz_index := -1
-var expedition_gebiet := -1
-var expedition_rest := 0.0
 var _speicher_timer := 0.0
 
 # Finger-Steuerung
@@ -67,7 +65,6 @@ func _neu_anlegen() -> void:
 	kiste = ["kaninchen", "ziege"]
 	entdeckt = {"kaninchen": true, "ziege": true}
 	gaeste_gesamt = 0
-	expedition_gebiet = -1
 	for i in welten.size():
 		freigeschaltet[i] = i == 0
 		welten[i].neue_karte(i)
@@ -83,13 +80,6 @@ func neues_spiel() -> void:
 
 
 func _process(delta: float) -> void:
-	# Expedition läuft
-	if expedition_gebiet >= 0:
-		expedition_rest -= delta
-		if expedition_rest <= 0.0:
-			var gebiet := expedition_gebiet
-			expedition_gebiet = -1
-			ui.starte_fangen(TierDaten.zufallstier(gebiet), TierDaten.GEBIETE[gebiet]["name"])
 	# Gäste kommen auf jede verbundene Karte: je beliebter, desto öfter
 	for i in welten.size():
 		if not karte_verbunden(i):
@@ -188,19 +178,17 @@ func modus_setzen(neuer_modus: String) -> void:
 	ui.modus_anzeigen(modus)
 
 
+## Startet eine Expedition: Das Fang-Spiel beginnt sofort.
 func expedition_starten(gebiet: int) -> void:
 	var kosten: int = TierDaten.GEBIETE[gebiet]["kosten"]
-	if expedition_gebiet >= 0:
-		ui.meldung("Es ist schon eine Expedition unterwegs.")
+	if not freigeschaltet[gebiet]:
+		ui.meldung("Schalte zuerst die Karte %s frei." % TierDaten.KARTEN[gebiet]["name"])
 		return
 	if geld < kosten:
 		ui.meldung("Nicht genug Geld!")
 		return
 	geld -= kosten
-	expedition_gebiet = gebiet
-	expedition_rest = TierDaten.GEBIETE[gebiet]["dauer"]
-	ui.schliesse_fenster()
-	ui.meldung("Das Team ist unterwegs nach: %s" % TierDaten.GEBIETE[gebiet]["name"])
+	ui.starte_fangen(TierDaten.zufallstier(gebiet), TierDaten.GEBIETE[gebiet]["name"])
 
 
 ## Wird aufgerufen, wenn das Tier im Minispiel angetippt wurde. Gibt true zurück, wenn es neu ist.
