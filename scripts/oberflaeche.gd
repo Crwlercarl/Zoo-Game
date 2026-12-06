@@ -14,6 +14,9 @@ var gaeste_label: Label
 var tiere_label: Label
 var attr_label: Label
 var expedition_label: Label
+var karte_label: Label
+var karten_fenster: Control
+var karten_raster: GridContainer
 var hinweis_label: Label
 var meldung_box: PanelContainer
 var meldung_label: Label
@@ -61,6 +64,7 @@ func _ready() -> void:
 	_baue_untere_leiste()
 	_baue_meldung()
 	_baue_expedition()
+	_baue_karten()
 	_baue_kiste()
 	_baue_album()
 	_baue_info()
@@ -171,6 +175,8 @@ func _baue_obere_leiste() -> void:
 	reihe.add_theme_constant_override("separation", 34)
 	reihe.alignment = BoxContainer.ALIGNMENT_CENTER
 	obere_leiste.add_child(reihe)
+	karte_label = _label("")
+	karte_label.add_theme_color_override("font_color", Color(0.7, 1.0, 0.6))
 	geld_label = _label("")
 	geld_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 	gaeste_label = _label("")
@@ -178,7 +184,8 @@ func _baue_obere_leiste() -> void:
 	attr_label = _label("")
 	expedition_label = _label("")
 	expedition_label.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
-	for l in [geld_label, gaeste_label, tiere_label, attr_label, expedition_label]:
+	reihe.add_theme_constant_override("separation", 26)
+	for l in [karte_label, geld_label, gaeste_label, tiere_label, attr_label, expedition_label]:
 		reihe.add_child(l)
 
 
@@ -207,16 +214,17 @@ func _baue_untere_leiste() -> void:
 		var b := _knopf(m[1], func(): spiel.modus_setzen(modus))
 		b.toggle_mode = true
 		b.button_group = gruppe
-		b.custom_minimum_size = Vector2(125, 76)
+		b.custom_minimum_size = Vector2(112, 76)
 		reihe.add_child(b)
 		modus_knoepfe[modus] = b
 	modus_knoepfe["ansehen"].button_pressed = true
 	var abstand := Control.new()
 	abstand.custom_minimum_size = Vector2(16, 0)
 	reihe.add_child(abstand)
+	reihe.add_child(_knopf("Karten", func(): _oeffne(karten_fenster)))
 	reihe.add_child(_knopf("Expedition", func(): _oeffne(expedition_fenster)))
 	kiste_knopf = _knopf("Kiste", func(): _oeffne(kiste_fenster))
-	kiste_knopf.custom_minimum_size = Vector2(125, 76)
+	kiste_knopf.custom_minimum_size = Vector2(100, 76)
 	reihe.add_child(kiste_knopf)
 	reihe.add_child(_knopf("Album", func(): _oeffne(album_fenster)))
 	var hilfe := _knopf("?", func(): _oeffne(hilfe_fenster))
@@ -252,7 +260,7 @@ func _baue_expedition() -> void:
 	var teile := _fenster("Expedition: Tiere fangen")
 	expedition_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
-	inhalt.add_child(_label("Schicke ein Team los. Wenn es zurück ist, musst du das Tier schnell antippen!", 20))
+	inhalt.add_child(_label("Schicke ein Team los. Wenn es zurück ist, musst du das Tier schnell antippen!\nJedes Tier kann nur auf der Karte seines Gebiets leben.", 20))
 	for i in TierDaten.GEBIETE.size():
 		var gebiet: Dictionary = TierDaten.GEBIETE[i]
 		var reihe := HBoxContainer.new()
@@ -272,6 +280,74 @@ func _baue_expedition() -> void:
 		start.custom_minimum_size = Vector2(150, 64)
 		reihe.add_child(start)
 		expedition_knoepfe.append(start)
+
+
+func _baue_karten() -> void:
+	var teile := _fenster("Deine Karten")
+	karten_fenster = teile[0]
+	var inhalt: VBoxContainer = teile[1]
+	inhalt.add_child(_label("Jede Karte ist ein eigenes Biom. Tiere leben nur auf der Karte ihres Gebiets.\nVerbinde Karten, indem du einen Weg bis zum Tor baust.", 20))
+	karten_raster = GridContainer.new()
+	karten_raster.columns = 2
+	karten_raster.add_theme_constant_override("h_separation", 16)
+	karten_raster.add_theme_constant_override("v_separation", 16)
+	inhalt.add_child(karten_raster)
+
+
+func karten_neu_fuellen() -> void:
+	for kind in karten_raster.get_children():
+		kind.queue_free()
+	# Anordnung wie auf einer Landkarte: oben Eiswelt und Dschungel, unten Bauernhof und Savanne
+	for i in [2, 3, 0, 1]:
+		var karte: Dictionary = TierDaten.KARTEN[i]
+		var kachel := PanelContainer.new()
+		var stil := StyleBoxFlat.new()
+		stil.bg_color = karte["gras"][0].darkened(0.35)
+		stil.set_corner_radius_all(12)
+		stil.set_content_margin_all(12)
+		if i == spiel.aktive_karte:
+			stil.border_color = Color(1.0, 0.85, 0.3)
+			stil.set_border_width_all(4)
+		kachel.add_theme_stylebox_override("panel", stil)
+		kachel.custom_minimum_size = Vector2(420, 150)
+		karten_raster.add_child(kachel)
+		var spalte := VBoxContainer.new()
+		kachel.add_child(spalte)
+		spalte.add_child(_label(karte["name"], 26))
+		var status := ""
+		var anzahl := 0
+		for nummer in spiel.welten[i].gehege:
+			anzahl += spiel.welten[i].gehege[nummer]["tiere"].size()
+		if not spiel.freigeschaltet[i]:
+			status = "Gesperrt"
+		elif spiel.karte_verbunden(i):
+			status = "Verbunden  ·  %d Tiere" % anzahl
+		else:
+			status = "Nicht verbunden: Weg zum Tor bauen!  ·  %d Tiere" % anzahl
+		var status_label := _label(status, 18)
+		spalte.add_child(status_label)
+		var index: int = i
+		var b: Button
+		if spiel.freigeschaltet[i]:
+			b = _knopf("Hier bin ich" if i == spiel.aktive_karte else "Hingehen", func(): spiel.karte_wechseln(index))
+			b.disabled = i == spiel.aktive_karte
+		else:
+			b = _knopf("Freischalten: %d $" % karte["preis"], func():
+				spiel.karte_freischalten(index)
+				if karten_fenster.visible:
+					karten_neu_fuellen())
+			var eltern: int = karte["eltern"]
+			if not spiel.freigeschaltet[eltern]:
+				b.text = "Erst %s freischalten" % TierDaten.KARTEN[eltern]["name"]
+				b.disabled = true
+			elif spiel.geld < karte["preis"]:
+				b.disabled = true
+		b.custom_minimum_size = Vector2(0, 56)
+		spalte.add_child(b)
+
+
+func zeige_karten() -> void:
+	_oeffne(karten_fenster)
 
 
 func _baue_kiste() -> void:
@@ -300,13 +376,16 @@ func kiste_neu_fuellen() -> void:
 		reihe.add_theme_constant_override("separation", 16)
 		reihe.add_child(_tier_bild(art, Vector2(90, 70), 1.6))
 		var s := TierDaten.seltenheit_von(art)
-		var text := _label("%s\n%s" % [TierDaten.name_von(art), TierDaten.SELTENHEIT_NAMEN[s]])
+		var text := _label("%s  (%s)\nLebt in: %s" % [TierDaten.name_von(art), TierDaten.SELTENHEIT_NAMEN[s], TierDaten.biom_name(art)])
 		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reihe.add_child(text)
 		var index: int = i
 		var b := _knopf("Einsetzen", func(): spiel.tier_zum_einsetzen(index))
 		b.custom_minimum_size = Vector2(160, 64)
+		if not spiel.freigeschaltet[TierDaten.biom_von(art)]:
+			b.text = "Karte\ngesperrt"
+			b.disabled = true
 		reihe.add_child(b)
 		kiste_liste.add_child(reihe)
 
@@ -385,7 +464,8 @@ func _baue_hilfe() -> void:
 		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege.\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
 		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
-		"5.  Seltene Tiere locken viel mehr Gäste an!\n\n" +
+		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
+		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
 		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 22)
 	inhalt.add_child(text)
@@ -544,12 +624,21 @@ func _process(delta: float) -> void:
 func aktualisieren() -> void:
 	var welt = spiel.welt
 	geld_label.text = "Geld: %d $" % spiel.geld
-	gaeste_label.text = "Gäste: %d  (gesamt %d)" % [welt.gaeste.size(), spiel.gaeste_gesamt]
 	var anzahl := 0
-	for nummer in welt.gehege:
-		anzahl += welt.gehege[nummer]["tiere"].size()
+	var gaeste_jetzt := 0
+	for w in spiel.welten:
+		gaeste_jetzt += w.gaeste.size()
+		for nummer in w.gehege:
+			anzahl += w.gehege[nummer]["tiere"].size()
+	gaeste_label.text = "Gäste: %d" % gaeste_jetzt
 	tiere_label.text = "Tiere: %d   Arten: %d/%d" % [anzahl, spiel.entdeckt.size(), TierDaten.TIERE.size()]
-	attr_label.text = "Beliebtheit: %d" % welt.attraktivitaet()
+	attr_label.text = "Beliebtheit: %d" % spiel.beliebtheit_gesamt()
+	karte_label.text = TierDaten.KARTEN[spiel.aktive_karte]["name"]
+	if not spiel.karte_verbunden(spiel.aktive_karte):
+		karte_label.text += " (nicht verbunden!)"
+		karte_label.add_theme_color_override("font_color", Color(1.0, 0.5, 0.4))
+	else:
+		karte_label.add_theme_color_override("font_color", Color(0.7, 1.0, 0.6))
 	if spiel.expedition_gebiet >= 0:
 		expedition_label.text = "Expedition: noch %d s" % ceili(spiel.expedition_rest)
 	else:
@@ -569,6 +658,8 @@ func _oeffne(f: Control) -> void:
 		return
 	if f == kiste_fenster:
 		kiste_neu_fuellen()
+	elif f == karten_fenster:
+		karten_neu_fuellen()
 	elif f == album_fenster:
 		album_neu_fuellen()
 	elif f == expedition_fenster:

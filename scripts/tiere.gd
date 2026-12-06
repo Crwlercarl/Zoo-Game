@@ -54,6 +54,40 @@ const GEBIETE := [
 ]
 
 
+# Die Karten (Biome). Karte 0 gehört zum Gebiet 0 usw.
+# Jede Karte hat einen Eingang und Tore zu Nachbarkarten.
+# "eltern" ist die Karte, über die man hierher kommt.
+const KARTEN := [
+	{"name": "Bauernhof-Land", "preis": 0, "eltern": -1,
+		"eingang": Vector2i(15, 21), "tore": {Vector2i(29, 10): 1, Vector2i(15, 0): 2},
+		"gras": [Color(0.42, 0.68, 0.33), Color(0.39, 0.64, 0.31)], "aussen": Color(0.25, 0.45, 0.22),
+		"gehege": Color(0.5, 0.72, 0.35), "baum": [Color(0.16, 0.42, 0.18), Color(0.22, 0.52, 0.22)], "baum_form": 0},
+	{"name": "Savanne", "preis": 1500, "eltern": 0,
+		"eingang": Vector2i(0, 10), "tore": {Vector2i(15, 0): 3},
+		"gras": [Color(0.8, 0.72, 0.42), Color(0.77, 0.69, 0.4)], "aussen": Color(0.55, 0.47, 0.25),
+		"gehege": Color(0.88, 0.78, 0.48), "baum": [Color(0.38, 0.5, 0.2), Color(0.45, 0.58, 0.24)], "baum_form": 1},
+	{"name": "Eiswelt", "preis": 3000, "eltern": 0,
+		"eingang": Vector2i(15, 21), "tore": {},
+		"gras": [Color(0.9, 0.94, 0.98), Color(0.86, 0.91, 0.96)], "aussen": Color(0.6, 0.7, 0.8),
+		"gehege": Color(0.75, 0.87, 0.95), "baum": [Color(0.2, 0.38, 0.32), Color(0.95, 0.97, 1.0)], "baum_form": 2},
+	{"name": "Dschungel", "preis": 5000, "eltern": 1,
+		"eingang": Vector2i(15, 21), "tore": {},
+		"gras": [Color(0.22, 0.5, 0.25), Color(0.2, 0.46, 0.23)], "aussen": Color(0.1, 0.28, 0.12),
+		"gehege": Color(0.3, 0.58, 0.3), "baum": [Color(0.08, 0.32, 0.12), Color(0.15, 0.45, 0.15)], "baum_form": 3},
+]
+
+
+## In welchem Biom (welcher Karte) lebt dieses Tier?
+static func biom_von(art: String) -> int:
+	for i in GEBIETE.size():
+		if art in GEBIETE[i]["tiere"]:
+			return i
+	return 0
+
+
+static func biom_name(art: String) -> String:
+	return KARTEN[biom_von(art)]["name"]
+
 static func name_von(art: String) -> String:
 	return TIERE[art]["name"]
 

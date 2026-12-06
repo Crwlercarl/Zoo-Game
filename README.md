@@ -13,6 +13,8 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 4. Starte eine **Expedition**. Wenn das Team zurück ist, tippe das Tier schnell an, um es zu fangen.
 5. Seltene Tiere (blau, lila, gold) locken viel mehr Gäste an.
 
+6. Unter **Karten** schaltest du neue Biome frei: Savanne, Eiswelt und Dschungel. Jede Karte ist gleich groß und hat ihre eigenen Tiere. Baue einen Weg bis zum Tor, um sie mit deinem Park zu verbinden. Nur dann kommen dort Gäste hin.
+
 Ziel: Sammle alle 20 Tierarten im **Album**.
 
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.

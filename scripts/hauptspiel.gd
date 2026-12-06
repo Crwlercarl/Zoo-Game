@@ -9,7 +9,12 @@ const SPEICHER_PFAD := "user://spielstand.json"
 const ZOOM_MIN := 0.35
 const ZOOM_MAX := 2.0
 
-var welt
+var welten: Array = [] # eine Welt pro Karte (Biom)
+var welt # die Karte, die gerade angezeigt wird
+var aktive_karte := 0
+var freigeschaltet: Array = [true, false, false, false]
+var _kamera_merker := {} # Kamera-Position je Karte
+var _gast_timer_je_karte := [0.0, 0.0, 0.0, 0.0]
 var ui
 var kamera: Camera2D
 
@@ -21,7 +26,6 @@ var modus := "ansehen"
 var einsetz_index := -1
 var expedition_gebiet := -1
 var expedition_rest := 0.0
-var _gast_timer := 0.0
 var _speicher_timer := 0.0
 
 # Finger-Steuerung
@@ -35,8 +39,15 @@ var _letzte_weg_kachel := Vector2i(-99, -99)
 
 func _ready() -> void:
 	randomize()
-	welt = preload("res://scripts/zoo_welt.gd").new()
-	add_child(welt)
+	var welt_skript := preload("res://scripts/zoo_welt.gd")
+	for i in TierDaten.KARTEN.size():
+		var w = welt_skript.new()
+		w.biom = i
+		w.freigeschaltet = freigeschaltet
+		w.visible = false
+		add_child(w)
+		welten.append(w)
+	welt = welten[0]
 	kamera = Camera2D.new()
 	add_child(kamera)
 	kamera.make_current()
@@ -46,9 +57,8 @@ func _ready() -> void:
 	if not laden():
 		_neu_anlegen()
 		ui.zeige_hilfe()
-	kamera.position = welt.mitte_von(welt.eingang) + Vector2(0, -260)
 	kamera.zoom = Vector2(0.8, 0.8)
-	modus_setzen("ansehen")
+	karte_wechseln(aktive_karte, false)
 	ui.aktualisieren()
 
 
@@ -58,13 +68,16 @@ func _neu_anlegen() -> void:
 	entdeckt = {"kaninchen": true, "ziege": true}
 	gaeste_gesamt = 0
 	expedition_gebiet = -1
-	welt.neue_karte()
+	for i in welten.size():
+		freigeschaltet[i] = i == 0
+		welten[i].neue_karte(i)
+	aktive_karte = 0
+	_kamera_merker.clear()
 
 
 func neues_spiel() -> void:
 	_neu_anlegen()
-	kamera.position = welt.mitte_von(welt.eingang) + Vector2(0, -260)
-	modus_setzen("ansehen")
+	karte_wechseln(0, false)
 	speichern()
 	ui.meldung("Neues Spiel gestartet. Viel Spaß!")
 
@@ -77,14 +90,18 @@ func _process(delta: float) -> void:
 			var gebiet := expedition_gebiet
 			expedition_gebiet = -1
 			ui.starte_fangen(TierDaten.zufallstier(gebiet), TierDaten.GEBIETE[gebiet]["name"])
-	# Gäste kommen: je beliebter der Zoo, desto öfter
-	var beliebtheit: int = welt.attraktivitaet()
-	if beliebtheit > 0:
-		_gast_timer += delta
+	# Gäste kommen auf jede verbundene Karte: je beliebter, desto öfter
+	for i in welten.size():
+		if not karte_verbunden(i):
+			continue
+		var beliebtheit: int = welten[i].attraktivitaet()
+		if beliebtheit <= 0:
+			continue
+		_gast_timer_je_karte[i] += delta
 		var abstand: float = max(0.3, 30.0 / beliebtheit)
-		while _gast_timer >= abstand:
-			_gast_timer -= abstand
-			if welt.gast_spawnen():
+		while _gast_timer_je_karte[i] >= abstand:
+			_gast_timer_je_karte[i] -= abstand
+			if welten[i].gast_spawnen():
 				geld += EINTRITT
 				gaeste_gesamt += 1
 	# Automatisch speichern
@@ -93,6 +110,73 @@ func _process(delta: float) -> void:
 		_speicher_timer = 0.0
 		speichern()
 	ui.aktualisieren()
+
+
+# ---------------------------------------------------------------- Karten
+
+## Eine Karte ist verbunden, wenn ein Weg vom Eingang bis zu ihrem Tor führt.
+func karte_verbunden(i: int) -> bool:
+	if i == 0:
+		return true
+	if not freigeschaltet[i]:
+		return false
+	var eltern: int = TierDaten.KARTEN[i]["eltern"]
+	if not karte_verbunden(eltern):
+		return false
+	var eltern_welt = welten[eltern]
+	for t in eltern_welt.tore:
+		if eltern_welt.tore[t] == i:
+			return eltern_welt.erreichbar(t)
+	return false
+
+
+func beliebtheit_gesamt() -> int:
+	var summe := 0
+	for i in welten.size():
+		if karte_verbunden(i):
+			summe += welten[i].attraktivitaet()
+	return summe
+
+
+func karte_wechseln(i: int, merken := true) -> void:
+	if not freigeschaltet[i]:
+		return
+	if merken:
+		_kamera_merker[aktive_karte] = kamera.position
+	welt.vorschau_an = false
+	welt.visible = false
+	aktive_karte = i
+	welt = welten[i]
+	welt.visible = true
+	if _kamera_merker.has(i):
+		kamera.position = _kamera_merker[i]
+	else:
+		var innen := -Vector2(welt.aussen_richtung(welt.eingang))
+		kamera.position = welt.mitte_von(welt.eingang) + innen * 300
+	_kamera_begrenzen()
+	if modus != "einsetzen":
+		modus_setzen("ansehen")
+	ui.schliesse_fenster()
+
+
+func karte_freischalten(i: int) -> void:
+	if freigeschaltet[i]:
+		karte_wechseln(i)
+		return
+	var eltern: int = TierDaten.KARTEN[i]["eltern"]
+	if not freigeschaltet[eltern]:
+		ui.meldung("Schalte zuerst %s frei." % TierDaten.KARTEN[eltern]["name"])
+		return
+	var preis: int = TierDaten.KARTEN[i]["preis"]
+	if geld < preis:
+		ui.meldung("%s kostet %d $." % [TierDaten.KARTEN[i]["name"], preis])
+		return
+	geld -= preis
+	freigeschaltet[i] = true
+	speichern()
+	karte_wechseln(i)
+	ui.meldung("%s freigeschaltet! Baue in %s einen Weg bis zum Tor, damit Gäste herkommen." %
+		[TierDaten.KARTEN[i]["name"], TierDaten.KARTEN[eltern]["name"]], 5.0)
 
 
 # ---------------------------------------------------------------- Aktionen
@@ -131,9 +215,16 @@ func tier_gefangen(art: String) -> bool:
 func tier_zum_einsetzen(index: int) -> void:
 	if index < 0 or index >= kiste.size():
 		return
+	var art: String = kiste[index]
+	var biom := TierDaten.biom_von(art)
+	if not freigeschaltet[biom]:
+		ui.meldung("%s kann nur in %s leben. Schalte die Karte zuerst frei." % [TierDaten.name_von(art), TierDaten.KARTEN[biom]["name"]], 4.0)
+		return
 	ui.schliesse_fenster()
+	if biom != aktive_karte:
+		karte_wechseln(biom)
 	if welt.gehege.is_empty():
-		ui.meldung("Baue zuerst ein Gehege!")
+		ui.meldung("Baue zuerst ein Gehege in %s!" % TierDaten.KARTEN[biom]["name"])
 		modus_setzen("gehege")
 		return
 	einsetz_index = index
@@ -148,6 +239,13 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 			var nummer: int = welt.gehege_bei(p)
 			if nummer >= 0:
 				ui.zeige_gehege_info(nummer)
+			elif welt.tore.has(p):
+				if freigeschaltet[welt.tore[p]]:
+					karte_wechseln(welt.tore[p])
+				else:
+					ui.zeige_karten()
+			elif p == welt.eingang and aktive_karte != 0:
+				karte_wechseln(TierDaten.KARTEN[aktive_karte]["eltern"])
 		"weg":
 			_weg_bauen(p)
 		"gehege":
@@ -218,10 +316,15 @@ func _einsetzen(p: Vector2i) -> void:
 		modus_setzen("ansehen")
 		return
 	var art: String = kiste[einsetz_index]
+	if TierDaten.biom_von(art) != welt.biom:
+		ui.meldung("%s kann nur in %s leben." % [TierDaten.name_von(art), TierDaten.biom_name(art)])
+		return
 	kiste.remove_at(einsetz_index)
 	welt.tier_einsetzen(nummer, art)
 	einsetz_index = -1
-	if welt.gehege_sichtbar(nummer):
+	if not karte_verbunden(aktive_karte):
+		ui.meldung("%s ist eingezogen. Diese Karte ist noch nicht verbunden: Baue einen Weg bis zum Tor!" % TierDaten.name_von(art), 5.0)
+	elif welt.gehege_sichtbar(nummer):
 		ui.meldung("%s ist eingezogen! Gäste kommen jetzt öfter." % TierDaten.name_von(art))
 	else:
 		ui.meldung("%s ist eingezogen. Baue einen Weg zum Gehege, damit Gäste kommen!" % TierDaten.name_von(art), 4.5)
@@ -326,13 +429,16 @@ func _finger_mitte() -> Vector2:
 
 func speichern() -> void:
 	var daten := {
-		"version": 1,
+		"version": 2,
 		"geld": geld,
+		"aktiv": aktive_karte,
 		"kiste": kiste,
 		"entdeckt": entdeckt.keys(),
 		"gaeste_gesamt": gaeste_gesamt,
-		"welt": welt.als_daten(),
+		"karten": [],
 	}
+	for i in welten.size():
+		daten["karten"].append({"offen": freigeschaltet[i], "welt": welten[i].als_daten()})
 	var datei := FileAccess.open(SPEICHER_PFAD, FileAccess.WRITE)
 	if datei:
 		datei.store_string(JSON.stringify(daten))
@@ -354,7 +460,19 @@ func laden() -> bool:
 	for art in daten.get("entdeckt", []):
 		if TierDaten.TIERE.has(art):
 			entdeckt[art] = true
-	welt.aus_daten(daten.get("welt", {}))
+	var karten: Array = daten.get("karten", [])
+	if karten.is_empty() and daten.has("welt"):
+		karten = [{"offen": true, "welt": daten["welt"]}] # alter Spielstand mit nur einer Karte
+	for i in welten.size():
+		var k: Dictionary = karten[i] if i < karten.size() else {}
+		freigeschaltet[i] = i == 0 or bool(k.get("offen", false))
+		if k.has("welt"):
+			kiste.append_array(welten[i].aus_daten(k["welt"], i))
+		else:
+			welten[i].neue_karte(i)
+	aktive_karte = clampi(int(daten.get("aktiv", 0)), 0, welten.size() - 1)
+	if not freigeschaltet[aktive_karte]:
+		aktive_karte = 0
 	return true
 
 

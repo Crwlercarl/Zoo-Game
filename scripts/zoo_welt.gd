@@ -21,6 +21,9 @@ var gehege := {} # Nummer -> {"rect": Rect2i, "tiere": Array}
 var naechste_gehege_nummer := 1
 var eingang := Vector2i(BREITE / 2, HOEHE - 1)
 var gaeste: Array = []
+var biom := 0 # welche Karte (siehe TierDaten.KARTEN)
+var tore := {} # Vector2i -> Nummer der Nachbarkarte
+var freigeschaltet: Array = [true, false, false, false] # wird vom Hauptspiel gesetzt
 
 # Vorschau beim Gehegebau
 var vorschau_an := false
@@ -38,7 +41,11 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- Karte
 
-func neue_karte() -> void:
+func neue_karte(neues_biom: int = biom) -> void:
+	biom = neues_biom
+	var karte: Dictionary = TierDaten.KARTEN[biom]
+	eingang = karte["eingang"]
+	tore = karte["tore"].duplicate()
 	var anzahl := BREITE * HOEHE
 	kacheln.resize(anzahl)
 	kacheln.fill(GRAS)
@@ -49,16 +56,44 @@ func neue_karte() -> void:
 	baeume.clear()
 	naechste_gehege_nummer = 1
 	var zufall := RandomNumberGenerator.new()
-	zufall.seed = 4711
-	for i in 70:
-		var p := Vector2i(zufall.randi_range(0, BREITE - 1), zufall.randi_range(0, HOEHE - 3))
+	zufall.seed = 4711 + biom * 97
+	var baum_anzahl := 110 if biom == 3 else 70
+	for i in baum_anzahl:
+		var p := Vector2i(zufall.randi_range(0, BREITE - 1), zufall.randi_range(0, HOEHE - 1))
 		baeume[p] = zufall.randf_range(0.7, 1.15)
-	# Eingang und ein kurzer Startweg
-	for y in range(HOEHE - 5, HOEHE):
-		_setze(Vector2i(eingang.x, y), WEG)
-		baeume.erase(Vector2i(eingang.x, y))
+	# Eingang und ein kurzer Startweg nach innen
+	var innen := -aussen_richtung(eingang)
+	for i in 5:
+		var p := eingang + innen * i
+		_setze(p, WEG)
+		baeume.erase(p)
+	_tore_setzen()
 	berechne_distanz()
 	queue_redraw()
+
+
+func _tore_setzen() -> void:
+	for t in tore:
+		_setze(t, WEG)
+		baeume.erase(t)
+		baeume.erase(t - aussen_richtung(t))
+	_setze(eingang, WEG)
+	baeume.erase(eingang)
+
+
+## Zeigt vom Randfeld aus nach draußen (z.B. unten = DOWN).
+func aussen_richtung(p: Vector2i) -> Vector2i:
+	if p.y == HOEHE - 1:
+		return Vector2i.DOWN
+	if p.y == 0:
+		return Vector2i.UP
+	if p.x == 0:
+		return Vector2i.LEFT
+	return Vector2i.RIGHT
+
+
+func ist_tor_oder_eingang(p: Vector2i) -> bool:
+	return p == eingang or tore.has(p)
 
 
 func idx(p: Vector2i) -> int:
@@ -148,8 +183,8 @@ func gehege_bei(p: Vector2i) -> int:
 func abreissen(p: Vector2i) -> Dictionary:
 	var art := kachel(p)
 	if art == WEG:
-		if p == eingang:
-			return {"fehler": "Der Eingang kann nicht abgerissen werden."}
+		if ist_tor_oder_eingang(p):
+			return {"fehler": "Eingänge und Tore können nicht abgerissen werden."}
 		_setze(p, GRAS)
 		berechne_distanz()
 		queue_redraw()
@@ -181,7 +216,7 @@ func freie_plaetze(nummer: int) -> int:
 
 
 func tier_einsetzen(nummer: int, art: String) -> bool:
-	if not gehege.has(nummer) or freie_plaetze(nummer) <= 0:
+	if not gehege.has(nummer) or freie_plaetze(nummer) <= 0 or TierDaten.biom_von(art) != biom:
 		return false
 	var r: Rect2i = gehege[nummer]["rect"]
 	var pos := _zufallspunkt_in(r)
@@ -255,7 +290,7 @@ func gast_spawnen() -> bool:
 		return false
 	var farbe := Color.from_hsv(randf(), 0.65, 0.95)
 	gaeste.append({
-		"von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + Vector2i.DOWN,
+		"von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + aussen_richtung(eingang),
 		"rest": randf_range(25.0, 45.0), "geht": false, "farbe": farbe,
 		"versatz": Vector2(randf_range(-14, 14), randf_range(-14, 14)),
 	})
@@ -336,12 +371,13 @@ func _gaeste_bewegen(delta: float) -> void:
 # ---------------------------------------------------------------- Zeichnen
 
 func _draw() -> void:
-	var gras_hell := Color(0.42, 0.68, 0.33)
-	var gras_dunkel := Color(0.39, 0.64, 0.31)
+	var karte: Dictionary = TierDaten.KARTEN[biom]
+	var gras_hell: Color = karte["gras"][0]
+	var gras_dunkel: Color = karte["gras"][1]
 	var weg_farbe := Color(0.82, 0.72, 0.52)
 	var weg_rand := Color(0.66, 0.56, 0.38)
 	# Außenbereich
-	draw_rect(Rect2(Vector2(-2000, -2000), groesse_in_pixeln() + Vector2(4000, 4000)), Color(0.25, 0.45, 0.22))
+	draw_rect(Rect2(Vector2(-2000, -2000), groesse_in_pixeln() + Vector2(4000, 4000)), karte["aussen"])
 	for y in HOEHE:
 		for x in BREITE:
 			var p := Vector2i(x, y)
@@ -352,13 +388,13 @@ func _draw() -> void:
 				WEG:
 					draw_rect(r, weg_farbe)
 					# Rand nur dort, wo kein Weg weitergeht
-					if kachel(p + Vector2i.UP) != WEG:
+					if kachel(p + Vector2i.UP) != WEG and not (ist_tor_oder_eingang(p) and aussen_richtung(p) == Vector2i.UP):
 						draw_rect(Rect2(r.position, Vector2(KACHEL, 5)), weg_rand)
-					if kachel(p + Vector2i.DOWN) != WEG and p != eingang:
+					if kachel(p + Vector2i.DOWN) != WEG and not (ist_tor_oder_eingang(p) and aussen_richtung(p) == Vector2i.DOWN):
 						draw_rect(Rect2(r.position + Vector2(0, KACHEL - 5), Vector2(KACHEL, 5)), weg_rand)
-					if kachel(p + Vector2i.LEFT) != WEG:
+					if kachel(p + Vector2i.LEFT) != WEG and not (ist_tor_oder_eingang(p) and aussen_richtung(p) == Vector2i.LEFT):
 						draw_rect(Rect2(r.position, Vector2(5, KACHEL)), weg_rand)
-					if kachel(p + Vector2i.RIGHT) != WEG:
+					if kachel(p + Vector2i.RIGHT) != WEG and not (ist_tor_oder_eingang(p) and aussen_richtung(p) == Vector2i.RIGHT):
 						draw_rect(Rect2(r.position + Vector2(KACHEL - 5, 0), Vector2(5, KACHEL)), weg_rand)
 					if distanz[idx(p)] < 0:
 						draw_rect(r, Color(0.8, 0.1, 0.1, 0.25))
@@ -368,19 +404,38 @@ func _draw() -> void:
 	for nummer in gehege:
 		_zeichne_gehege(nummer)
 	# Bäume
+	var krone: Color = karte["baum"][0]
+	var krone2: Color = karte["baum"][1]
+	var form: int = karte["baum_form"]
 	for p in baeume:
 		var m := mitte_von(p)
 		var g: float = baeume[p]
 		draw_circle(m + Vector2(4, 10), 22 * g, Color(0, 0, 0, 0.18))
 		draw_rect(Rect2(m + Vector2(-4, 0), Vector2(8, 18 * g)), Color(0.45, 0.3, 0.15))
-		draw_circle(m + Vector2(0, -6), 22 * g, Color(0.16, 0.42, 0.18))
-		draw_circle(m + Vector2(-6, -12), 13 * g, Color(0.22, 0.52, 0.22))
-	# Eingangstor
-	var e := Vector2(eingang) * KACHEL
-	draw_rect(Rect2(e + Vector2(-10, 30), Vector2(14, 34)), Color(0.55, 0.3, 0.15))
-	draw_rect(Rect2(e + Vector2(KACHEL - 4, 30), Vector2(14, 34)), Color(0.55, 0.3, 0.15))
-	draw_rect(Rect2(e + Vector2(-14, 18), Vector2(KACHEL + 28, 16)), Color(0.75, 0.2, 0.15))
-	draw_string(_schrift, e + Vector2(-8, 31), "EINGANG", HORIZONTAL_ALIGNMENT_CENTER, KACHEL + 16, 12, Color.WHITE)
+		match form:
+			1: # Schirmbaum (Savanne)
+				draw_rect(Rect2(m + Vector2(-28, -18) * g, Vector2(56, 14) * g), krone)
+				draw_rect(Rect2(m + Vector2(-20, -24) * g, Vector2(40, 8) * g), krone2)
+			2: # Tanne mit Schnee
+				draw_colored_polygon(PackedVector2Array([m + Vector2(0, -34) * g, m + Vector2(-20, 4) * g, m + Vector2(20, 4) * g]), krone)
+				draw_colored_polygon(PackedVector2Array([m + Vector2(0, -34) * g, m + Vector2(-8, -18) * g, m + Vector2(8, -18) * g]), krone2)
+			3: # Palme / Dschungelbaum
+				draw_circle(m + Vector2(0, -6), 25 * g, krone)
+				draw_circle(m + Vector2(-10, -14), 15 * g, krone2)
+				draw_circle(m + Vector2(12, -2), 12 * g, krone2)
+			_:
+				draw_circle(m + Vector2(0, -6), 22 * g, krone)
+				draw_circle(m + Vector2(-6, -12), 13 * g, krone2)
+	# Eingang und Tore
+	if biom == 0:
+		_zeichne_tor(eingang, "EINGANG", true)
+	else:
+		var eltern: int = TierDaten.KARTEN[biom]["eltern"]
+		_zeichne_tor(eingang, "Tor: " + TierDaten.KARTEN[eltern]["name"], true)
+	for t in tore:
+		var ziel: int = tore[t]
+		var offen: bool = freigeschaltet[ziel]
+		_zeichne_tor(t, ("Tor: " if offen else "Gesperrt: ") + TierDaten.KARTEN[ziel]["name"], offen)
 	# Gäste
 	for gast in gaeste:
 		var a := mitte_von(gast["von"])
@@ -400,21 +455,34 @@ func _draw() -> void:
 				HORIZONTAL_ALIGNMENT_CENTER, vr.size.x, 20, Color.WHITE)
 
 
+func _zeichne_tor(p: Vector2i, text: String, offen: bool) -> void:
+	var r := Rect2(Vector2(p) * KACHEL, Vector2(KACHEL, KACHEL))
+	var aussen := Vector2(aussen_richtung(p))
+	var quer := Vector2(aussen.y, aussen.x).abs()
+	var m := r.get_center()
+	var holz := Color(0.55, 0.3, 0.15)
+	# Zwei Pfosten links und rechts vom Weg
+	for seite in [-1.0, 1.0]:
+		draw_circle(m + quer * seite * 34, 9, holz)
+	draw_line(m - quer * 34, m + quer * 34, Color(0.75, 0.2, 0.15) if offen else Color(0.4, 0.4, 0.4), 8)
+	if not offen:
+		# Schranke rot-weiß
+		for i in 4:
+			var a := m - quer * 30 + quer * i * 15
+			draw_line(a, a + quer * 8, Color.WHITE, 8)
+	# Schild nach innen versetzt
+	var breite := 190.0
+	var schild := m - aussen * (54.0 if aussen.x == 0 else breite / 2 + 40)
+	draw_rect(Rect2(schild - Vector2(breite / 2, 14), Vector2(breite, 26)), Color(0.75, 0.2, 0.15, 0.9) if offen else Color(0.3, 0.3, 0.3, 0.9))
+	draw_string(_schrift, schild + Vector2(-breite / 2, 6), text, HORIZONTAL_ALIGNMENT_CENTER, breite, 16, Color.WHITE)
+
+
 func _zeichne_gehege(nummer: int) -> void:
 	var daten: Dictionary = gehege[nummer]
 	var r: Rect2i = daten["rect"]
 	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
 	var tiere: Array = daten["tiere"]
-	# Boden: Farbe passend zum ersten Tier
-	var boden := Color(0.5, 0.72, 0.35)
-	if not tiere.is_empty():
-		var art: String = tiere[0]["art"]
-		if art in ["pinguin", "eisbaer", "robbe", "schneeleopard"]:
-			boden = Color(0.82, 0.9, 0.95)
-		elif art in ["zebra", "giraffe", "loewe", "elefant", "nashorn", "erdmaennchen", "flamingo"]:
-			boden = Color(0.86, 0.76, 0.45)
-		elif art in ["papagei", "affe", "tiger", "panda"]:
-			boden = Color(0.25, 0.55, 0.3)
+	var boden: Color = TierDaten.KARTEN[biom]["gehege"]
 	draw_rect(pr, boden)
 	# kleiner Teich
 	draw_circle(pr.position + Vector2(pr.size.x - 46, 44), 22, Color(0.3, 0.6, 0.9))
@@ -470,8 +538,10 @@ func als_daten() -> Dictionary:
 	return {"wege": wege, "gehege": liste, "baeume": baum_liste}
 
 
-func aus_daten(d: Dictionary) -> void:
-	neue_karte()
+## Lädt die Karte. Gibt Tiere zurück, die hier nicht leben können.
+func aus_daten(d: Dictionary, neues_biom: int) -> Array:
+	var abgelehnt: Array = []
+	neue_karte(neues_biom)
 	kacheln.fill(GRAS)
 	baeume.clear()
 	for b in d.get("baeume", []):
@@ -482,8 +552,9 @@ func aus_daten(d: Dictionary) -> void:
 		var nummer := gehege_bauen(Rect2i(int(g["x"]), int(g["y"]), GEHEGE_GROESSE, GEHEGE_GROESSE))
 		if nummer >= 0:
 			for art in g["tiere"]:
-				if TierDaten.TIERE.has(art):
-					tier_einsetzen(nummer, art)
-	_setze(eingang, WEG)
+				if TierDaten.TIERE.has(art) and not tier_einsetzen(nummer, art):
+					abgelehnt.append(art)
+	_tore_setzen()
 	berechne_distanz()
 	queue_redraw()
+	return abgelehnt
