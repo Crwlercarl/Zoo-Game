@@ -1,0 +1,109 @@
+class_name TierDaten
+extends RefCounted
+## Alle Tierarten und Expeditions-Gebiete des Spiels.
+## Hier kannst du ganz einfach neue Tiere oder Gebiete hinzufuegen.
+
+# Seltenheitsstufen: 0 = Häufig, 1 = Selten, 2 = Sehr selten, 3 = Legendär
+const SELTENHEIT_NAMEN := ["Häufig", "Selten", "Sehr selten", "Legendär"]
+const SELTENHEIT_FARBEN := [
+	Color(0.85, 0.85, 0.85),
+	Color(0.35, 0.75, 1.0),
+	Color(0.8, 0.45, 1.0),
+	Color(1.0, 0.78, 0.15),
+]
+# Wie wahrscheinlich eine Stufe bei einer Expedition auftaucht
+const SELTENHEIT_GEWICHT := [60, 28, 10, 2]
+# Wie viele Gäste ein Tier dieser Stufe anlockt (Attraktivität)
+const SELTENHEIT_WERT := [2, 6, 15, 40]
+# Wie schnell das Tier beim Fangen herumflitzt (Pixel pro Sekunde)
+const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
+
+# "groesse" bestimmt, wie gross das Tier im Gehege gezeichnet wird.
+const TIERE := {
+	"kaninchen": {"name": "Kaninchen", "seltenheit": 0, "farbe": Color(0.82, 0.72, 0.6), "groesse": 0.55},
+	"ziege": {"name": "Ziege", "seltenheit": 0, "farbe": Color(0.95, 0.93, 0.88), "groesse": 0.75},
+	"ente": {"name": "Ente", "seltenheit": 0, "farbe": Color(0.95, 0.9, 0.3), "groesse": 0.5},
+	"schaf": {"name": "Schaf", "seltenheit": 0, "farbe": Color(1.0, 1.0, 1.0), "groesse": 0.8},
+	"pfau": {"name": "Pfau", "seltenheit": 1, "farbe": Color(0.15, 0.45, 0.85), "groesse": 0.7},
+	"erdmaennchen": {"name": "Erdmännchen", "seltenheit": 0, "farbe": Color(0.8, 0.62, 0.38), "groesse": 0.5},
+	"zebra": {"name": "Zebra", "seltenheit": 1, "farbe": Color(0.92, 0.92, 0.92), "groesse": 1.0},
+	"flamingo": {"name": "Flamingo", "seltenheit": 1, "farbe": Color(1.0, 0.5, 0.65), "groesse": 0.75},
+	"giraffe": {"name": "Giraffe", "seltenheit": 2, "farbe": Color(0.95, 0.75, 0.3), "groesse": 1.25},
+	"loewe": {"name": "Löwe", "seltenheit": 2, "farbe": Color(0.85, 0.6, 0.25), "groesse": 1.05},
+	"elefant": {"name": "Elefant", "seltenheit": 2, "farbe": Color(0.6, 0.6, 0.65), "groesse": 1.4},
+	"nashorn": {"name": "Nashorn", "seltenheit": 3, "farbe": Color(0.5, 0.5, 0.55), "groesse": 1.3},
+	"robbe": {"name": "Robbe", "seltenheit": 0, "farbe": Color(0.45, 0.45, 0.5), "groesse": 0.8},
+	"pinguin": {"name": "Pinguin", "seltenheit": 1, "farbe": Color(0.15, 0.15, 0.2), "groesse": 0.6},
+	"eisbaer": {"name": "Eisbär", "seltenheit": 2, "farbe": Color(0.97, 0.97, 1.0), "groesse": 1.3},
+	"schneeleopard": {"name": "Schneeleopard", "seltenheit": 3, "farbe": Color(0.88, 0.88, 0.85), "groesse": 1.0},
+	"papagei": {"name": "Papagei", "seltenheit": 0, "farbe": Color(0.2, 0.8, 0.3), "groesse": 0.5},
+	"affe": {"name": "Affe", "seltenheit": 1, "farbe": Color(0.55, 0.38, 0.22), "groesse": 0.8},
+	"tiger": {"name": "Tiger", "seltenheit": 2, "farbe": Color(1.0, 0.55, 0.1), "groesse": 1.1},
+	"panda": {"name": "Panda", "seltenheit": 3, "farbe": Color(0.98, 0.98, 0.98), "groesse": 1.1},
+}
+
+const GEBIETE := [
+	{"name": "Bauernhof-Land", "kosten": 50, "dauer": 6.0,
+		"tiere": ["kaninchen", "ziege", "ente", "schaf", "pfau"]},
+	{"name": "Savanne", "kosten": 200, "dauer": 12.0,
+		"tiere": ["erdmaennchen", "zebra", "flamingo", "giraffe", "loewe", "elefant", "nashorn"]},
+	{"name": "Eiswelt", "kosten": 350, "dauer": 15.0,
+		"tiere": ["robbe", "pinguin", "eisbaer", "schneeleopard"]},
+	{"name": "Dschungel", "kosten": 500, "dauer": 20.0,
+		"tiere": ["papagei", "affe", "tiger", "panda"]},
+]
+
+
+static func name_von(art: String) -> String:
+	return TIERE[art]["name"]
+
+
+static func seltenheit_von(art: String) -> int:
+	return TIERE[art]["seltenheit"]
+
+
+static func wert_von(art: String) -> int:
+	return SELTENHEIT_WERT[seltenheit_von(art)]
+
+
+## Wählt per Zufall ein Tier aus einem Gebiet. Seltene Tiere kommen seltener.
+static func zufallstier(gebiet_index: int) -> String:
+	var liste: Array = GEBIETE[gebiet_index]["tiere"]
+	var summe := 0
+	for art in liste:
+		summe += SELTENHEIT_GEWICHT[seltenheit_von(art)]
+	var wurf := randi() % summe
+	for art in liste:
+		wurf -= SELTENHEIT_GEWICHT[seltenheit_von(art)]
+		if wurf < 0:
+			return art
+	return liste[0]
+
+
+## Zeichnet ein einfaches Platzhalter-Tier (Körper, Kopf, Ohren, Augen).
+static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool) -> void:
+	var daten: Dictionary = TIERE[art]
+	var farbe: Color = daten["farbe"]
+	var g: float = daten["groesse"] * skala
+	var rand := farbe.darkened(0.45)
+	var richtung := -1.0 if blick_links else 1.0
+	var koerper := 14.0 * g
+	var kopf := 9.0 * g
+	var kopf_pos := pos + Vector2(richtung * koerper * 0.95, -koerper * 0.55)
+	# Schatten
+	ziel.draw_circle(pos + Vector2(0, koerper * 0.8), koerper * 0.9, Color(0, 0, 0, 0.18))
+	# Körper
+	ziel.draw_circle(pos, koerper + 2.0, rand)
+	ziel.draw_circle(pos, koerper, farbe)
+	# Ohren
+	ziel.draw_circle(kopf_pos + Vector2(-kopf * 0.6, -kopf * 0.8), kopf * 0.4, rand)
+	ziel.draw_circle(kopf_pos + Vector2(kopf * 0.6, -kopf * 0.8), kopf * 0.4, rand)
+	# Kopf
+	ziel.draw_circle(kopf_pos, kopf + 2.0, rand)
+	ziel.draw_circle(kopf_pos, kopf, farbe.lightened(0.08))
+	# Auge
+	ziel.draw_circle(kopf_pos + Vector2(richtung * kopf * 0.35, -kopf * 0.15), max(1.5, kopf * 0.18), Color(0.05, 0.05, 0.05))
+	# Seltenheits-Punkt über dem Tier
+	var s := seltenheit_von(art)
+	if s > 0:
+		ziel.draw_circle(pos + Vector2(0, -koerper - kopf - 6.0), 4.0, SELTENHEIT_FARBEN[s])

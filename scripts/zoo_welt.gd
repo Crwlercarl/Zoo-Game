@@ -1,0 +1,489 @@
+extends Node2D
+## Die Spielwelt: Karte aus Kacheln, Wege, Gehege, Tiere und Gäste.
+## Diese Datei kümmert sich ums Zeichnen und um die Regeln der Karte.
+
+const BREITE := 30
+const HOEHE := 22
+const KACHEL := 64
+const GRAS := 0
+const WEG := 1
+const GEHEGE := 2
+const GEHEGE_GROESSE := 4
+const GEHEGE_PLAETZE := 4
+const MAX_GAESTE := 90
+const GAST_TEMPO := 1.7 # Kacheln pro Sekunde
+
+var kacheln := PackedInt32Array()
+var gehege_karte := PackedInt32Array() # welche Gehege-Nummer liegt auf der Kachel (-1 = keine)
+var distanz := PackedInt32Array() # Schritte vom Eingang über Wege (-1 = nicht erreichbar)
+var baeume := {} # Vector2i -> Größe
+var gehege := {} # Nummer -> {"rect": Rect2i, "tiere": Array}
+var naechste_gehege_nummer := 1
+var eingang := Vector2i(BREITE / 2, HOEHE - 1)
+var gaeste: Array = []
+
+# Vorschau beim Gehegebau
+var vorschau_an := false
+var vorschau_rect := Rect2i()
+var vorschau_ok := false
+# Hervorgehobenes Gehege (z.B. beim Tier einsetzen)
+var markiere_gehege := false
+
+var _schrift: Font
+
+
+func _ready() -> void:
+	_schrift = ThemeDB.fallback_font
+
+
+# ---------------------------------------------------------------- Karte
+
+func neue_karte() -> void:
+	var anzahl := BREITE * HOEHE
+	kacheln.resize(anzahl)
+	kacheln.fill(GRAS)
+	gehege_karte.resize(anzahl)
+	gehege_karte.fill(-1)
+	gehege.clear()
+	gaeste.clear()
+	baeume.clear()
+	naechste_gehege_nummer = 1
+	var zufall := RandomNumberGenerator.new()
+	zufall.seed = 4711
+	for i in 70:
+		var p := Vector2i(zufall.randi_range(0, BREITE - 1), zufall.randi_range(0, HOEHE - 3))
+		baeume[p] = zufall.randf_range(0.7, 1.15)
+	# Eingang und ein kurzer Startweg
+	for y in range(HOEHE - 5, HOEHE):
+		_setze(Vector2i(eingang.x, y), WEG)
+		baeume.erase(Vector2i(eingang.x, y))
+	berechne_distanz()
+	queue_redraw()
+
+
+func idx(p: Vector2i) -> int:
+	return p.y * BREITE + p.x
+
+
+func in_karte(p: Vector2i) -> bool:
+	return p.x >= 0 and p.y >= 0 and p.x < BREITE and p.y < HOEHE
+
+
+func kachel(p: Vector2i) -> int:
+	if not in_karte(p):
+		return -1
+	return kacheln[idx(p)]
+
+
+func _setze(p: Vector2i, art: int) -> void:
+	kacheln[idx(p)] = art
+
+
+func kachel_bei(welt_pos: Vector2) -> Vector2i:
+	return Vector2i(floori(welt_pos.x / KACHEL), floori(welt_pos.y / KACHEL))
+
+
+func mitte_von(p: Vector2i) -> Vector2:
+	return Vector2(p) * KACHEL + Vector2(KACHEL, KACHEL) * 0.5
+
+
+func groesse_in_pixeln() -> Vector2:
+	return Vector2(BREITE * KACHEL, HOEHE * KACHEL)
+
+
+# ---------------------------------------------------------------- Bauen
+
+func kann_weg_bauen(p: Vector2i) -> bool:
+	return kachel(p) == GRAS
+
+
+func weg_bauen(p: Vector2i) -> bool:
+	if not kann_weg_bauen(p):
+		return false
+	_setze(p, WEG)
+	baeume.erase(p)
+	berechne_distanz()
+	queue_redraw()
+	return true
+
+
+func gehege_rect_bei(p: Vector2i) -> Rect2i:
+	var start := p - Vector2i(GEHEGE_GROESSE / 2, GEHEGE_GROESSE / 2)
+	start.x = clampi(start.x, 0, BREITE - GEHEGE_GROESSE)
+	start.y = clampi(start.y, 0, HOEHE - GEHEGE_GROESSE)
+	return Rect2i(start, Vector2i(GEHEGE_GROESSE, GEHEGE_GROESSE))
+
+
+func kann_gehege_bauen(r: Rect2i) -> bool:
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			if kachel(Vector2i(x, y)) != GRAS:
+				return false
+	return true
+
+
+func gehege_bauen(r: Rect2i) -> int:
+	if not kann_gehege_bauen(r):
+		return -1
+	var nummer := naechste_gehege_nummer
+	naechste_gehege_nummer += 1
+	gehege[nummer] = {"rect": r, "tiere": []}
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			var p := Vector2i(x, y)
+			_setze(p, GEHEGE)
+			gehege_karte[idx(p)] = nummer
+			baeume.erase(p)
+	queue_redraw()
+	return nummer
+
+
+func gehege_bei(p: Vector2i) -> int:
+	if not in_karte(p):
+		return -1
+	return gehege_karte[idx(p)]
+
+
+## Reißt ab, was auf der Kachel steht. Gibt zurück, was abgerissen wurde.
+func abreissen(p: Vector2i) -> Dictionary:
+	var art := kachel(p)
+	if art == WEG:
+		if p == eingang:
+			return {"fehler": "Der Eingang kann nicht abgerissen werden."}
+		_setze(p, GRAS)
+		berechne_distanz()
+		queue_redraw()
+		return {"was": "weg"}
+	if art == GEHEGE:
+		var nummer := gehege_bei(p)
+		var daten: Dictionary = gehege[nummer]
+		var r: Rect2i = daten["rect"]
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				var q := Vector2i(x, y)
+				_setze(q, GRAS)
+				gehege_karte[idx(q)] = -1
+		var arten: Array = []
+		for tier in daten["tiere"]:
+			arten.append(tier["art"])
+		gehege.erase(nummer)
+		queue_redraw()
+		return {"was": "gehege", "tiere": arten}
+	if baeume.has(p):
+		baeume.erase(p)
+		queue_redraw()
+		return {"was": "baum"}
+	return {}
+
+
+func freie_plaetze(nummer: int) -> int:
+	return GEHEGE_PLAETZE - gehege[nummer]["tiere"].size()
+
+
+func tier_einsetzen(nummer: int, art: String) -> bool:
+	if not gehege.has(nummer) or freie_plaetze(nummer) <= 0:
+		return false
+	var r: Rect2i = gehege[nummer]["rect"]
+	var pos := _zufallspunkt_in(r)
+	gehege[nummer]["tiere"].append({"art": art, "pos": pos, "ziel": pos, "warte": randf() * 2.0, "links": false})
+	return true
+
+
+func _zufallspunkt_in(r: Rect2i) -> Vector2:
+	var oben_links := Vector2(r.position) * KACHEL + Vector2(28, 36)
+	var unten_rechts := Vector2(r.end) * KACHEL - Vector2(28, 22)
+	return Vector2(randf_range(oben_links.x, unten_rechts.x), randf_range(oben_links.y, unten_rechts.y))
+
+
+# ---------------------------------------------------------------- Wege & Gäste
+
+## Breitensuche vom Eingang aus: Wie weit ist jede Wegkachel entfernt?
+func berechne_distanz() -> void:
+	distanz.resize(BREITE * HOEHE)
+	distanz.fill(-1)
+	if kachel(eingang) != WEG:
+		return
+	var schlange: Array[Vector2i] = [eingang]
+	distanz[idx(eingang)] = 0
+	var kopf := 0
+	while kopf < schlange.size():
+		var p: Vector2i = schlange[kopf]
+		kopf += 1
+		for n in _nachbarn(p):
+			if kachel(n) == WEG and distanz[idx(n)] == -1:
+				distanz[idx(n)] = distanz[idx(p)] + 1
+				schlange.append(n)
+
+
+func _nachbarn(p: Vector2i) -> Array[Vector2i]:
+	return [p + Vector2i.UP, p + Vector2i.DOWN, p + Vector2i.LEFT, p + Vector2i.RIGHT]
+
+
+func erreichbar(p: Vector2i) -> bool:
+	return in_karte(p) and distanz[idx(p)] >= 0
+
+
+## Ein Gehege zählt nur, wenn Gäste über einen Weg dorthin kommen.
+func gehege_sichtbar(nummer: int) -> bool:
+	var r: Rect2i = gehege[nummer]["rect"]
+	for x in range(r.position.x, r.end.x):
+		if erreichbar(Vector2i(x, r.position.y - 1)) or erreichbar(Vector2i(x, r.end.y)):
+			return true
+	for y in range(r.position.y, r.end.y):
+		if erreichbar(Vector2i(r.position.x - 1, y)) or erreichbar(Vector2i(r.end.x, y)):
+			return true
+	return false
+
+
+## Wie spannend ist der Zoo? Mehr und seltenere Tiere = mehr Gäste.
+func attraktivitaet() -> int:
+	var punkte := 0
+	var arten := {}
+	for nummer in gehege:
+		if not gehege_sichtbar(nummer):
+			continue
+		for tier in gehege[nummer]["tiere"]:
+			punkte += TierDaten.wert_von(tier["art"])
+			arten[tier["art"]] = true
+	# Bonus für viele verschiedene Arten
+	punkte += arten.size() * 3
+	return punkte
+
+
+func gast_spawnen() -> bool:
+	if gaeste.size() >= MAX_GAESTE or kachel(eingang) != WEG:
+		return false
+	var farbe := Color.from_hsv(randf(), 0.65, 0.95)
+	gaeste.append({
+		"von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + Vector2i.DOWN,
+		"rest": randf_range(25.0, 45.0), "geht": false, "farbe": farbe,
+		"versatz": Vector2(randf_range(-14, 14), randf_range(-14, 14)),
+	})
+	return true
+
+
+func _naechstes_ziel(gast: Dictionary) -> Variant:
+	var hier: Vector2i = gast["von"]
+	if gast["geht"]:
+		if hier == eingang:
+			return null # Gast verlässt den Zoo
+		var d := distanz[idx(hier)]
+		for n in _nachbarn(hier):
+			if erreichbar(n) and distanz[idx(n)] < d:
+				return n
+		return null
+	var moeglich: Array[Vector2i] = []
+	for n in _nachbarn(hier):
+		if kachel(n) == WEG and n != gast["vorher"]:
+			moeglich.append(n)
+	if moeglich.is_empty():
+		var zurueck: Vector2i = gast["vorher"]
+		if kachel(zurueck) == WEG:
+			return zurueck
+		return hier
+	return moeglich[randi() % moeglich.size()]
+
+
+func _process(delta: float) -> void:
+	_tiere_bewegen(delta)
+	_gaeste_bewegen(delta)
+	queue_redraw()
+
+
+func _tiere_bewegen(delta: float) -> void:
+	for nummer in gehege:
+		var r: Rect2i = gehege[nummer]["rect"]
+		for tier in gehege[nummer]["tiere"]:
+			if tier["warte"] > 0.0:
+				tier["warte"] -= delta
+				continue
+			var pos: Vector2 = tier["pos"]
+			var ziel: Vector2 = tier["ziel"]
+			if pos.distance_to(ziel) < 2.0:
+				tier["ziel"] = _zufallspunkt_in(r)
+				tier["warte"] = randf_range(1.0, 4.0)
+				continue
+			tier["links"] = ziel.x < pos.x
+			tier["pos"] = pos.move_toward(ziel, 28.0 * delta)
+
+
+func _gaeste_bewegen(delta: float) -> void:
+	var bleiben: Array = []
+	for gast in gaeste:
+		gast["rest"] -= delta
+		if gast["rest"] <= 0.0 and not gast["geht"]:
+			gast["geht"] = true
+		gast["t"] += delta * GAST_TEMPO
+		var weg_ok := true
+		if gast["t"] >= 1.0:
+			gast["t"] = 0.0
+			if gast["nach"] != gast["von"]:
+				gast["vorher"] = gast["von"]
+			gast["von"] = gast["nach"]
+			if kachel(gast["von"]) != WEG or (gast["geht"] and not erreichbar(gast["von"])):
+				weg_ok = false
+			else:
+				var ziel = _naechstes_ziel(gast)
+				if ziel == null:
+					weg_ok = false
+				else:
+					gast["nach"] = ziel
+		if weg_ok:
+			bleiben.append(gast)
+	gaeste = bleiben
+
+
+# ---------------------------------------------------------------- Zeichnen
+
+func _draw() -> void:
+	var gras_hell := Color(0.42, 0.68, 0.33)
+	var gras_dunkel := Color(0.39, 0.64, 0.31)
+	var weg_farbe := Color(0.82, 0.72, 0.52)
+	var weg_rand := Color(0.66, 0.56, 0.38)
+	# Außenbereich
+	draw_rect(Rect2(Vector2(-2000, -2000), groesse_in_pixeln() + Vector2(4000, 4000)), Color(0.25, 0.45, 0.22))
+	for y in HOEHE:
+		for x in BREITE:
+			var p := Vector2i(x, y)
+			var r := Rect2(Vector2(p) * KACHEL, Vector2(KACHEL, KACHEL))
+			match kacheln[idx(p)]:
+				GRAS:
+					draw_rect(r, gras_hell if (x + y) % 2 == 0 else gras_dunkel)
+				WEG:
+					draw_rect(r, weg_farbe)
+					# Rand nur dort, wo kein Weg weitergeht
+					if kachel(p + Vector2i.UP) != WEG:
+						draw_rect(Rect2(r.position, Vector2(KACHEL, 5)), weg_rand)
+					if kachel(p + Vector2i.DOWN) != WEG and p != eingang:
+						draw_rect(Rect2(r.position + Vector2(0, KACHEL - 5), Vector2(KACHEL, 5)), weg_rand)
+					if kachel(p + Vector2i.LEFT) != WEG:
+						draw_rect(Rect2(r.position, Vector2(5, KACHEL)), weg_rand)
+					if kachel(p + Vector2i.RIGHT) != WEG:
+						draw_rect(Rect2(r.position + Vector2(KACHEL - 5, 0), Vector2(5, KACHEL)), weg_rand)
+					if distanz[idx(p)] < 0:
+						draw_rect(r, Color(0.8, 0.1, 0.1, 0.25))
+				GEHEGE:
+					draw_rect(r, gras_hell)
+	# Gehege
+	for nummer in gehege:
+		_zeichne_gehege(nummer)
+	# Bäume
+	for p in baeume:
+		var m := mitte_von(p)
+		var g: float = baeume[p]
+		draw_circle(m + Vector2(4, 10), 22 * g, Color(0, 0, 0, 0.18))
+		draw_rect(Rect2(m + Vector2(-4, 0), Vector2(8, 18 * g)), Color(0.45, 0.3, 0.15))
+		draw_circle(m + Vector2(0, -6), 22 * g, Color(0.16, 0.42, 0.18))
+		draw_circle(m + Vector2(-6, -12), 13 * g, Color(0.22, 0.52, 0.22))
+	# Eingangstor
+	var e := Vector2(eingang) * KACHEL
+	draw_rect(Rect2(e + Vector2(-10, 30), Vector2(14, 34)), Color(0.55, 0.3, 0.15))
+	draw_rect(Rect2(e + Vector2(KACHEL - 4, 30), Vector2(14, 34)), Color(0.55, 0.3, 0.15))
+	draw_rect(Rect2(e + Vector2(-14, 18), Vector2(KACHEL + 28, 16)), Color(0.75, 0.2, 0.15))
+	draw_string(_schrift, e + Vector2(-8, 31), "EINGANG", HORIZONTAL_ALIGNMENT_CENTER, KACHEL + 16, 12, Color.WHITE)
+	# Gäste
+	for gast in gaeste:
+		var a := mitte_von(gast["von"])
+		var b := mitte_von(gast["nach"])
+		var pos: Vector2 = a.lerp(b, gast["t"]) + gast["versatz"]
+		draw_circle(pos + Vector2(0, 7), 6, Color(0, 0, 0, 0.2))
+		draw_circle(pos, 7, gast["farbe"])
+		draw_circle(pos + Vector2(0, -9), 5, Color(1.0, 0.85, 0.7))
+	# Vorschau
+	if vorschau_an:
+		var farbe := Color(0.2, 1.0, 0.3, 0.35) if vorschau_ok else Color(1.0, 0.2, 0.2, 0.35)
+		var vr := Rect2(Vector2(vorschau_rect.position) * KACHEL, Vector2(vorschau_rect.size) * KACHEL)
+		draw_rect(vr, farbe)
+		draw_rect(vr, farbe * Color(1, 1, 1, 2.5), false, 4.0)
+		if vorschau_ok:
+			draw_string(_schrift, vr.position + Vector2(0, vr.size.y / 2), "Nochmal tippen zum Bauen",
+				HORIZONTAL_ALIGNMENT_CENTER, vr.size.x, 20, Color.WHITE)
+
+
+func _zeichne_gehege(nummer: int) -> void:
+	var daten: Dictionary = gehege[nummer]
+	var r: Rect2i = daten["rect"]
+	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
+	var tiere: Array = daten["tiere"]
+	# Boden: Farbe passend zum ersten Tier
+	var boden := Color(0.5, 0.72, 0.35)
+	if not tiere.is_empty():
+		var art: String = tiere[0]["art"]
+		if art in ["pinguin", "eisbaer", "robbe", "schneeleopard"]:
+			boden = Color(0.82, 0.9, 0.95)
+		elif art in ["zebra", "giraffe", "loewe", "elefant", "nashorn", "erdmaennchen", "flamingo"]:
+			boden = Color(0.86, 0.76, 0.45)
+		elif art in ["papagei", "affe", "tiger", "panda"]:
+			boden = Color(0.25, 0.55, 0.3)
+	draw_rect(pr, boden)
+	# kleiner Teich
+	draw_circle(pr.position + Vector2(pr.size.x - 46, 44), 22, Color(0.3, 0.6, 0.9))
+	# Tiere (nach y sortiert, damit vordere Tiere vorne sind)
+	var sortiert := tiere.duplicate()
+	sortiert.sort_custom(func(a, b): return a["pos"].y < b["pos"].y)
+	for tier in sortiert:
+		TierDaten.zeichne_tier(self, tier["art"], tier["pos"], 1.0, tier["links"])
+	# Zaun
+	var zaun := Color(0.5, 0.33, 0.18)
+	draw_rect(pr.grow(-3), zaun, false, 6.0)
+	var x := pr.position.x + 3
+	while x <= pr.end.x - 3:
+		draw_circle(Vector2(x, pr.position.y + 3), 5, zaun.darkened(0.2))
+		draw_circle(Vector2(x, pr.end.y - 3), 5, zaun.darkened(0.2))
+		x += KACHEL / 2.0
+	var y := pr.position.y + 3
+	while y <= pr.end.y - 3:
+		draw_circle(Vector2(pr.position.x + 3, y), 5, zaun.darkened(0.2))
+		draw_circle(Vector2(pr.end.x - 3, y), 5, zaun.darkened(0.2))
+		y += KACHEL / 2.0
+	# Schild mit Belegung
+	var schild := "%d/%d" % [tiere.size(), GEHEGE_PLAETZE]
+	var schild_farbe := Color(0.2, 0.15, 0.1, 0.8)
+	if not gehege_sichtbar(nummer):
+		schild = "Kein Weg!"
+		schild_farbe = Color(0.8, 0.1, 0.1, 0.9)
+	draw_rect(Rect2(pr.position + Vector2(8, pr.size.y - 34), Vector2(110, 26)), schild_farbe)
+	draw_string(_schrift, pr.position + Vector2(8, pr.size.y - 14), schild, HORIZONTAL_ALIGNMENT_CENTER, 110, 18, Color.WHITE)
+	if markiere_gehege:
+		var frei := freie_plaetze(nummer) > 0
+		var f := Color(0.3, 1.0, 0.3, 0.9) if frei else Color(1, 0.3, 0.3, 0.9)
+		draw_rect(pr.grow(2), f, false, 5.0)
+
+
+# ---------------------------------------------------------------- Speichern
+
+func als_daten() -> Dictionary:
+	var liste := []
+	for nummer in gehege:
+		var r: Rect2i = gehege[nummer]["rect"]
+		var arten := []
+		for tier in gehege[nummer]["tiere"]:
+			arten.append(tier["art"])
+		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten})
+	var wege := []
+	for i in kacheln.size():
+		if kacheln[i] == WEG:
+			wege.append(i)
+	var baum_liste := []
+	for p in baeume:
+		baum_liste.append([p.x, p.y, baeume[p]])
+	return {"wege": wege, "gehege": liste, "baeume": baum_liste}
+
+
+func aus_daten(d: Dictionary) -> void:
+	neue_karte()
+	kacheln.fill(GRAS)
+	baeume.clear()
+	for b in d.get("baeume", []):
+		baeume[Vector2i(int(b[0]), int(b[1]))] = float(b[2])
+	for i in d.get("wege", []):
+		kacheln[int(i)] = WEG
+	for g in d.get("gehege", []):
+		var nummer := gehege_bauen(Rect2i(int(g["x"]), int(g["y"]), GEHEGE_GROESSE, GEHEGE_GROESSE))
+		if nummer >= 0:
+			for art in g["tiere"]:
+				if TierDaten.TIERE.has(art):
+					tier_einsetzen(nummer, art)
+	_setze(eingang, WEG)
+	berechne_distanz()
+	queue_redraw()

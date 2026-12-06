@@ -1,0 +1,56 @@
+# Wildpark Wunderland
+
+Ein 2D-Tierpark-Spiel für Android, gebaut mit der kostenlosen Spiele-Engine [Godot 4](https://godotengine.org).
+
+Fange Tiere auf Expeditionen, baue Gehege und Wege und locke Gäste in deinen Park.
+Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr Geld verdienst du.
+
+## So spielst du
+
+1. Baue mit **Gehege** ein Gehege direkt neben einen Weg (einmal tippen = Vorschau, nochmal tippen = bauen).
+2. Öffne die **Kiste** und setze deine Tiere ins Gehege.
+3. Gäste kommen durch den Eingang und zahlen Eintritt.
+4. Starte eine **Expedition**. Wenn das Team zurück ist, tippe das Tier schnell an, um es zu fangen.
+5. Seltene Tiere (blau, lila, gold) locken viel mehr Gäste an.
+
+Ziel: Sammle alle 20 Tierarten im **Album**.
+
+Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.
+Im Weg-Modus wischst du über die Wiese, um Wege zu malen.
+
+## Das Spiel aufs Handy holen
+
+Bei jeder Änderung baut GitHub automatisch eine neue APK-Datei (die Installationsdatei für Android).
+
+1. Öffne auf deinem Handy die Seite **Releases** dieses Projekts:
+   https://github.com/Crwlercarl/Zoo-Game/releases/latest
+2. Tippe unter „Assets“ auf **wildpark-wunderland.apk** und lade sie herunter.
+3. Öffne die heruntergeladene Datei. Android fragt, ob du Apps aus dieser Quelle erlauben willst:
+   Tippe auf **Einstellungen** und schalte **Aus dieser Quelle zulassen** ein.
+4. Tippe auf **Installieren**. Danach findest du „Wildpark Wunderland“ bei deinen Apps.
+
+Wenn Google Play Protect warnt („Unbekannte App“), tippe auf **Trotzdem installieren**.
+Das passiert, weil die App nicht aus dem Play Store kommt.
+
+Für ein Update lädst du einfach die neueste APK herunter und installierst sie drüber.
+Dein Spielstand bleibt erhalten.
+
+## Am Computer weiterentwickeln
+
+1. Lade [Godot 4.7](https://godotengine.org/download) herunter (die normale Version, nicht .NET).
+2. Lade dieses Projekt herunter (grüner Knopf **Code** → **Download ZIP**) und entpacke es.
+3. Öffne Godot, klicke auf **Importieren** und wähle die Datei `project.godot`.
+4. Mit **F5** startest du das Spiel am Computer. Mausklick funktioniert wie ein Finger, das Mausrad zoomt.
+
+### Wo steht was?
+
+| Datei | Inhalt |
+|---|---|
+| `scripts/tiere.gd` | Alle Tierarten und Expeditions-Gebiete. Hier kannst du neue Tiere hinzufügen. |
+| `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles gezeichnet wird. |
+| `scripts/hauptspiel.gd` | Geld, Preise, Expeditionen, Speichern und Steuerung. |
+| `scripts/oberflaeche.gd` | Knöpfe, Fenster und das Fang-Minispiel. |
+| `.github/workflows/android-apk.yml` | Baut automatisch die APK für Android. |
+
+Die Datei `android/debug.keystore` ist ein Test-Schlüssel zum Signieren der APK.
+Er ist absichtlich öffentlich und nur für Testversionen gedacht, nicht für den Play Store.

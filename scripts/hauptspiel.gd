@@ -1,0 +1,364 @@
+extends Node2D
+## Das Hauptspiel: Geld, Expeditionen, Speichern und die Steuerung per Finger.
+
+const WEG_KOSTEN := 10
+const GEHEGE_KOSTEN := 300
+const EINTRITT := 8
+const START_GELD := 1000
+const SPEICHER_PFAD := "user://spielstand.json"
+const ZOOM_MIN := 0.35
+const ZOOM_MAX := 2.0
+
+var welt
+var ui
+var kamera: Camera2D
+
+var geld := START_GELD
+var kiste: Array = [] # gefangene Tiere, die noch kein Gehege haben
+var entdeckt := {} # alle Arten, die man schon einmal gefangen hat
+var gaeste_gesamt := 0
+var modus := "ansehen"
+var einsetz_index := -1
+var expedition_gebiet := -1
+var expedition_rest := 0.0
+var _gast_timer := 0.0
+var _speicher_timer := 0.0
+
+# Finger-Steuerung
+var _finger := {}
+var _start_pos := Vector2.ZERO
+var _bewegt := false
+var _zwei_finger := false
+var _letzter_abstand := 0.0
+var _letzte_weg_kachel := Vector2i(-99, -99)
+
+
+func _ready() -> void:
+	randomize()
+	welt = preload("res://scripts/zoo_welt.gd").new()
+	add_child(welt)
+	kamera = Camera2D.new()
+	add_child(kamera)
+	kamera.make_current()
+	ui = preload("res://scripts/oberflaeche.gd").new()
+	ui.spiel = self
+	add_child(ui)
+	if not laden():
+		_neu_anlegen()
+		ui.zeige_hilfe()
+	kamera.position = welt.mitte_von(welt.eingang) + Vector2(0, -260)
+	kamera.zoom = Vector2(0.8, 0.8)
+	modus_setzen("ansehen")
+	ui.aktualisieren()
+
+
+func _neu_anlegen() -> void:
+	geld = START_GELD
+	kiste = ["kaninchen", "ziege"]
+	entdeckt = {"kaninchen": true, "ziege": true}
+	gaeste_gesamt = 0
+	expedition_gebiet = -1
+	welt.neue_karte()
+
+
+func neues_spiel() -> void:
+	_neu_anlegen()
+	kamera.position = welt.mitte_von(welt.eingang) + Vector2(0, -260)
+	modus_setzen("ansehen")
+	speichern()
+	ui.meldung("Neues Spiel gestartet. Viel Spaß!")
+
+
+func _process(delta: float) -> void:
+	# Expedition läuft
+	if expedition_gebiet >= 0:
+		expedition_rest -= delta
+		if expedition_rest <= 0.0:
+			var gebiet := expedition_gebiet
+			expedition_gebiet = -1
+			ui.starte_fangen(TierDaten.zufallstier(gebiet), TierDaten.GEBIETE[gebiet]["name"])
+	# Gäste kommen: je beliebter der Zoo, desto öfter
+	var beliebtheit: int = welt.attraktivitaet()
+	if beliebtheit > 0:
+		_gast_timer += delta
+		var abstand: float = max(0.3, 30.0 / beliebtheit)
+		while _gast_timer >= abstand:
+			_gast_timer -= abstand
+			if welt.gast_spawnen():
+				geld += EINTRITT
+				gaeste_gesamt += 1
+	# Automatisch speichern
+	_speicher_timer += delta
+	if _speicher_timer > 15.0:
+		_speicher_timer = 0.0
+		speichern()
+	ui.aktualisieren()
+
+
+# ---------------------------------------------------------------- Aktionen
+
+func modus_setzen(neuer_modus: String) -> void:
+	modus = neuer_modus
+	welt.vorschau_an = false
+	welt.markiere_gehege = modus == "einsetzen"
+	ui.modus_anzeigen(modus)
+
+
+func expedition_starten(gebiet: int) -> void:
+	var kosten: int = TierDaten.GEBIETE[gebiet]["kosten"]
+	if expedition_gebiet >= 0:
+		ui.meldung("Es ist schon eine Expedition unterwegs.")
+		return
+	if geld < kosten:
+		ui.meldung("Nicht genug Geld!")
+		return
+	geld -= kosten
+	expedition_gebiet = gebiet
+	expedition_rest = TierDaten.GEBIETE[gebiet]["dauer"]
+	ui.schliesse_fenster()
+	ui.meldung("Das Team ist unterwegs nach: %s" % TierDaten.GEBIETE[gebiet]["name"])
+
+
+## Wird aufgerufen, wenn das Tier im Minispiel angetippt wurde. Gibt true zurück, wenn es neu ist.
+func tier_gefangen(art: String) -> bool:
+	kiste.append(art)
+	var neu := not entdeckt.has(art)
+	entdeckt[art] = true
+	speichern()
+	return neu
+
+
+func tier_zum_einsetzen(index: int) -> void:
+	if index < 0 or index >= kiste.size():
+		return
+	ui.schliesse_fenster()
+	if welt.gehege.is_empty():
+		ui.meldung("Baue zuerst ein Gehege!")
+		modus_setzen("gehege")
+		return
+	einsetz_index = index
+	modus_setzen("einsetzen")
+	ui.meldung("Wohin soll der/die %s?" % TierDaten.name_von(kiste[index]))
+
+
+func _tippen(bildschirm_pos: Vector2) -> void:
+	var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(bildschirm_pos))
+	match modus:
+		"ansehen":
+			var nummer: int = welt.gehege_bei(p)
+			if nummer >= 0:
+				ui.zeige_gehege_info(nummer)
+		"weg":
+			_weg_bauen(p)
+		"gehege":
+			_gehege_tippen(p)
+		"abriss":
+			_abreissen(p)
+		"einsetzen":
+			_einsetzen(p)
+
+
+func _weg_bauen(p: Vector2i) -> void:
+	if not welt.kann_weg_bauen(p):
+		return
+	if geld < WEG_KOSTEN:
+		ui.meldung("Nicht genug Geld für einen Weg!")
+		return
+	if welt.weg_bauen(p):
+		geld -= WEG_KOSTEN
+
+
+func _gehege_tippen(p: Vector2i) -> void:
+	if welt.vorschau_an and welt.vorschau_ok and welt.vorschau_rect.has_point(p):
+		if geld < GEHEGE_KOSTEN:
+			ui.meldung("Nicht genug Geld für ein Gehege!")
+			return
+		var nummer: int = welt.gehege_bauen(welt.vorschau_rect)
+		welt.vorschau_an = false
+		if nummer >= 0:
+			geld -= GEHEGE_KOSTEN
+			if welt.gehege_sichtbar(nummer):
+				ui.meldung("Gehege gebaut! Setze jetzt Tiere aus der Kiste ein.")
+			else:
+				ui.meldung("Gehege gebaut! Verbinde es noch mit einem Weg.")
+			if not kiste.is_empty():
+				modus_setzen("ansehen")
+		return
+	welt.vorschau_rect = welt.gehege_rect_bei(p)
+	welt.vorschau_ok = welt.kann_gehege_bauen(welt.vorschau_rect)
+	welt.vorschau_an = true
+	if not welt.vorschau_ok:
+		ui.meldung("Hier ist kein Platz. Gehege brauchen 4x4 freie Wiese.")
+	elif geld < GEHEGE_KOSTEN:
+		ui.meldung("Ein Gehege kostet %d $." % GEHEGE_KOSTEN)
+
+
+func _abreissen(p: Vector2i) -> void:
+	var ergebnis: Dictionary = welt.abreissen(p)
+	if ergebnis.has("fehler"):
+		ui.meldung(ergebnis["fehler"])
+	elif ergebnis.get("was") == "weg":
+		geld += WEG_KOSTEN / 2
+	elif ergebnis.get("was") == "gehege":
+		geld += GEHEGE_KOSTEN / 2
+		kiste.append_array(ergebnis["tiere"])
+		if not ergebnis["tiere"].is_empty():
+			ui.meldung("Die Tiere sind zurück in der Kiste.")
+
+
+func _einsetzen(p: Vector2i) -> void:
+	var nummer: int = welt.gehege_bei(p)
+	if nummer < 0:
+		ui.meldung("Tippe auf ein Gehege.")
+		return
+	if welt.freie_plaetze(nummer) <= 0:
+		ui.meldung("Dieses Gehege ist voll (maximal %d Tiere)." % welt.GEHEGE_PLAETZE)
+		return
+	if einsetz_index < 0 or einsetz_index >= kiste.size():
+		modus_setzen("ansehen")
+		return
+	var art: String = kiste[einsetz_index]
+	kiste.remove_at(einsetz_index)
+	welt.tier_einsetzen(nummer, art)
+	einsetz_index = -1
+	if welt.gehege_sichtbar(nummer):
+		ui.meldung("%s ist eingezogen! Gäste kommen jetzt öfter." % TierDaten.name_von(art))
+	else:
+		ui.meldung("%s ist eingezogen. Baue einen Weg zum Gehege, damit Gäste kommen!" % TierDaten.name_von(art), 4.5)
+	modus_setzen("ansehen")
+	speichern()
+
+
+# ---------------------------------------------------------------- Kamera & Finger
+
+func bildschirm_zu_welt(pos: Vector2) -> Vector2:
+	var sichtbar := get_viewport().get_visible_rect().size
+	return kamera.position + (pos - sichtbar / 2.0) / kamera.zoom
+
+
+func _kamera_begrenzen() -> void:
+	var rand := 300.0
+	var groesse: Vector2 = welt.groesse_in_pixeln()
+	kamera.position = kamera.position.clamp(Vector2(-rand, -rand), groesse + Vector2(rand, rand))
+
+
+func _zoomen(faktor: float, um_punkt: Vector2) -> void:
+	var vorher := bildschirm_zu_welt(um_punkt)
+	var z := clampf(kamera.zoom.x * faktor, ZOOM_MIN, ZOOM_MAX)
+	kamera.zoom = Vector2(z, z)
+	var nachher := bildschirm_zu_welt(um_punkt)
+	kamera.position += vorher - nachher
+	_kamera_begrenzen()
+
+
+func _weg_malen(bildschirm_pos: Vector2) -> void:
+	var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(bildschirm_pos))
+	if p != _letzte_weg_kachel:
+		_letzte_weg_kachel = p
+		_weg_bauen(p)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if _finger.is_empty() and ui.ist_ueber_ui(event.position):
+				return
+			_finger[event.index] = event.position
+			if _finger.size() == 1:
+				_start_pos = event.position
+				_bewegt = false
+				_zwei_finger = false
+				_letzte_weg_kachel = Vector2i(-99, -99)
+			elif _finger.size() == 2:
+				_zwei_finger = true
+				_letzter_abstand = _finger_abstand()
+		else:
+			if not _finger.has(event.index):
+				return
+			_finger.erase(event.index)
+			if _finger.is_empty() and not _bewegt and not _zwei_finger:
+				_tippen(event.position)
+			if _finger.size() == 1:
+				_letzter_abstand = 0.0
+	elif event is InputEventScreenDrag:
+		if not _finger.has(event.index):
+			return
+		_finger[event.index] = event.position
+		if _finger.size() >= 2:
+			var abstand := _finger_abstand()
+			if _letzter_abstand > 0.0 and abstand > 0.0:
+				var mitte := _finger_mitte()
+				_zoomen(abstand / _letzter_abstand, mitte)
+			_letzter_abstand = abstand
+			_bewegt = true
+		elif not _zwei_finger:
+			if not _bewegt and event.position.distance_to(_start_pos) > 14.0:
+				_bewegt = true
+				if modus == "weg":
+					_weg_malen(_start_pos)
+			if _bewegt:
+				if modus == "weg":
+					_weg_malen(event.position)
+				else:
+					kamera.position -= event.relative / kamera.zoom
+					_kamera_begrenzen()
+	elif event is InputEventMouseButton and event.pressed:
+		# Mausrad am Computer
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoomen(1.1, event.position)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoomen(1.0 / 1.1, event.position)
+	elif event is InputEventMagnifyGesture:
+		_zoomen(event.factor, event.position)
+
+
+func _finger_abstand() -> float:
+	var punkte: Array = _finger.values()
+	return punkte[0].distance_to(punkte[1])
+
+
+func _finger_mitte() -> Vector2:
+	var punkte: Array = _finger.values()
+	return (punkte[0] + punkte[1]) / 2.0
+
+
+# ---------------------------------------------------------------- Speichern
+
+func speichern() -> void:
+	var daten := {
+		"version": 1,
+		"geld": geld,
+		"kiste": kiste,
+		"entdeckt": entdeckt.keys(),
+		"gaeste_gesamt": gaeste_gesamt,
+		"welt": welt.als_daten(),
+	}
+	var datei := FileAccess.open(SPEICHER_PFAD, FileAccess.WRITE)
+	if datei:
+		datei.store_string(JSON.stringify(daten))
+
+
+func laden() -> bool:
+	if not FileAccess.file_exists(SPEICHER_PFAD):
+		return false
+	var daten = JSON.parse_string(FileAccess.get_file_as_string(SPEICHER_PFAD))
+	if typeof(daten) != TYPE_DICTIONARY:
+		return false
+	geld = int(daten.get("geld", START_GELD))
+	gaeste_gesamt = int(daten.get("gaeste_gesamt", 0))
+	kiste = []
+	for art in daten.get("kiste", []):
+		if TierDaten.TIERE.has(art):
+			kiste.append(art)
+	entdeckt = {}
+	for art in daten.get("entdeckt", []):
+		if TierDaten.TIERE.has(art):
+			entdeckt[art] = true
+	welt.aus_daten(daten.get("welt", {}))
+	return true
+
+
+func _notification(was: int) -> void:
+	if was == NOTIFICATION_WM_CLOSE_REQUEST or was == NOTIFICATION_APPLICATION_PAUSED or was == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if welt:
+			speichern()
