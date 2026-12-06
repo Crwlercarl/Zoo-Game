@@ -28,7 +28,7 @@ const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
 const TIERE := {
 	"kaninchen": {"name": "Kaninchen", "seltenheit": 0, "farbe": Color(0.97, 0.97, 0.97), "groesse": 0.75},
 	"ziege": {"name": "Ziege", "seltenheit": 0, "farbe": Color(0.95, 0.93, 0.88), "groesse": 0.75},
-	"ente": {"name": "Ente", "seltenheit": 0, "farbe": Color(0.95, 0.9, 0.3), "groesse": 0.5},
+	"ente": {"name": "Ente", "seltenheit": 0, "farbe": Color(0.3, 0.6, 0.25), "groesse": 0.7},
 	"schaf": {"name": "Schaf", "seltenheit": 0, "farbe": Color(1.0, 1.0, 1.0), "groesse": 0.8},
 	"pfau": {"name": "Pfau", "seltenheit": 1, "farbe": Color(0.15, 0.45, 0.85), "groesse": 0.7},
 	"esel": {"name": "Esel", "seltenheit": 1, "farbe": Color(0.6, 0.58, 0.55), "groesse": 0.9},
@@ -173,6 +173,9 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 	if art == "kaninchen":
 		_zeichne_kaninchen(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
 		return
+	if art == "ente":
+		_zeichne_ente(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
+		return
 	var daten: Dictionary = TIERE[art]
 	var farbe: Color = daten["farbe"]
 	var g: float = daten["groesse"] * skala
@@ -276,3 +279,60 @@ static func _zeichne_kaninchen(ziel: CanvasItem, pos: Vector2, g: float, blick_l
 		for seite in [-1.0, 1.0]:
 			for k in [-0.08, 0.06]:
 				ziel.draw_line(nase + Vector2(seite * kr * 0.2, kr * 0.04), nase + Vector2(seite * kr * 0.75, kr * (0.04 + k * 2.0)), Color(0.5, 0.5, 0.5, 0.8), 1.0)
+
+
+## Eine fröhliche Stockente mit grünem Kopf, Federschopf und großen Augen.
+static func _zeichne_ente(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
+	var s := 14.0 * g
+	var d := -1.0 if blick_links else 1.0
+	var rand := Color(0.3, 0.25, 0.2)
+	var dicke: float = max(1.0, s * 0.07)
+	var gruen := Color(0.27, 0.6, 0.25)
+	var beige := Color(0.9, 0.86, 0.78)
+	var grau := Color(0.6, 0.55, 0.48)
+	var brust := Color(0.78, 0.38, 0.15)
+	var schnabel := Color(0.98, 0.72, 0.2)
+	# Schatten
+	_ellipse(ziel, pos + Vector2(0, s * 0.75), s * 1.1, s * 0.28, Color(0, 0, 0, 0.18))
+	# Schwanzfedern hinten, nach oben
+	var hinten := pos + Vector2(-d * s * 0.8, -s * 0.35)
+	for i in 3:
+		var w: float = -d * (0.25 + i * 0.3)
+		_ellipse_rand(ziel, hinten + Vector2(-d * s * 0.08 * i, s * 0.05 * i), s * 0.15, s * 0.42, grau if i == 1 else beige, rand, dicke, w)
+	# Körper
+	_ellipse_rand(ziel, pos + Vector2(0, s * 0.15), s * 1.0, s * 0.62, beige, rand, dicke)
+	# Rotbraune Brust vorne
+	_ellipse(ziel, pos + Vector2(d * s * 0.55, s * 0.12), s * 0.48, s * 0.58, brust)
+	# Flügel mit grauen Federspitzen
+	var fluegel := pos + Vector2(-d * s * 0.2, s * 0.02)
+	_ellipse_rand(ziel, fluegel, s * 0.68, s * 0.42, beige.lightened(0.05), rand, dicke * 0.8, -d * 0.12)
+	for i in 3:
+		_ellipse(ziel, fluegel + Vector2(-d * s * (0.4 + i * 0.1), s * (-0.05 + i * 0.13)), s * 0.28, s * 0.09, grau, -d * 0.35)
+	# Hals mit weißem Ring
+	var hals := pos + Vector2(d * s * 0.55, -s * 0.45)
+	_ellipse_rand(ziel, hals, s * 0.26, s * 0.42, gruen, rand, dicke)
+	_ellipse(ziel, hals + Vector2(0, s * 0.3), s * 0.27, s * 0.09, Color.WHITE)
+	# Kopf
+	var kopf := pos + Vector2(d * s * 0.6, -s * 1.05)
+	var kr := s * 0.55
+	# Federschopf
+	for k in [-1.0, 1.0]:
+		var spitze: Vector2 = kopf + Vector2(-d * kr * 0.35 + k * kr * 0.2, -kr * 1.55)
+		var feder := PackedVector2Array([kopf + Vector2(-kr * 0.3, -kr * 0.7), spitze, kopf + Vector2(kr * 0.3, -kr * 0.7)])
+		ziel.draw_colored_polygon(feder, gruen.darkened(0.1))
+		ziel.draw_polyline(feder, rand, dicke)
+	ziel.draw_circle(kopf, kr + dicke, rand)
+	ziel.draw_circle(kopf, kr, gruen)
+	ziel.draw_circle(kopf + Vector2(-kr * 0.25, -kr * 0.3), kr * 0.3, gruen.lightened(0.12))
+	# Große Augen: weiß, blaue Iris, Pupille, Glanz
+	for seite in [-1.0, 1.0]:
+		var auge: Vector2 = kopf + Vector2(d * kr * 0.15 + seite * kr * 0.32, -kr * 0.15)
+		_ellipse(ziel, auge, kr * 0.26, kr * 0.32, Color.WHITE)
+		ziel.draw_circle(auge + Vector2(d * kr * 0.06, kr * 0.04), kr * 0.18, Color(0.2, 0.5, 0.95))
+		ziel.draw_circle(auge + Vector2(d * kr * 0.08, kr * 0.05), kr * 0.1, Color(0.05, 0.05, 0.1))
+		ziel.draw_circle(auge + Vector2(d * kr * 0.02, -kr * 0.04), kr * 0.05, Color.WHITE)
+	# Breiter, lachender Schnabel
+	var sp := kopf + Vector2(d * kr * 0.55, kr * 0.35)
+	_ellipse_rand(ziel, sp + Vector2(0, kr * 0.12), kr * 0.5, kr * 0.2, schnabel.darkened(0.1), rand, dicke * 0.8, d * 0.1)
+	_ellipse(ziel, sp + Vector2(0, kr * 0.13), kr * 0.3, kr * 0.09, Color(0.95, 0.5, 0.55), d * 0.1)
+	_ellipse_rand(ziel, sp, kr * 0.58, kr * 0.16, schnabel, rand, dicke * 0.8, -d * 0.08)
