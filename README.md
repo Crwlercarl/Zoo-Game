@@ -28,8 +28,12 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 9. **Tierglück:** Tippe auf ein Gehege. Dort fütterst du deine Tiere (5 $ pro Tier), kaufst Spielzeug (ab Level 2) oder einen Futterautomaten (ab Level 4), der automatisch füttert. Deko im Baumenü (Blumenbeet, Parkbank, Brunnen, Tier-Statue) macht Tiere in Gehegen daneben glücklicher. Glückliche Tiere locken mehr Gäste an und bekommen schneller Babys. Die Sterne oben zeigen, wie glücklich dein Zoo ist.
 10. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko, Nester und Biome (Savanne ab Level 4, Eiswelt ab Level 7, Dschungel ab Level 10).
 11. **Aufträge:** Es gibt immer 3 Aufträge, z. B. "Fange 3 Tiere" oder "Habe 20 Gäste gleichzeitig im Zoo". Ist einer fertig, holst du dir die Belohnung ab und ein neuer kommt.
+12. **Tag und Nacht:** Ein ganzer Tag dauert 10 Minuten (etwa 7 Minuten Tag, 3 Minuten Nacht). Nachts wird es dunkel, die Laternen leuchten und draußen kommen kaum Gäste.
+13. **Wetter:** Sonne bringt mehr Gäste. Bei Regen (in der Eiswelt: Schnee) und Gewitter kommen weniger, dafür haben die Gäste Regenschirme und Essensstände verdienen mehr. Oben links siehst du Uhrzeit und Wetter. Tippe darauf, dann siehst du, wie viele Gäste gerade kommen.
+14. **Angeln** (ab Level 3, unter **Expedition**, 150 $): Warte, bis der Schwimmer untertaucht, und tippe dann schnell. Danach hältst du gedrückt, um den Fisch einzuholen. Wird die Schnur rot oder zieht der Fisch stark, lässt du kurz los, sonst reißt sie. Bei Regen beißen Fische schneller, nachts beißen seltene Fische öfter. Es gibt 10 Meerestiere, vom Clownfisch bis zum Hai.
+15. **Aquariat** (Baumenü, Reiter "Spezial", 1500 $, ab Level 3): Du kannst mehrere bauen. Tippe ein Aquariat an, um hineinzugehen. Am Anfang hat es 2 Becken mit je 4 Plätzen. Bis zu 6 Becken kannst du anbauen. Tippe auf ein Becken, um Fische aus dem Eimer einzusetzen. Das Aquariat ist drinnen: Regen und Nacht machen ihm nichts aus, bei Regen kommen sogar mehr Gäste.
 
-Ziel: Sammle alle 27 Tierarten im **Album**. Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $.
+Ziel: Sammle alle 37 Arten im **Album** (27 Tiere und 10 Meerestiere). Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $. Für alle Meerestiere gibt es ebenfalls 1000 $.
 
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.
 Beim Wegebauen wischst du über die Wiese, um Wege zu malen.
@@ -64,9 +68,11 @@ Dein Spielstand bleibt erhalten.
 |---|---|
 | `scripts/tiere.gd` | Alle Tierarten, Gebiete, Karten und Bauten. Hier kannst du neue Tiere oder Gebäude hinzufügen. |
 | `scripts/tier_zeichnung.gd` | Die Cartoon-Zeichnungen der Tiere aus Savanne, Eiswelt und Dschungel. |
+| `scripts/fische.gd` | Alle Fische und Meerestiere mit Zeichnungen, Preise fürs Angeln und die Aquarium-Becken. |
+| `scripts/wetter.gd` | Tag, Nacht und Wetter: Dunkelheit, Laternenlicht, Regen, Schnee und Blitze. |
 | `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles gezeichnet wird. |
 | `scripts/hauptspiel.gd` | Geld, Preise, Expeditionen, Speichern und Steuerung. |
-| `scripts/oberflaeche.gd` | Knöpfe, Fenster und das Fang-Minispiel. |
+| `scripts/oberflaeche.gd` | Knöpfe, Fenster, das Fang- und das Angel-Minispiel und die Innenansicht des Aquariats. |
 | `.github/workflows/android-apk.yml` | Baut automatisch die APK für Android. |
 
 Die Datei `android/debug.keystore` ist ein Test-Schlüssel zum Signieren der APK.

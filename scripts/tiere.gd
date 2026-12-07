@@ -102,6 +102,8 @@ const BAUTEN := [
 		"text": "Platz für 4 Tiere. Muss an einem Weg liegen."},
 	{"id": "brut", "kategorie": "spezial", "name": "Brutstation", "preis": 500, "groesse": 3, "level": 1,
 		"text": "Hier bekommen Tierpaare Babys. Antippen zum Öffnen. Nur eine pro Zoo."},
+	{"id": "aquariat", "kategorie": "spezial", "name": "Aquariat", "preis": 1500, "groesse": 3, "level": 3,
+		"text": "Ein Haus voller Aquarien für deine Fische. Antippen zum Hineingehen. Muss an einem Weg liegen."},
 	{"id": "blumen", "kategorie": "deko", "name": "Blumenbeet", "preis": 50, "groesse": 1, "level": 1, "deko": 5,
 		"text": "Deko: Tiere in Gehegen daneben werden glücklicher."},
 	{"id": "essen", "kategorie": "staende", "name": "Essensstand", "preis": 400, "groesse": 2, "level": 1, "einnahme": 3,
@@ -155,6 +157,11 @@ static func freischaltungen(l: int) -> Array:
 	for i in NEST_LEVEL.size():
 		if NEST_LEVEL[i] == l and i > 0:
 			liste.append("Nest %d" % (i + 1))
+	if l == FischDaten.ANGEL_LEVEL:
+		liste.append("Angeln")
+	for i in range(FischDaten.BECKEN_START, FischDaten.BECKEN_MAX):
+		if FischDaten.BECKEN_LEVEL[i] == l:
+			liste.append("Aquarium-Becken %d" % (i + 1))
 	return liste
 
 

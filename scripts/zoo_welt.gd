@@ -29,6 +29,8 @@ var gaeste: Array = []
 var biom := 0 # welche Karte (siehe TierDaten.KARTEN)
 var tore := {} # Vector2i -> Nummer der Nachbarkarte
 var freigeschaltet: Array = [true, false, false, false] # wird vom Hauptspiel gesetzt
+var regen := false # regnet (oder schneit) es gerade? Dann haben Gäste Schirme
+var _laternen: Array = [] # [Position, Richtung] der Laternen am Wegrand
 
 # Vorschau beim Gehegebau
 var vorschau_an := false
@@ -85,6 +87,7 @@ func neue_karte(neues_biom: int = biom) -> void:
 		baeume.erase(p)
 	_tore_setzen()
 	berechne_distanz()
+	_laternen_setzen()
 	queue_redraw()
 
 
@@ -201,6 +204,11 @@ func stand_bauen(r: Rect2i, art: String) -> int:
 	var nummer := naechste_stand_nummer
 	naechste_stand_nummer += 1
 	staende[nummer] = {"art": art, "rect": r, "verdient": 0}
+	if art == "aquariat":
+		var becken: Array = []
+		for i in FischDaten.BECKEN_START:
+			becken.append([])
+		staende[nummer]["becken"] = becken
 	_flaeche_setzen(r, STAND, nummer)
 	queue_redraw()
 	return nummer
@@ -226,7 +234,7 @@ func rect_am_weg(r: Rect2i) -> bool:
 ## Jeder neue Gast kauft an jedem Stand am Weg etwas. Gibt das Geld zurück.
 ## Jeder Gast kauft an den Ständen ein. Mehrere Stände derselben Art lohnen sich
 ## immer weniger: der zweite bringt die Hälfte, der dritte ein Viertel und so weiter.
-func stand_einnahmen() -> int:
+func stand_einnahmen(essen_faktor := 1.0) -> int:
 	var summe := 0
 	var schon := {} # Art -> wie viele Stände dieser Art schon gezählt wurden
 	for nummer in staende:
@@ -235,7 +243,7 @@ func stand_einnahmen() -> int:
 		if daten.has("einnahme") and rect_am_weg(stand["rect"]):
 			var n: int = schon.get(stand["art"], 0)
 			schon[stand["art"]] = n + 1
-			var betrag: int = roundi(float(daten["einnahme"]) / pow(2.0, n))
+			var betrag: int = roundi(float(daten["einnahme"]) / pow(2.0, n) * (essen_faktor if stand["art"] == "essen" else 1.0))
 			stand["verdient"] += betrag
 			summe += betrag
 	return summe
@@ -249,6 +257,7 @@ func _flaeche_setzen(r: Rect2i, art: int, nummer: int) -> void:
 			gehege_karte[idx(p)] = nummer if art == GEHEGE else -1
 			stand_karte[idx(p)] = nummer if art == STAND else -1
 			baeume.erase(p)
+	_laternen_setzen()
 
 
 # ---------------------------------------------------------------- Verschieben
@@ -349,10 +358,13 @@ func abreissen(p: Vector2i) -> Dictionary:
 	if art == STAND:
 		var nummer := stand_bei(p)
 		var stand_art: String = staende[nummer]["art"]
+		var fische: Array = []
+		for becken in staende[nummer].get("becken", []):
+			fische.append_array(becken)
 		_flaeche_setzen(staende[nummer]["rect"], GRAS, -1)
 		staende.erase(nummer)
 		queue_redraw()
-		return {"was": "stand", "art": stand_art}
+		return {"was": "stand", "art": stand_art, "fische": fische}
 	if baeume.has(p):
 		baeume.erase(p)
 		queue_redraw()
@@ -407,6 +419,7 @@ func berechne_distanz() -> void:
 			if kachel(n) == WEG and distanz[idx(n)] == -1:
 				distanz[idx(n)] = distanz[idx(p)] + 1
 				schlange.append(n)
+	_laternen_setzen()
 
 
 func _nachbarn(p: Vector2i) -> Array[Vector2i]:
@@ -446,6 +459,29 @@ func attraktivitaet() -> int:
 	# Bonus für viele verschiedene Arten
 	punkte += arten.size() * 3
 	return punkte
+
+
+## Wie viele Gäste lockt das Aquariat an? Zählt nur, wenn es an einem Weg liegt.
+## Das Aquariat ist drinnen: Regen und Nacht machen ihm nichts aus.
+func aquariat_punkte() -> int:
+	var punkte := 0
+	var arten := {}
+	for nummer in staende:
+		var stand: Dictionary = staende[nummer]
+		if stand["art"] != "aquariat" or not rect_am_weg(stand["rect"]):
+			continue
+		for becken in stand["becken"]:
+			for fisch in becken:
+				punkte += FischDaten.wert_von(fisch)
+				arten[fisch] = true
+	return punkte + arten.size() * 3
+
+
+func anzahl_fische(nummer: int) -> int:
+	var n := 0
+	for becken in staende[nummer].get("becken", []):
+		n += becken.size()
+	return n
 
 
 # ---------------------------------------------------------------- Tierglück
@@ -562,6 +598,56 @@ func _gaeste_bewegen(delta: float) -> void:
 	gaeste = bleiben
 
 
+# ---------------------------------------------------------------- Laternen & Licht
+
+## Laternen stehen an erreichbaren Wegen, an der Seite zur Wiese hin.
+func _laternen_setzen() -> void:
+	_laternen.clear()
+	if distanz.size() != BREITE * HOEHE:
+		return
+	for y in HOEHE:
+		for x in BREITE:
+			var p := Vector2i(x, y)
+			if kacheln[idx(p)] != WEG or ist_tor_oder_eingang(p) or distanz[idx(p)] < 0:
+				continue
+			if (x + y) % 3 != 0:
+				continue
+			for r in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				if kachel(p + r) == GRAS:
+					_laternen.append([mitte_von(p) + Vector2(r) * (KACHEL * 0.42), r])
+					break
+
+
+## Alle Lichter der Karte für die Nacht: [Position, Radius, Farbe, Glühbirne?].
+func lichter() -> Array:
+	var liste: Array = []
+	for l in _laternen:
+		liste.append([l[0] + Vector2(0, -34), 90.0, Color(1.0, 0.8, 0.4), true])
+	liste.append([mitte_von(eingang), 120.0, Color(1.0, 0.75, 0.35)])
+	for t in tore:
+		liste.append([mitte_von(t), 100.0, Color(1.0, 0.75, 0.35)])
+	for nummer in staende:
+		var stand: Dictionary = staende[nummer]
+		var r: Rect2i = stand["rect"]
+		var m := (Vector2(r.position) + Vector2(r.size) / 2.0) * KACHEL
+		match stand["art"]:
+			"aquariat":
+				liste.append([m, 230.0, Color(0.3, 0.7, 1.0)])
+			"essen", "merch", "brut":
+				liste.append([m, 120.0, Color(1.0, 0.7, 0.35)])
+			"brunnen":
+				liste.append([m, 90.0, Color(0.5, 0.8, 1.0)])
+	return liste
+
+
+func _zeichne_laterne(pos: Vector2) -> void:
+	draw_circle(pos + Vector2(3, 4), 6, Color(0, 0, 0, 0.2))
+	draw_rect(Rect2(pos + Vector2(-2, -30), Vector2(4, 30)), Color(0.2, 0.2, 0.25))
+	draw_rect(Rect2(pos + Vector2(-6, -40), Vector2(12, 12)), Color(0.2, 0.2, 0.25))
+	draw_rect(Rect2(pos + Vector2(-4, -38), Vector2(8, 8)), Color(1.0, 0.9, 0.55))
+	draw_colored_polygon(PackedVector2Array([pos + Vector2(-8, -40), pos + Vector2(0, -47), pos + Vector2(8, -40)]), Color(0.2, 0.2, 0.25))
+
+
 # ---------------------------------------------------------------- Zeichnen
 
 func _draw() -> void:
@@ -599,6 +685,8 @@ func _draw() -> void:
 		_zeichne_gehege(nummer)
 	for nummer in staende:
 		_zeichne_stand(nummer)
+	for l in _laternen:
+		_zeichne_laterne(l[0])
 	# Bäume
 	var krone: Color = karte["baum"][0]
 	var krone2: Color = karte["baum"][1]
@@ -640,6 +728,15 @@ func _draw() -> void:
 		draw_circle(pos + Vector2(0, 7), 6, Color(0, 0, 0, 0.2))
 		draw_circle(pos, 7, gast["farbe"])
 		draw_circle(pos + Vector2(0, -9), 5, Color(1.0, 0.85, 0.7))
+		if regen:
+			# Regenschirm in der Farbe des Gastes
+			var schirm := PackedVector2Array()
+			for k in 9:
+				var w := PI + PI * k / 8.0
+				schirm.append(pos + Vector2(0, -14) + Vector2(cos(w) * 15, sin(w) * 10))
+			draw_line(pos + Vector2(4, -14), pos + Vector2(4, 0), Color(0.3, 0.3, 0.3), 2)
+			draw_colored_polygon(schirm, gast["farbe"].lightened(0.25))
+			draw_polyline(schirm, gast["farbe"].darkened(0.3), 2)
 	# Vorschau
 	if vorschau_an:
 		var farbe := Color(0.2, 1.0, 0.3, 0.35) if vorschau_ok else Color(1.0, 0.2, 0.2, 0.35)
@@ -695,6 +792,9 @@ func _zeichne_stand(nummer: int) -> void:
 	if stand["art"] == "brut":
 		_zeichne_brutstation(pr)
 		return
+	if stand["art"] == "aquariat":
+		_zeichne_aquariat(pr, nummer)
+		return
 	var farbe: Color = daten["farbe"]
 	# Schatten und Theke
 	draw_rect(Rect2(pr.position + Vector2(6, 8), pr.size), Color(0, 0, 0, 0.2))
@@ -745,6 +845,61 @@ func _zeichne_brutstation(pr: Rect2) -> void:
 	for k in 3:
 		draw_circle(nest + Vector2((k - 1) * w * 0.045, -w * 0.04 - (k % 2) * 3), w * 0.035, Color(1.0, 0.97, 0.9))
 	draw_string(_schrift, o + Vector2(w * 0.55, h * 0.58), "BRUT", HORIZONTAL_ALIGNMENT_CENTER, w * 0.4, 14, Color(0.45, 0.2, 0.1))
+
+
+## Ein blaues Haus mit einer großen Glaskuppel voller Wasser und Fische.
+func _zeichne_aquariat(pr: Rect2, nummer: int) -> void:
+	var w := pr.size.x
+	var h := pr.size.y
+	var o := pr.position
+	var zeit := Time.get_ticks_msec() / 1000.0
+	draw_rect(Rect2(o + Vector2(8, 10), pr.size), Color(0, 0, 0, 0.2))
+	# Gebäude
+	var haus := Rect2(o + Vector2(w * 0.04, h * 0.42), Vector2(w * 0.92, h * 0.55))
+	draw_rect(haus.grow(3), Color(0.12, 0.2, 0.35))
+	draw_rect(haus, Color(0.85, 0.92, 0.98))
+	# Wellenband
+	var wellen := PackedVector2Array()
+	for i in 13:
+		wellen.append(haus.position + Vector2(haus.size.x * i / 12.0, haus.size.y * 0.18 + sin(i * 1.6 + zeit * 2.0) * 4))
+	draw_polyline(wellen, Color(0.2, 0.55, 0.9), 6)
+	# Glaskuppel mit Wasser
+	var kuppel_mitte := o + Vector2(w * 0.5, h * 0.44)
+	var r := w * 0.36
+	var kuppel := PackedVector2Array()
+	for i in 21:
+		var a := PI + PI * i / 20.0
+		kuppel.append(kuppel_mitte + Vector2(cos(a), sin(a)) * r)
+	draw_colored_polygon(kuppel, Color(0.12, 0.2, 0.35))
+	var wasser := PackedVector2Array()
+	for p in kuppel:
+		wasser.append(kuppel_mitte + (p - kuppel_mitte) * 0.92)
+	draw_colored_polygon(wasser, Color(0.25, 0.6, 0.95))
+	draw_arc(kuppel_mitte, r * 0.7, PI * 1.15, PI * 1.45, 8, Color(1, 1, 1, 0.5), 4)
+	# Ein Fisch schwimmt in der Kuppel hin und her
+	var fx := sin(zeit * 0.8) * r * 0.45
+	var fisch := "clownfisch"
+	for becken in staende[nummer].get("becken", []):
+		if not becken.is_empty():
+			fisch = becken[0]
+			break
+	FischDaten.zeichne(self, fisch, kuppel_mitte + Vector2(fx, -r * 0.45), 1.0, cos(zeit * 0.8) < 0.0)
+	for i in 3:
+		var by := fmod(zeit * 25.0 + i * 20.0, r * 0.8)
+		draw_circle(kuppel_mitte + Vector2(-r * 0.4 + i * r * 0.35, -by), 3, Color(0.85, 0.95, 1.0, 0.8))
+	# Tür und Schild
+	var tuer := Rect2(o + Vector2(w * 0.42, h * 0.7), Vector2(w * 0.16, h * 0.27))
+	draw_rect(tuer.grow(2), Color(0.12, 0.2, 0.35))
+	draw_rect(tuer, Color(0.4, 0.7, 0.95))
+	draw_line(tuer.position + Vector2(tuer.size.x / 2, 0), tuer.position + Vector2(tuer.size.x / 2, tuer.size.y), Color(0.12, 0.2, 0.35), 2)
+	draw_rect(Rect2(o + Vector2(w * 0.08, h * 0.74), Vector2(w * 0.3, h * 0.13)), Color(0.15, 0.4, 0.75))
+	draw_string(_schrift, o + Vector2(w * 0.08, h * 0.84), "AQUA", HORIZONTAL_ALIGNMENT_CENTER, w * 0.3, 16, Color.WHITE)
+	var becken_zahl: int = staende[nummer].get("becken", []).size()
+	draw_rect(Rect2(o + Vector2(w * 0.62, h * 0.74), Vector2(w * 0.3, h * 0.13)), Color(0.15, 0.4, 0.75))
+	draw_string(_schrift, o + Vector2(w * 0.62, h * 0.84), "%d/%d" % [becken_zahl, FischDaten.BECKEN_MAX], HORIZONTAL_ALIGNMENT_CENTER, w * 0.3, 16, Color.WHITE)
+	if not rect_am_weg(staende[nummer]["rect"]):
+		draw_rect(Rect2(o + Vector2(0, -26), Vector2(w, 22)), Color(0.8, 0.1, 0.1, 0.9))
+		draw_string(_schrift, o + Vector2(0, -9), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, w, 16, Color.WHITE)
 
 
 func _zeichne_deko(art: String, pr: Rect2) -> void:
@@ -866,7 +1021,10 @@ func als_daten() -> Dictionary:
 	var stand_liste := []
 	for nummer in staende:
 		var sr: Rect2i = staende[nummer]["rect"]
-		stand_liste.append({"x": sr.position.x, "y": sr.position.y, "art": staende[nummer]["art"], "verdient": staende[nummer]["verdient"]})
+		var eintrag := {"x": sr.position.x, "y": sr.position.y, "art": staende[nummer]["art"], "verdient": staende[nummer]["verdient"]}
+		if staende[nummer].has("becken"):
+			eintrag["becken"] = staende[nummer]["becken"]
+		stand_liste.append(eintrag)
 	return {"wege": wege, "gehege": liste, "baeume": baum_liste, "staende": stand_liste}
 
 
@@ -897,6 +1055,17 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 		var nummer := stand_bauen(Rect2i(int(st["x"]), int(st["y"]), groesse, groesse), art)
 		if nummer >= 0:
 			staende[nummer]["verdient"] = int(st.get("verdient", 0))
+			if art == "aquariat" and st.has("becken"):
+				var becken: Array = []
+				for b in st["becken"]:
+					var fische: Array = []
+					for f in b:
+						if FischDaten.gueltig(str(f)) and fische.size() < FischDaten.BECKEN_PLAETZE:
+							fische.append(str(f))
+					becken.append(fische)
+				while becken.size() < FischDaten.BECKEN_START:
+					becken.append([])
+				staende[nummer]["becken"] = becken.slice(0, FischDaten.BECKEN_MAX)
 	_tore_setzen()
 	berechne_distanz()
 	queue_redraw()

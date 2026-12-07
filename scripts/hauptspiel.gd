@@ -44,6 +44,20 @@ var _zustand_timer := 0.0
 var modus := "ansehen"
 var einsetz_index := -1
 var _speicher_timer := 0.0
+# Fische und Aquariat
+var fisch_eimer: Array = [] # gefangene Fische, die noch in kein Becken gesetzt wurden
+var fische_entdeckt := {}
+var ozean_belohnt := false
+# Tag, Nacht und Wetter
+const TAG_DAUER := 600.0 # Sekunden für einen ganzen Tag mit Nacht (10 Minuten)
+const NACHT_START := 0.7 # ab hier (20 Uhr) ist es Nacht, bei 1.0 ist es wieder 6 Uhr morgens
+const WETTER_ARTEN := ["sonne", "wolken", "regen", "gewitter"]
+const WETTER_GEWICHT := [40, 30, 22, 8]
+const WETTER_GAESTE := {"sonne": 1.25, "wolken": 1.0, "regen": 0.6, "gewitter": 0.35}
+var tageszeit := 0.05 # 0 bis 1
+var wetter := "sonne"
+var wetter_rest := 150.0
+var wetter_ebene
 
 # Finger-Steuerung
 var _finger := {}
@@ -75,6 +89,9 @@ func _ready() -> void:
 	ui = preload("res://scripts/oberflaeche.gd").new()
 	ui.spiel = self
 	add_child(ui)
+	wetter_ebene = preload("res://scripts/wetter.gd").new()
+	wetter_ebene.spiel = self
+	add_child(wetter_ebene)
 	var erster_start := not laden()
 	if erster_start:
 		_neu_anlegen()
@@ -105,6 +122,12 @@ func _neu_anlegen() -> void:
 	auftraege = []
 	_auftraege_auffuellen()
 	_kamera_merker.clear()
+	fisch_eimer = []
+	fische_entdeckt = {}
+	ozean_belohnt = false
+	tageszeit = 0.05
+	wetter = "sonne"
+	wetter_rest = 150.0
 
 
 func neues_spiel() -> void:
@@ -115,19 +138,23 @@ func neues_spiel() -> void:
 
 
 func _process(delta: float) -> void:
-	# Gäste kommen auf jede verbundene Karte: je beliebter, desto öfter
+	_zeit_und_wetter(delta)
+	# Gäste kommen auf jede verbundene Karte: je beliebter, desto öfter.
+	# Draußen hängt das vom Wetter und der Tageszeit ab, im Aquariat nicht.
+	var draussen := draussen_faktor()
+	var drinnen := drinnen_faktor()
 	for i in welten.size():
 		if not karte_verbunden(i):
 			continue
-		var beliebtheit: int = welten[i].attraktivitaet()
-		if beliebtheit <= 0:
+		var beliebtheit: float = welten[i].attraktivitaet() * draussen + welten[i].aquariat_punkte() * drinnen
+		if beliebtheit <= 0.0:
 			continue
 		_gast_timer_je_karte[i] += delta
 		var abstand: float = max(0.3, 40.0 / beliebtheit)
 		while _gast_timer_je_karte[i] >= abstand:
 			_gast_timer_je_karte[i] -= abstand
 			if welten[i].gast_spawnen():
-				var einnahmen: int = welten[i].stand_einnahmen()
+				var einnahmen: int = welten[i].stand_einnahmen(1.5 if regnet() else 1.0)
 				geld += EINTRITT + einnahmen
 				gaeste_gesamt += 1
 				xp_bekommen(1)
@@ -168,6 +195,121 @@ func _process(delta: float) -> void:
 	ui.aktualisieren()
 
 
+# ---------------------------------------------------------------- Tag, Nacht und Wetter
+
+func _zeit_und_wetter(delta: float) -> void:
+	var vorher := tageszeit
+	tageszeit += delta / TAG_DAUER
+	if tageszeit >= 1.0:
+		tageszeit -= 1.0
+		ui.meldung("Guten Morgen! Ein neuer Tag beginnt im Zoo.", 3.5)
+	elif vorher < NACHT_START and tageszeit >= NACHT_START:
+		ui.meldung("Es wird Nacht. Draußen kommen kaum Gäste,\naber das Aquariat hat noch offen!", 4.5)
+	wetter_rest -= delta
+	if wetter_rest <= 0.0:
+		_neues_wetter()
+	for w in welten:
+		w.regen = regnet()
+
+
+func _neues_wetter() -> void:
+	var summe := 0
+	for g in WETTER_GEWICHT:
+		summe += g
+	var wurf := randi() % summe
+	var neu := "sonne"
+	for i in WETTER_ARTEN.size():
+		wurf -= WETTER_GEWICHT[i]
+		if wurf < 0:
+			neu = WETTER_ARTEN[i]
+			break
+	wetter_rest = randf_range(60.0, 110.0) if neu == "gewitter" else randf_range(100.0, 200.0)
+	if neu == wetter:
+		return
+	wetter = neu
+	match wetter:
+		"sonne":
+			ui.meldung("Die Sonne scheint! Jetzt kommen mehr Gäste.", 3.5)
+		"wolken":
+			ui.meldung("Es zieht sich zu. Wolken am Himmel.", 3.0)
+		"regen":
+			ui.meldung(("Es schneit!" if aktive_karte == 2 else "Es regnet!") + " Weniger Gäste, aber Snacks verkaufen sich besser.\nDas Aquariat ist jetzt besonders beliebt.", 5.0)
+		"gewitter":
+			ui.meldung("Ein Gewitter! Viele Gäste bleiben zu Hause.\nIns Aquariat kommen sie trotzdem.", 5.0)
+
+
+func regnet() -> bool:
+	return wetter == "regen" or wetter == "gewitter"
+
+
+## Wie dunkel ist es? 0 = heller Tag, 1 = tiefe Nacht. Abends und morgens wird es langsam dunkel bzw. hell.
+func dunkelheit() -> float:
+	var t := tageszeit
+	if t < 0.04:
+		return 1.0 - t / 0.04
+	if t < NACHT_START - 0.04:
+		return 0.0
+	if t < NACHT_START + 0.03:
+		return (t - (NACHT_START - 0.04)) / 0.07
+	return 1.0
+
+
+## Wie stark leuchtet es rötlich (Sonnenuntergang und -aufgang)? 0 bis 1.
+func daemmerung() -> float:
+	var abend: float = 1.0 - absf(tageszeit - (NACHT_START - 0.02)) / 0.06
+	var morgen: float = 1.0 - min(tageszeit, 1.0 - tageszeit) / 0.05
+	return clampf(max(abend, morgen), 0.0, 1.0)
+
+
+func ist_nacht() -> bool:
+	return dunkelheit() > 0.5
+
+
+## Die Uhrzeit im Spiel als Text, z.B. "14:30".
+func uhrzeit() -> String:
+	var stunden: float
+	if tageszeit < NACHT_START:
+		stunden = 6.0 + tageszeit / NACHT_START * 14.0
+	else:
+		stunden = 20.0 + (tageszeit - NACHT_START) / (1.0 - NACHT_START) * 10.0
+	stunden = fmod(stunden, 24.0)
+	var minuten := int(fmod(stunden, 1.0) * 60.0) / 10 * 10
+	return "%02d:%02d" % [int(stunden), minuten]
+
+
+func wetter_name() -> String:
+	match wetter:
+		"sonne":
+			return "Klar" if ist_nacht() else "Sonnig"
+		"wolken":
+			return "Bewölkt"
+		"regen":
+			return "Schnee" if aktive_karte == 2 else "Regen"
+		"gewitter":
+			return "Gewitter"
+	return ""
+
+
+## So viele Gäste kommen gerade zu Tieren draußen (1 = normal).
+func draussen_faktor() -> float:
+	return WETTER_GAESTE[wetter] * lerpf(1.0, 0.2, dunkelheit())
+
+
+## So viele Gäste kommen gerade ins Aquariat. Bei Regen ist es besonders beliebt.
+func drinnen_faktor() -> float:
+	return 1.4 if regnet() else 1.0
+
+
+func wetter_erklaerung() -> String:
+	var text := "%s, %s Uhr.\n" % [wetter_name(), uhrzeit()]
+	text += "Gäste draußen: %d %%   ·   Gäste im Aquariat: %d %%" % [roundi(draussen_faktor() * 100.0), roundi(drinnen_faktor() * 100.0)]
+	if regnet():
+		text += "\nBei Regen bringen Essensstände mehr Geld und Fische beißen schneller."
+	if ist_nacht():
+		text += "\nNachts beißen seltene Fische öfter an."
+	return text
+
+
 # ---------------------------------------------------------------- Karten
 
 ## Eine Karte ist verbunden, wenn ein Weg vom Eingang bis zu ihrem Tor führt.
@@ -190,7 +332,7 @@ func beliebtheit_gesamt() -> int:
 	var summe := 0
 	for i in welten.size():
 		if karte_verbunden(i):
-			summe += welten[i].attraktivitaet()
+			summe += welten[i].attraktivitaet() + welten[i].aquariat_punkte()
 	return summe
 
 
@@ -347,7 +489,7 @@ func xp_bekommen(menge: int) -> void:
 
 # ---------------------------------------------------------------- Aufträge
 
-const AUFTRAG_VORLAGEN := ["fangen", "selten", "gaeste", "einsetzen", "babys", "verkaufen", "wege", "fuettern", "beliebt", "stand"]
+const AUFTRAG_VORLAGEN := ["fangen", "selten", "gaeste", "einsetzen", "babys", "verkaufen", "wege", "fuettern", "beliebt", "stand", "angeln"]
 
 
 func _neuer_auftrag(typ: String) -> Dictionary:
@@ -385,6 +527,9 @@ func _neuer_auftrag(typ: String) -> Dictionary:
 		"stand":
 			ziel = 100 + l * 50
 			text = "Verdiene %d $ an Ständen"
+		"angeln":
+			ziel = 2 + l / 4
+			text = "Fange %d Fische beim Angeln"
 	return {"typ": typ, "text": text % ziel, "ziel": ziel, "stand": 0, "geld": 150 + l * 75, "xp": 40 + l * 20}
 
 
@@ -396,6 +541,8 @@ func _auftraege_auffuellen() -> void:
 			for a in auftraege:
 				if a["typ"] == typ:
 					schon = true
+			if typ == "angeln" and level < FischDaten.ANGEL_LEVEL:
+				schon = true
 			if not schon:
 				moeglich.append(typ)
 		auftraege.append(_neuer_auftrag(moeglich[randi() % moeglich.size()]))
@@ -489,6 +636,139 @@ func brut_beenden(i: int) -> void:
 	kiste.append(art)
 	nester[i]["art"] = ""
 	speichern()
+
+
+# ---------------------------------------------------------------- Aquariat
+
+func hat_aquariat() -> bool:
+	return not erstes_aquariat().is_empty()
+
+
+## Findet ein Aquariat: [Karte, Nummer]. Zuerst auf der aktuellen Karte.
+func erstes_aquariat() -> Array:
+	var reihenfolge: Array = [aktive_karte]
+	for i in welten.size():
+		if i != aktive_karte:
+			reihenfolge.append(i)
+	for i in reihenfolge:
+		for nummer in welten[i].staende:
+			if welten[i].staende[nummer]["art"] == "aquariat":
+				return [i, nummer]
+	return []
+
+
+func aquariat_oeffnen() -> void:
+	var gefunden := erstes_aquariat()
+	if gefunden.is_empty():
+		ui.meldung("Baue zuerst ein Aquariat. Du findest es im Baumenü unter \"Spezial\".")
+		return
+	if gefunden[0] != aktive_karte:
+		karte_wechseln(gefunden[0])
+	ui.zeige_aquariat(gefunden[1])
+
+
+## Baut ein weiteres Becken an (bis zu 6).
+func aquariat_ausbauen(nummer: int) -> void:
+	var becken: Array = welt.staende[nummer]["becken"]
+	var i := becken.size()
+	if i >= FischDaten.BECKEN_MAX:
+		return
+	if level < FischDaten.BECKEN_LEVEL[i]:
+		ui.meldung("Becken %d gibt es ab Zoo-Level %d." % [i + 1, FischDaten.BECKEN_LEVEL[i]])
+		return
+	var preis: int = FischDaten.BECKEN_PREISE[i]
+	if geld < preis:
+		ui.meldung("Becken %d kostet %d $." % [i + 1, preis])
+		return
+	geld -= preis
+	becken.append([])
+	ui.meldung("Becken %d angebaut! Jetzt passen noch mehr Fische hinein." % (i + 1))
+	speichern()
+
+
+func fisch_einsetzen(nummer: int, becken_nr: int, art: String) -> void:
+	var becken: Array = welt.staende[nummer]["becken"][becken_nr]
+	if becken.size() >= FischDaten.BECKEN_PLAETZE:
+		ui.meldung("Dieses Becken ist voll (maximal %d Fische)." % FischDaten.BECKEN_PLAETZE)
+		return
+	if not fisch_eimer.has(art):
+		return
+	fisch_eimer.erase(art)
+	becken.append(art)
+	auftrag_ereignis("einsetzen", 1)
+	if not welt.rect_am_weg(welt.staende[nummer]["rect"]):
+		ui.meldung("%s schwimmt jetzt im Becken. Baue einen Weg zum Aquariat, damit Gäste kommen!" % FischDaten.name_von(art), 4.5)
+	else:
+		ui.meldung("%s schwimmt jetzt im Becken!" % FischDaten.name_von(art))
+	speichern()
+
+
+## Holt einen Fisch aus dem Becken. Verkauft ihn oder legt ihn zurück in den Eimer.
+func fisch_aus_becken(nummer: int, becken_nr: int, index: int, verkaufen: bool) -> void:
+	var becken: Array = welt.staende[nummer]["becken"][becken_nr]
+	if index < 0 or index >= becken.size():
+		return
+	var art: String = becken[index]
+	becken.remove_at(index)
+	if verkaufen:
+		geld += FischDaten.preis_von(art)
+		auftrag_ereignis("verkaufen", 1)
+		ui.meldung("%s verkauft für %d $." % [FischDaten.name_von(art), FischDaten.preis_von(art)])
+	else:
+		fisch_eimer.append(art)
+		ui.meldung("%s ist jetzt im Eimer." % FischDaten.name_von(art))
+	speichern()
+
+
+func fisch_verkaufen(art: String) -> void:
+	if not fisch_eimer.has(art):
+		return
+	fisch_eimer.erase(art)
+	geld += FischDaten.preis_von(art)
+	auftrag_ereignis("verkaufen", 1)
+	ui.meldung("%s verkauft für %d $." % [FischDaten.name_von(art), FischDaten.preis_von(art)])
+	speichern()
+
+
+# ---------------------------------------------------------------- Angeln
+
+func angeln_starten() -> void:
+	if level < FischDaten.ANGEL_LEVEL:
+		ui.meldung("Angeln gibt es ab Zoo-Level %d." % FischDaten.ANGEL_LEVEL)
+		return
+	if geld < FischDaten.ANGEL_PREIS:
+		ui.meldung("Angeln kostet %d $." % FischDaten.ANGEL_PREIS)
+		return
+	geld -= FischDaten.ANGEL_PREIS
+	var bonus := serien_bonus()
+	if ist_nacht():
+		bonus *= 1.5 # nachts beißen seltene Fische öfter
+	var mit_koeder := koeder_an and koeder > 0
+	if mit_koeder:
+		koeder -= 1
+		bonus *= 2.0
+	var fisch := FischDaten.zufallsfisch(bonus)
+	ui.starte_angeln(fisch, {"koeder": mit_koeder, "regen": regnet()})
+
+
+## Wird aufgerufen, wenn ein Fisch an Land gezogen wurde.
+func fisch_gefangen(art: String) -> Dictionary:
+	fisch_eimer.append(art)
+	serie += 1
+	var neu := not fische_entdeckt.has(art)
+	fische_entdeckt[art] = true
+	xp_bekommen(TierDaten.FANG_XP[FischDaten.seltenheit_von(art)] + (50 if neu else 0))
+	auftrag_ereignis("angeln", 1)
+	auftrag_ereignis("fangen", 1)
+	if FischDaten.seltenheit_von(art) >= 1:
+		auftrag_ereignis("selten", 1)
+	var belohnung := 0
+	if not ozean_belohnt and fische_entdeckt.size() >= FischDaten.FISCHE.size():
+		ozean_belohnt = true
+		belohnung = FischDaten.OZEAN_BELOHNUNG
+		geld += belohnung
+	speichern()
+	return {"neu": neu, "belohnung": belohnung, "serie": serie}
 
 
 # ---------------------------------------------------------------- Aktionen
@@ -643,6 +923,8 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 				var bau := TierDaten.bau_daten(stand["art"])
 				if stand["art"] == "brut":
 					ui.zeige_brut()
+				elif stand["art"] == "aquariat":
+					ui.zeige_aquariat(welt.stand_bei(p))
 				elif bau.has("einnahme"):
 					ui.meldung("%s: +%d $ pro Gast, bisher %d $ verdient." % [bau["name"], bau["einnahme"], stand["verdient"]])
 				else:
@@ -705,6 +987,8 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 			ui.meldung("%s gebaut! Tiere in Gehegen daneben werden glücklicher." % bau["name"])
 		elif bau_id == "brut":
 			ui.meldung("Brutstation gebaut! Tippe sie an, um Tierpaare ins Nest zu setzen.")
+		elif bau_id == "aquariat" and welt.rect_am_weg(welt.vorschau_rect):
+			ui.meldung("Aquariat gebaut! Tippe es an, um hineinzugehen. Fische fängst du beim Angeln (Expedition).", 5.0)
 		elif not welt.rect_am_weg(welt.vorschau_rect):
 			ui.meldung("%s gebaut! Jetzt fehlt noch ein Weg daneben." % bau["name"])
 		elif bau_id == "gehege":
@@ -756,6 +1040,9 @@ func _abreissen(p: Vector2i) -> void:
 			ui.meldung("Die Tiere sind zurück in der Kiste.")
 	elif ergebnis.get("was") == "stand":
 		geld += int(TierDaten.bau_daten(ergebnis["art"])["preis"]) / 2
+		if not ergebnis.get("fische", []).is_empty():
+			fisch_eimer.append_array(ergebnis["fische"])
+			ui.meldung("Die Fische sind zurück im Eimer.")
 
 
 func _einsetzen(p: Vector2i) -> void:
@@ -926,6 +1213,12 @@ func speichern() -> void:
 		"xp": xp,
 		"level": level,
 		"auftraege": auftraege,
+		"fisch_eimer": fisch_eimer,
+		"fische_entdeckt": fische_entdeckt.keys(),
+		"ozean_belohnt": ozean_belohnt,
+		"tageszeit": tageszeit,
+		"wetter": wetter,
+		"wetter_rest": wetter_rest,
 	}
 	for i in welten.size():
 		daten["karten"].append({"offen": freigeschaltet[i], "welt": welten[i].als_daten()})
@@ -995,6 +1288,20 @@ func laden() -> bool:
 			level += 1
 		xp = start_xp
 	_auftraege_auffuellen()
+	fisch_eimer = []
+	for art in daten.get("fisch_eimer", []):
+		if FischDaten.gueltig(str(art)):
+			fisch_eimer.append(str(art))
+	fische_entdeckt = {}
+	for art in daten.get("fische_entdeckt", []):
+		if FischDaten.gueltig(str(art)):
+			fische_entdeckt[str(art)] = true
+	ozean_belohnt = bool(daten.get("ozean_belohnt", false))
+	tageszeit = fposmod(float(daten.get("tageszeit", 0.05)), 1.0)
+	wetter = str(daten.get("wetter", "sonne"))
+	if not wetter in WETTER_ARTEN:
+		wetter = "sonne"
+	wetter_rest = float(daten.get("wetter_rest", 150.0))
 	aktive_karte = clampi(int(daten.get("aktiv", 0)), 0, welten.size() - 1)
 	if not freigeschaltet[aktive_karte]:
 		aktive_karte = 0

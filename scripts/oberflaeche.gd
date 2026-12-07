@@ -80,8 +80,46 @@ var fang_tempo := Vector2.ZERO
 var fang_aktiv := false
 var fang_richtungswechsel := 0.0
 
+# Wetter und Uhrzeit oben links
+var wetter_knopf: Button
+var wetter_bild: Control
+
+# Angeln
+var angel_knopf: Button
+var angel_liste: Label
+var angel_fenster: Control
+var angel_titel: Label
+var angel_text: Label
+var angel_flaeche: Button
+var angel_ergebnis: HBoxContainer
+var angel_art := ""
+var angel_kontext := {}
+var angel_phase := "" # "warten", "biss", "drill" oder "" (kein Angeln)
+var angel_warten := 0.0
+var angel_biss := 0.0
+var angel_distanz := 100.0
+var angel_spannung := 0.0
+var angel_halten := false
+var angel_zieht := 0.0 # solange > 0 zieht der Fisch besonders stark
+var angel_zieh_timer := 2.0
+var angel_zu_frueh := 0.0
+
+# Aquariat (Innenansicht)
+var aq_fenster: Control
+var aq_hinten: Control
+var aq_nummer := -1
+var aq_titel: Label
+var aq_info: Label
+var aq_becken: Array[Button] = []
+var aq_eimer_label: Label
+var aq_popup: Control
+var aq_popup_titel: Label
+var aq_popup_liste: VBoxContainer
+var aq_popup_becken := -1
+
 
 func _ready() -> void:
+	layer = 2 # über dem Wetter (Ebene 1)
 	wurzel = Control.new()
 	wurzel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wurzel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -100,6 +138,10 @@ func _ready() -> void:
 	_baue_info()
 	_baue_hilfe()
 	_baue_fangen()
+	_baue_angeln()
+	_baue_aquariat()
+	_baue_becken_popup()
+	_baue_wetter_anzeige()
 
 
 # ---------------------------------------------------------------- Aufbau
@@ -488,6 +530,15 @@ func _bau_vorschau(c: Control, id: String) -> void:
 		"statue":
 			c.draw_rect(Rect2(m + Vector2(-20, 10), Vector2(40, 12)), Color(0.55, 0.55, 0.6))
 			TierDaten.zeichne_tier(c, "loewe*g", m + Vector2(0, -4), 0.75, false)
+		"aquariat":
+			c.draw_rect(Rect2(m + Vector2(-30, 0), Vector2(60, 22)), Color(0.85, 0.92, 0.98))
+			var kuppel := PackedVector2Array()
+			for i in 13:
+				var w := PI + PI * i / 12.0
+				kuppel.append(m + Vector2(0, 2) + Vector2(cos(w), sin(w)) * 22)
+			c.draw_colored_polygon(kuppel, Color(0.25, 0.6, 0.95))
+			FischDaten.zeichne(c, "clownfisch", m + Vector2(0, -8), 0.55, false)
+			c.draw_rect(Rect2(m + Vector2(-5, 8), Vector2(10, 14)), Color(0.4, 0.7, 0.95))
 		"brut":
 			c.draw_rect(Rect2(m + Vector2(-24, -6), Vector2(48, 28)), Color(0.98, 0.9, 0.75))
 			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-30, -4), m + Vector2(0, -26), m + Vector2(30, -4)]), Color(0.85, 0.3, 0.3))
@@ -590,6 +641,23 @@ func _baue_expedition() -> void:
 		start.custom_minimum_size = Vector2(150, 56)
 		reihe.add_child(start)
 		expedition_knoepfe.append(start)
+	# Angeln: Fische für das Aquariat
+	var angel_reihe := HBoxContainer.new()
+	angel_reihe.add_theme_constant_override("separation", 16)
+	inhalt.add_child(angel_reihe)
+	var angel_spalte := VBoxContainer.new()
+	angel_spalte.add_theme_constant_override("separation", 0)
+	angel_spalte.custom_minimum_size = Vector2(640, 0)
+	angel_reihe.add_child(angel_spalte)
+	var angel_name := _label("Angeln am Meer   –   %d $" % FischDaten.ANGEL_PREIS, 22)
+	angel_name.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
+	angel_spalte.add_child(angel_name)
+	angel_liste = _label("", 16)
+	angel_liste.add_theme_color_override("font_color", Color(0.7, 0.82, 0.9))
+	angel_spalte.add_child(angel_liste)
+	angel_knopf = _knopf("Angeln", spiel.angeln_starten)
+	angel_knopf.custom_minimum_size = Vector2(150, 56)
+	angel_reihe.add_child(angel_knopf)
 
 
 func _baue_karten() -> void:
@@ -738,9 +806,10 @@ func _baue_markt() -> void:
 func markt_neu_fuellen() -> void:
 	for kind in markt_liste.get_children():
 		kind.queue_free()
-	if spiel.kiste.is_empty():
+	if spiel.kiste.is_empty() and spiel.fisch_eimer.is_empty():
 		markt_liste.add_child(_label("Deine Kiste ist leer. Es gibt nichts zu verkaufen."))
 		return
+	_markt_fische()
 	# Gleiche Tiere zusammenfassen
 	var anzahl := {}
 	for art in spiel.kiste:
@@ -770,6 +839,32 @@ func markt_neu_fuellen() -> void:
 			var platz := Control.new()
 			platz.custom_minimum_size = Vector2(190, 60)
 			reihe.add_child(platz)
+		markt_liste.add_child(reihe)
+
+
+## Fische aus dem Eimer im Markt verkaufen.
+func _markt_fische() -> void:
+	var anzahl := {}
+	for art in spiel.fisch_eimer:
+		anzahl[art] = anzahl.get(art, 0) + 1
+	for art in anzahl:
+		var reihe := HBoxContainer.new()
+		reihe.add_theme_constant_override("separation", 12)
+		reihe.add_child(_fisch_bild(art, Vector2(80, 64), 1.5))
+		var s := FischDaten.seltenheit_von(art)
+		var text := _label("%s  x%d  (Eimer)\n%s, je %d $" % [FischDaten.name_von(art), anzahl[art], TierDaten.SELTENHEIT_NAMEN[s], FischDaten.preis_von(art)])
+		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		reihe.add_child(text)
+		var art_kopie: String = art
+		var eins := _knopf("1 verkaufen", func():
+			spiel.fisch_verkaufen(art_kopie)
+			markt_neu_fuellen())
+		eins.custom_minimum_size = Vector2(170, 60)
+		reihe.add_child(eins)
+		var platz := Control.new()
+		platz.custom_minimum_size = Vector2(190, 60)
+		reihe.add_child(platz)
 		markt_liste.add_child(reihe)
 
 
@@ -975,7 +1070,32 @@ func album_neu_fuellen() -> void:
 			text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5))
 			zelle.add_child(text)
 			raster.add_child(zelle)
-	album_titel.text = "Tier-Album: %d von %d Arten entdeckt" % [zaehler, TierDaten.TIERE.size()]
+	# Meerestiere aus dem Aquariat
+	var kopf := "Ozean (Angeln):  %d von %d" % [spiel.fische_entdeckt.size(), FischDaten.FISCHE.size()]
+	if spiel.ozean_belohnt:
+		kopf += "   –   Komplett!"
+	else:
+		kopf += "   –   Belohnung: %d $" % FischDaten.OZEAN_BELOHNUNG
+	var kopf_label := _label(kopf, 22)
+	kopf_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if spiel.ozean_belohnt else Color(0.6, 0.85, 1.0))
+	album_raster.add_child(kopf_label)
+	var raster := GridContainer.new()
+	raster.columns = 5
+	raster.add_theme_constant_override("h_separation", 12)
+	album_raster.add_child(raster)
+	for art in FischDaten.FISCHE:
+		var bekannt: bool = spiel.fische_entdeckt.has(art)
+		var zelle := VBoxContainer.new()
+		zelle.custom_minimum_size = Vector2(170, 0)
+		zelle.add_child(_fisch_bild(art, Vector2(170, 76), 1.9, not bekannt))
+		var s := FischDaten.seltenheit_von(art)
+		var text := _label(FischDaten.name_von(art) if bekannt else "???", 17)
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5))
+		zelle.add_child(text)
+		raster.add_child(zelle)
+	zaehler += spiel.fische_entdeckt.size()
+	album_titel.text = "Tier-Album: %d von %d Arten entdeckt" % [zaehler, TierDaten.TIERE.size() + FischDaten.FISCHE.size()]
 
 
 func _baue_info() -> void:
@@ -1073,9 +1193,11 @@ func _baue_hilfe() -> void:
 		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
 		"7.  Im \"Markt\" verkaufst du Tiere. Baue eine Brutstation, dort bekommen Tierpaare Babys.\n" +
 		"8.  Füttere deine Tiere (Gehege antippen). Spielzeug und Deko machen sie glücklicher.\n" +
-		"9.  Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n\n" +
+		"9.  Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n" +
+		"10. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
+		"11. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
-		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 22)
+		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 20)
 	inhalt.add_child(text)
 	var reihe := HBoxContainer.new()
 	reihe.add_theme_constant_override("separation", 20)
@@ -1306,6 +1428,12 @@ func _process(delta: float) -> void:
 			brut_neu_fuellen()
 		else:
 			_brut_anzeigen_aktualisieren()
+	if angel_phase != "":
+		_angeln_weiter(delta)
+	if aq_fenster.visible:
+		aq_hinten.queue_redraw()
+		for b in aq_becken:
+			b.queue_redraw()
 	if fang_aktiv:
 		fang_rest -= delta
 		fang_richtungswechsel -= delta
@@ -1335,7 +1463,9 @@ func aktualisieren() -> void:
 		for nummer in w.gehege:
 			anzahl += w.gehege[nummer]["tiere"].size()
 	gaeste_label.text = "Gäste: %d" % gaeste_jetzt
-	tiere_label.text = "Tiere: %d   Arten: %d/%d" % [anzahl, spiel.entdeckt.size(), TierDaten.TIERE.size()]
+	tiere_label.text = "Tiere: %d   Arten: %d/%d" % [anzahl, spiel.entdeckt.size() + spiel.fische_entdeckt.size(), TierDaten.TIERE.size() + FischDaten.FISCHE.size()]
+	wetter_knopf.text = "%s   %s" % [spiel.uhrzeit(), spiel.wetter_name()]
+	wetter_bild.queue_redraw()
 	attr_label.text = "Beliebtheit: %d" % spiel.beliebtheit_gesamt()
 	level_label.text = "Level %d  (%d %%)" % [spiel.level, floori(100.0 * spiel.xp / TierDaten.xp_fuer_level(spiel.level))]
 	sterne_bild.queue_redraw()
@@ -1362,8 +1492,11 @@ func aktualisieren() -> void:
 	for i in expedition_knoepfe.size():
 		var kosten: int = TierDaten.GEBIETE[i]["kosten"]
 		var offen: bool = spiel.freigeschaltet[i]
-		expedition_knoepfe[i].disabled = not offen or fang_aktiv or spiel.geld < kosten
+		expedition_knoepfe[i].disabled = not offen or _minispiel_aktiv() or spiel.geld < kosten
 		expedition_knoepfe[i].text = "Starten" if offen else "Gesperrt"
+	var angeln_erlaubt: bool = spiel.level >= FischDaten.ANGEL_LEVEL
+	angel_knopf.disabled = not angeln_erlaubt or _minispiel_aktiv() or spiel.geld < FischDaten.ANGEL_PREIS
+	angel_knopf.text = "Angeln" if angeln_erlaubt else "Ab Level %d" % FischDaten.ANGEL_LEVEL
 	if expedition_fenster.visible:
 		serie_label.text = "Fang-Serie: x%d  –  seltene Tiere %d %% häufiger. Ein Fehlgriff setzt die Serie zurück." % [spiel.serie, roundi((spiel.serien_bonus() - 1.0) * 100.0)]
 		koeder_schalter.set_pressed_no_signal(spiel.koeder_an)
@@ -1371,15 +1504,15 @@ func aktualisieren() -> void:
 		netz_schalter.set_pressed_no_signal(spiel.netz_an)
 		netz_schalter.text = "Netz benutzen (%d)" % spiel.netze
 		var frei: bool = spiel.taegliche_verfuegbar()
-		taeglich_knopf.disabled = not frei or fang_aktiv
+		taeglich_knopf.disabled = not frei or _minispiel_aktiv()
 		taeglich_knopf.text = "Los!" if frei else "Morgen wieder"
 
 
 func _oeffne(f: Control) -> void:
 	for anderes in fenster:
-		if anderes != fang_fenster or not fang_aktiv:
+		if (anderes != fang_fenster or not fang_aktiv) and (anderes != angel_fenster or angel_phase == ""):
 			anderes.visible = false
-	if fang_fenster.visible:
+	if fang_fenster.visible or angel_fenster.visible:
 		return
 	if f == kiste_fenster:
 		kiste_neu_fuellen()
@@ -1401,12 +1534,21 @@ func _oeffne(f: Control) -> void:
 			expedition_tierlisten[i].text = "Tiere: " + ", ".join(namen)
 			if not spiel.freigeschaltet[i]:
 				expedition_tierlisten[i].text = "Gesperrt: Schalte die Karte unter \"Karten\" frei."
+		if spiel.level < FischDaten.ANGEL_LEVEL:
+			angel_liste.text = "Ab Zoo-Level %d. Die Fische kommen ins Aquariat." % FischDaten.ANGEL_LEVEL
+		else:
+			var namen := []
+			for art in FischDaten.FISCHE:
+				namen.append(FischDaten.name_von(art) if spiel.fische_entdeckt.has(art) else "???")
+			angel_liste.text = "Fische: " + ", ".join(namen)
+	elif f == aq_fenster:
+		_aquariat_aktualisieren()
 	f.visible = true
 
 
 func schliesse_fenster() -> void:
 	for f in fenster:
-		if f != fang_fenster:
+		if f != fang_fenster and f != angel_fenster:
 			f.visible = false
 
 
@@ -1438,6 +1580,8 @@ func modus_anzeigen(modus: String) -> void:
 			hinweis_label.text = "Tippe neben ein Gehege. Nochmal tippen zum Bauen. Deko macht die Tiere glücklicher."
 		"brut":
 			hinweis_label.text = "Tippe auf eine freie Wiese (3x3). Nochmal tippen zum Bauen."
+		"aquariat":
+			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg (3x3). Nochmal tippen zum Bauen."
 		"ansehen":
 			hinweis_label.text = "Tippe auf ein Gehege, um die Tiere anzusehen."
 		"weg":
@@ -1459,4 +1603,673 @@ func ist_ueber_ui(pos: Vector2) -> bool:
 		return true
 	if werkzeug_leiste.visible and werkzeug_leiste.get_global_rect().has_point(pos):
 		return true
+	if wetter_knopf.get_global_rect().has_point(pos):
+		return true
 	return obere_leiste.get_global_rect().has_point(pos) or untere_leiste.get_global_rect().has_point(pos)
+
+
+func _minispiel_aktiv() -> bool:
+	return fang_aktiv or angel_phase != ""
+
+
+## Ein kleines Bild, auf das ein Fisch gezeichnet wird.
+func _fisch_bild(art: String, groesse: Vector2, skala: float, unbekannt := false) -> Control:
+	var bild := Control.new()
+	bild.custom_minimum_size = groesse
+	bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bild.draw.connect(func():
+		if unbekannt:
+			bild.draw_circle(bild.size / 2, min(bild.size.x, bild.size.y) * 0.3, Color(0.15, 0.2, 0.3))
+			bild.draw_string(ThemeDB.fallback_font, bild.size / 2 + Vector2(-bild.size.x / 2, 10), "?",
+				HORIZONTAL_ALIGNMENT_CENTER, bild.size.x, 30, Color(0.55, 0.65, 0.8))
+		else:
+			# Lange Fische etwas kleiner, damit sie ins Bild passen
+			var g: float = FischDaten.FISCHE[art]["groesse"] * (1.5 if art in ["hai", "rochen"] else 1.0)
+			FischDaten.zeichne(bild, art, bild.size / 2, skala * 0.9 / g, false))
+	return bild
+
+
+# ---------------------------------------------------------------- Wetter-Anzeige
+
+func _baue_wetter_anzeige() -> void:
+	wetter_knopf = Button.new()
+	wetter_knopf.position = Vector2(10, 56)
+	wetter_knopf.custom_minimum_size = Vector2(230, 52)
+	wetter_knopf.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	wetter_knopf.focus_mode = Control.FOCUS_NONE
+	wetter_knopf.add_theme_font_size_override("font_size", 20)
+	for zustand in ["normal", "hover", "pressed", "hover_pressed"]:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.1, 0.16, 0.12, 0.85) if zustand in ["normal", "hover"] else Color(0.2, 0.3, 0.22, 0.9)
+		st.set_corner_radius_all(14)
+		st.content_margin_left = 56
+		st.content_margin_right = 12
+		wetter_knopf.add_theme_stylebox_override(zustand, st)
+	wetter_knopf.add_theme_color_override("font_pressed_color", Color.WHITE)
+	wetter_knopf.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+	wetter_knopf.pressed.connect(func(): meldung(spiel.wetter_erklaerung(), 6.0))
+	wurzel.add_child(wetter_knopf)
+	# Fenster sollen über der Anzeige liegen
+	wurzel.move_child(wetter_knopf, 2)
+	wetter_bild = Control.new()
+	wetter_bild.position = Vector2(6, 4)
+	wetter_bild.size = Vector2(44, 44)
+	wetter_bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wetter_bild.draw.connect(func(): _zeichne_wetter_symbol(wetter_bild, Vector2(22, 22), 1.0))
+	wetter_knopf.add_child(wetter_bild)
+
+
+## Sonne, Mond, Wolke, Regen oder Gewitter als kleines Symbol.
+func _zeichne_wetter_symbol(c: CanvasItem, m: Vector2, g: float) -> void:
+	var nacht: bool = spiel.ist_nacht()
+	var w: String = spiel.wetter
+	var zeit := Time.get_ticks_msec() / 1000.0
+	if w == "sonne" or w == "wolken":
+		var himmels_pos := m + (Vector2(-5, -5) * g if w == "wolken" else Vector2.ZERO)
+		if nacht:
+			c.draw_circle(himmels_pos, 12 * g, Color(1.0, 0.95, 0.7))
+			c.draw_circle(himmels_pos + Vector2(6, -4) * g, 10 * g, Color(0.1, 0.16, 0.12))
+		else:
+			for k in 8:
+				var a := TAU * k / 8.0 + zeit * 0.5
+				c.draw_line(himmels_pos + Vector2(cos(a), sin(a)) * 13 * g, himmels_pos + Vector2(cos(a), sin(a)) * 18 * g, Color(1.0, 0.85, 0.2), 3 * g)
+			c.draw_circle(himmels_pos, 10 * g, Color(1.0, 0.85, 0.2))
+	if w == "sonne":
+		return
+	var wolke := Color(0.92, 0.94, 0.97) if w == "wolken" else Color(0.55, 0.6, 0.7)
+	var wm := m + Vector2(3, 3) * g
+	c.draw_circle(wm + Vector2(-8, 2) * g, 8 * g, wolke)
+	c.draw_circle(wm + Vector2(2, -3) * g, 10 * g, wolke)
+	c.draw_circle(wm + Vector2(10, 3) * g, 7 * g, wolke)
+	c.draw_rect(Rect2(wm + Vector2(-8, 2) * g, Vector2(18, 8) * g), wolke)
+	if w == "regen":
+		var schnee: bool = spiel.aktive_karte == 2
+		for k in 3:
+			var p := wm + Vector2(-6 + k * 7, 14 + fmod(zeit * 10.0 + k * 3, 6.0)) * g
+			if schnee:
+				c.draw_circle(p, 2 * g, Color.WHITE)
+			else:
+				c.draw_line(p, p + Vector2(-2, 5) * g, Color(0.5, 0.75, 1.0), 2 * g)
+	elif w == "gewitter":
+		c.draw_colored_polygon(PackedVector2Array([wm + Vector2(2, 8) * g, wm + Vector2(-4, 18) * g, wm + Vector2(1, 18) * g,
+			wm + Vector2(-3, 26) * g, wm + Vector2(7, 14) * g, wm + Vector2(2, 14) * g]), Color(1.0, 0.9, 0.2))
+
+
+# ---------------------------------------------------------------- Angeln
+
+func _baue_angeln() -> void:
+	var teile := _fenster("Angeln am Meer", false)
+	angel_fenster = teile[0]
+	angel_titel = teile[2]
+	var inhalt: VBoxContainer = teile[1]
+	angel_text = _label("", 22)
+	angel_text.custom_minimum_size = Vector2(820, 0)
+	angel_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inhalt.add_child(angel_text)
+	angel_flaeche = Button.new()
+	angel_flaeche.flat = true
+	angel_flaeche.focus_mode = Control.FOCUS_NONE
+	angel_flaeche.custom_minimum_size = Vector2(820, 360)
+	angel_flaeche.clip_contents = true
+	angel_flaeche.button_down.connect(func(): _angel_druck(true))
+	angel_flaeche.button_up.connect(func(): _angel_druck(false))
+	angel_flaeche.draw.connect(_zeichne_angeln)
+	inhalt.add_child(angel_flaeche)
+	angel_ergebnis = HBoxContainer.new()
+	angel_ergebnis.add_theme_constant_override("separation", 20)
+	angel_ergebnis.alignment = BoxContainer.ALIGNMENT_CENTER
+	inhalt.add_child(angel_ergebnis)
+
+
+func starte_angeln(art: String, kontext: Dictionary) -> void:
+	for f in fenster:
+		f.visible = false
+	angel_art = art
+	angel_kontext = kontext
+	angel_phase = "warten"
+	# Bei Regen beißen die Fische schneller an
+	angel_warten = randf_range(2.0, 5.0) * (0.5 if kontext.get("regen", false) else 1.0)
+	angel_distanz = 100.0
+	angel_spannung = 0.0
+	angel_halten = false
+	angel_zieht = 0.0
+	angel_zieh_timer = randf_range(1.5, 3.0)
+	angel_zu_frueh = 0.0
+	angel_titel.text = "Angeln am Meer"
+	angel_flaeche.visible = true
+	for kind in angel_ergebnis.get_children():
+		kind.queue_free()
+	angel_fenster.visible = true
+	_angel_text_aktualisieren()
+
+
+func _angel_druck(gedrueckt: bool) -> void:
+	match angel_phase:
+		"warten":
+			if gedrueckt:
+				# Zu früh gezogen: Der Fisch erschrickt und braucht etwas länger
+				angel_warten += 1.5
+				angel_zu_frueh = 1.3
+		"biss":
+			if gedrueckt:
+				angel_phase = "drill"
+				angel_halten = true
+		"drill":
+			angel_halten = gedrueckt
+	_angel_text_aktualisieren()
+
+
+func _angeln_weiter(delta: float) -> void:
+	var s := FischDaten.seltenheit_von(angel_art)
+	match angel_phase:
+		"warten":
+			angel_warten -= delta
+			angel_zu_frueh -= delta
+			if angel_warten <= 0.0:
+				angel_phase = "biss"
+				angel_biss = FischDaten.BISS_ZEIT[s]
+		"biss":
+			angel_biss -= delta
+			if angel_biss <= 0.0:
+				_angel_ende("Zu langsam! Der Fisch hat sich den Köder geschnappt und ist weg.")
+				return
+		"drill":
+			angel_zieh_timer -= delta
+			if angel_zieht > 0.0:
+				angel_zieht -= delta
+			elif angel_zieh_timer <= 0.0:
+				angel_zieht = randf_range(0.8, 1.0 + 0.25 * s)
+				angel_zieh_timer = randf_range(1.8, 3.5)
+			var stark := 2.0 if angel_zieht > 0.0 else 1.0
+			if angel_halten:
+				angel_distanz -= 20.0 * delta
+				angel_spannung += FischDaten.SPANNUNG[s] * stark * delta
+			else:
+				angel_spannung = max(0.0, angel_spannung - 45.0 * delta)
+				angel_distanz += FischDaten.ZUG[s] * stark * delta
+			if angel_spannung >= 100.0:
+				_angel_ende("Ritsch! Die Schnur ist gerissen. Lass los, wenn die Schnur rot wird!")
+				return
+			if angel_distanz >= 125.0:
+				_angel_ende("Der Fisch ist weggeschwommen. Halte öfter gedrückt!")
+				return
+			if angel_distanz <= 0.0:
+				_angel_gefangen()
+				return
+	angel_flaeche.queue_redraw()
+	_angel_text_aktualisieren()
+
+
+func _angel_text_aktualisieren() -> void:
+	match angel_phase:
+		"warten":
+			if angel_zu_frueh > 0.0:
+				angel_text.text = "Zu früh! Der Fisch hat sich erschreckt. Warte noch ein bisschen..."
+			else:
+				angel_text.text = "Warte, bis der Schwimmer untertaucht. Dann tippe schnell aufs Wasser!"
+		"biss":
+			angel_text.text = "BISS! Tippe jetzt!"
+		"drill":
+			var text := "Halte gedrückt, um den Fisch einzuholen. Wird die Schnur rot: loslassen!"
+			if angel_zieht > 0.0:
+				text = "Er zieht stark! Lieber kurz loslassen!"
+			if spiel.serie > 0:
+				text += "   Serie x%d" % spiel.serie
+			angel_text.text = text
+
+
+func _angel_gefangen() -> void:
+	angel_phase = ""
+	angel_flaeche.visible = false
+	var ergebnis: Dictionary = spiel.fisch_gefangen(angel_art)
+	var s := FischDaten.seltenheit_von(angel_art)
+	angel_titel.text = "Gefangen!"
+	var text := "Du hast geangelt: %s  –  %s" % [FischDaten.name_von(angel_art), TierDaten.SELTENHEIT_NAMEN[s]]
+	if ergebnis["neu"]:
+		text += "\nNeu im Album!"
+	if ergebnis["belohnung"] > 0:
+		text += "\nAlle Meerestiere entdeckt! Belohnung: %d $!" % ergebnis["belohnung"]
+	text += "\nSerie: x%d" % ergebnis["serie"]
+	if not spiel.hat_aquariat():
+		text += "\nDer Fisch wartet im Eimer. Baue ein Aquariat (Baumenü, Spezial), um ihn zu zeigen."
+	angel_text.text = text
+	angel_ergebnis.add_child(_fisch_bild(angel_art, Vector2(200, 130), 3.0))
+	if spiel.hat_aquariat():
+		var hin := _knopf("Ins Aquariat", func():
+			angel_fenster.visible = false
+			spiel.aquariat_oeffnen())
+		hin.custom_minimum_size = Vector2(220, 70)
+		angel_ergebnis.add_child(hin)
+	var nochmal := _knopf("Nochmal angeln\n%d $" % FischDaten.ANGEL_PREIS, spiel.angeln_starten)
+	nochmal.custom_minimum_size = Vector2(220, 70)
+	nochmal.disabled = spiel.geld < FischDaten.ANGEL_PREIS
+	angel_ergebnis.add_child(nochmal)
+	var fertig := _knopf("Fertig", func(): angel_fenster.visible = false)
+	fertig.custom_minimum_size = Vector2(150, 70)
+	angel_ergebnis.add_child(fertig)
+
+
+func _angel_ende(grund: String) -> void:
+	angel_phase = ""
+	angel_flaeche.visible = false
+	var hatte_serie: int = spiel.serie
+	spiel.fang_verpasst()
+	angel_titel.text = "Entwischt!"
+	var text := grund
+	if hatte_serie > 0:
+		text += "\nDeine Serie von %d ist vorbei." % hatte_serie
+	angel_text.text = text
+	var nochmal := _knopf("Nochmal angeln\n%d $" % FischDaten.ANGEL_PREIS, spiel.angeln_starten)
+	nochmal.custom_minimum_size = Vector2(220, 70)
+	nochmal.disabled = spiel.geld < FischDaten.ANGEL_PREIS
+	angel_ergebnis.add_child(nochmal)
+	var ok := _knopf("OK", func(): angel_fenster.visible = false)
+	ok.custom_minimum_size = Vector2(150, 70)
+	angel_ergebnis.add_child(ok)
+
+
+## Malt das Meer mit Steg, Angler, Schwimmer und dem Schatten des Fisches.
+func _zeichne_angeln() -> void:
+	var c := angel_flaeche
+	var gr := c.size
+	var zeit := Time.get_ticks_msec() / 1000.0
+	var dunkel: float = spiel.dunkelheit()
+	var wasser_y := 120.0
+	var s := FischDaten.seltenheit_von(angel_art) if angel_art != "" else 0
+	# Himmel mit Sonne oder Mond
+	var himmel := Color(0.55, 0.8, 1.0).lerp(Color(0.06, 0.08, 0.22), dunkel)
+	if spiel.regnet():
+		himmel = himmel.lerp(Color(0.35, 0.4, 0.5), 0.6 * (1.0 - dunkel))
+	c.draw_rect(Rect2(0, 0, gr.x, wasser_y), himmel)
+	if dunkel > 0.5:
+		for k in 12:
+			c.draw_circle(Vector2(fmod(k * 137.0, gr.x - 120) + 40, fmod(k * 53.0, wasser_y - 30) + 10), 1.5, Color(1, 1, 0.9, 0.8))
+		c.draw_circle(Vector2(680, 45), 22, Color(1.0, 0.96, 0.75))
+		c.draw_circle(Vector2(691, 38), 19, himmel)
+	elif not spiel.regnet():
+		c.draw_circle(Vector2(680, 45), 34, Color(1.0, 0.9, 0.4, 0.35))
+		c.draw_circle(Vector2(680, 45), 25, Color(1.0, 0.88, 0.3))
+	if spiel.wetter != "sonne":
+		var wolke := Color(0.95, 0.96, 0.98, 0.9).lerp(Color(0.45, 0.48, 0.55, 0.95), 1.0 if spiel.regnet() else 0.0)
+		for k in 3:
+			var wm := Vector2(fmod(150 + k * 260 + zeit * 8.0, gr.x + 160) - 80, 35 + (k % 2) * 18)
+			c.draw_circle(wm, 22, wolke)
+			c.draw_circle(wm + Vector2(25, 6), 18, wolke)
+			c.draw_circle(wm + Vector2(-25, 8), 16, wolke)
+	# Meer mit Wellen
+	var meer := Color(0.15, 0.5, 0.85).lerp(Color(0.04, 0.12, 0.3), dunkel)
+	c.draw_rect(Rect2(0, wasser_y, gr.x, gr.y - wasser_y), meer)
+	c.draw_rect(Rect2(0, wasser_y + 130, gr.x, gr.y - wasser_y - 130), meer.darkened(0.15))
+	for reihe in 4:
+		var linie := PackedVector2Array()
+		for k in 22:
+			var x := k * gr.x / 20.0
+			linie.append(Vector2(x, wasser_y + 8 + reihe * 58 + sin(x * 0.03 + zeit * 1.5 + reihe) * 4))
+		c.draw_polyline(linie, Color(1, 1, 1, 0.18), 2)
+	# Wo ist der Schwimmer (oder der Fisch am Haken)?
+	var schwimmer := Vector2(560, wasser_y + 6 + sin(zeit * 2.5) * 3)
+	match angel_phase:
+		"biss":
+			schwimmer = Vector2(560 + sin(zeit * 40.0) * 3, wasser_y + 18)
+		"drill":
+			schwimmer = Vector2(190 + angel_distanz / 100.0 * 400.0, wasser_y + 10)
+			if angel_zieht > 0.0:
+				schwimmer += Vector2(sin(zeit * 30.0) * 4, cos(zeit * 25.0) * 3)
+	# Schatten des Fisches: größer bei selteneren Fischen
+	var schatten := schwimmer + Vector2(25, 45)
+	if angel_phase == "warten":
+		var weit: float = clampf(angel_warten / 4.0, 0.0, 1.0)
+		schatten = Vector2(560 + cos(zeit * 0.9) * (40 + 120 * weit), wasser_y + 80 + sin(zeit * 0.9) * 30)
+	elif angel_phase == "drill":
+		schatten += Vector2(sin(zeit * 6.0) * 6, 0)
+	var rx := 28.0 + 10.0 * s
+	var richtung := -1.0 if angel_phase == "drill" else (1.0 if sin(zeit * 0.9) < 0.0 else -1.0)
+	var schatten_farbe := Color(0.02, 0.06, 0.15, 0.45)
+	TierDaten._ellipse(c, schatten, rx, rx * 0.42, schatten_farbe)
+	c.draw_colored_polygon(PackedVector2Array([schatten + Vector2(-rx * 0.8 * richtung, 0), schatten + Vector2(-rx * 1.5 * richtung, -rx * 0.45),
+		schatten + Vector2(-rx * 1.5 * richtung, rx * 0.45)]), schatten_farbe)
+	# Steg mit Pfählen
+	for k in 3:
+		c.draw_rect(Rect2(20 + k * 60, wasser_y - 8, 12, 60), Color(0.4, 0.25, 0.12))
+	c.draw_rect(Rect2(0, wasser_y - 22, 190, 20), Color(0.6, 0.4, 0.2))
+	for k in 6:
+		c.draw_line(Vector2(k * 32, wasser_y - 22), Vector2(k * 32, wasser_y - 2), Color(0.45, 0.28, 0.14), 2)
+	# Angler: ein Kind mit Mütze
+	var kind := Vector2(110, wasser_y - 22)
+	c.draw_rect(Rect2(kind + Vector2(-12, -38), Vector2(24, 30)), Color(0.9, 0.3, 0.25))
+	c.draw_rect(Rect2(kind + Vector2(-11, -10), Vector2(9, 10)), Color(0.2, 0.3, 0.6))
+	c.draw_rect(Rect2(kind + Vector2(2, -10), Vector2(9, 10)), Color(0.2, 0.3, 0.6))
+	c.draw_circle(kind + Vector2(0, -50), 14, Color(1.0, 0.85, 0.7))
+	c.draw_circle(kind + Vector2(5, -52), 2.5, Color(0.1, 0.1, 0.1))
+	c.draw_arc(kind + Vector2(4, -46), 5, 0.3, PI - 0.3, 6, Color(0.1, 0.1, 0.1), 2)
+	c.draw_rect(Rect2(kind + Vector2(-15, -66), Vector2(30, 8)), Color(0.2, 0.55, 0.3))
+	c.draw_rect(Rect2(kind + Vector2(-2, -62), Vector2(22, 5)), Color(0.2, 0.55, 0.3))
+	# Angel: biegt sich, wenn ein Fisch dran ist
+	var hand := kind + Vector2(14, -28)
+	var biegen := 0.0
+	if angel_phase == "drill":
+		biegen = 25.0 + angel_spannung * 0.3
+	elif angel_phase == "biss":
+		biegen = 20.0
+	var spitze := hand + Vector2(175, -50 + biegen)
+	var knick := hand + Vector2(95, -48)
+	var rute := PackedVector2Array()
+	for k in 11:
+		var t := k / 10.0
+		rute.append(hand.lerp(knick, t).lerp(knick.lerp(spitze, t), t))
+	c.draw_polyline(rute, Color(0.35, 0.22, 0.1), 4, true)
+	c.draw_circle(hand + Vector2(8, 0), 6, Color(0.3, 0.3, 0.35))
+	# Schnur: wird rot, wenn sie zu straff ist
+	var schnur := Color(0.95, 0.95, 0.95, 0.85).lerp(Color(1.0, 0.15, 0.1), clampf((angel_spannung - 40.0) / 60.0, 0.0, 1.0))
+	c.draw_line(spitze, schwimmer, schnur, 2.0)
+	# Schwimmer
+	if angel_phase == "biss":
+		for k in 3:
+			var r := fmod(zeit * 60.0 + k * 15.0, 45.0)
+			c.draw_arc(Vector2(560, wasser_y + 8), r, 0, TAU, 20, Color(1, 1, 1, 0.8 - r / 60.0), 3)
+		c.draw_string(ThemeDB.fallback_font, Vector2(520, wasser_y - 30), "!", HORIZONTAL_ALIGNMENT_CENTER, 80, 64, Color(1.0, 0.9, 0.2))
+	elif angel_phase == "warten":
+		c.draw_circle(schwimmer, 9, Color.WHITE)
+		c.draw_rect(Rect2(schwimmer + Vector2(-9, -9), Vector2(18, 9)), Color(0.9, 0.15, 0.15))
+		c.draw_circle(schwimmer + Vector2(0, -12), 2.5, Color(0.9, 0.15, 0.15))
+	elif angel_phase == "drill" and angel_zieht > 0.0:
+		for k in 4:
+			var w := TAU * k / 4.0 + zeit * 8.0
+			c.draw_circle(schwimmer + Vector2(cos(w) * 18, -abs(sin(w)) * 12), 5, Color(1, 1, 1, 0.8))
+	# Regen über dem Meer
+	if spiel.regnet():
+		for k in 40:
+			var x := fposmod(k * 97.0 - zeit * 120.0, gr.x)
+			var y := fposmod(k * 61.0 + zeit * 600.0, gr.y)
+			c.draw_line(Vector2(x, y), Vector2(x - 3, y + 14), Color(0.8, 0.9, 1.0, 0.5), 1.5)
+	# Schnur-Spannung und Entfernung
+	if angel_phase == "drill":
+		var balken := Rect2(gr.x - 56, 40, 30, gr.y - 80)
+		c.draw_rect(balken.grow(3), Color(0.1, 0.1, 0.15, 0.8))
+		var anteil := clampf(angel_spannung / 100.0, 0.0, 1.0)
+		var farbe := Color(0.3, 0.85, 0.3).lerp(Color(1.0, 0.85, 0.2), clampf(anteil * 2.0, 0.0, 1.0))
+		if anteil > 0.5:
+			farbe = Color(1.0, 0.85, 0.2).lerp(Color(1.0, 0.15, 0.1), (anteil - 0.5) * 2.0)
+		c.draw_rect(Rect2(balken.position.x, balken.end.y - balken.size.y * anteil, balken.size.x, balken.size.y * anteil), farbe)
+		c.draw_string(ThemeDB.fallback_font, Vector2(balken.position.x - 30, balken.end.y + 26), "Schnur", HORIZONTAL_ALIGNMENT_CENTER, 90, 18, Color.WHITE)
+		c.draw_string(ThemeDB.fallback_font, Vector2(220, 30), "Noch %d m" % ceili(max(angel_distanz, 0.0) / 5.0),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
+
+
+# ---------------------------------------------------------------- Aquariat
+
+## Die Innenansicht: Man "betritt" das Aquariat und sieht alle Becken.
+func _baue_aquariat() -> void:
+	aq_fenster = Control.new()
+	aq_fenster.set_anchors_preset(Control.PRESET_FULL_RECT)
+	aq_fenster.visible = false
+	wurzel.add_child(aq_fenster)
+	fenster.append(aq_fenster)
+	aq_hinten = Control.new()
+	aq_hinten.set_anchors_preset(Control.PRESET_FULL_RECT)
+	aq_hinten.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	aq_hinten.draw.connect(_zeichne_aquariat_raum)
+	aq_fenster.add_child(aq_hinten)
+	var mitte := CenterContainer.new()
+	mitte.set_anchors_preset(Control.PRESET_FULL_RECT)
+	mitte.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	aq_fenster.add_child(mitte)
+	var spalte := VBoxContainer.new()
+	spalte.add_theme_constant_override("separation", 12)
+	mitte.add_child(spalte)
+	var kopf := HBoxContainer.new()
+	kopf.add_theme_constant_override("separation", 16)
+	spalte.add_child(kopf)
+	var titel_spalte := VBoxContainer.new()
+	titel_spalte.add_theme_constant_override("separation", 0)
+	titel_spalte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	kopf.add_child(titel_spalte)
+	aq_titel = _label("Aquariat", 34)
+	aq_titel.add_theme_color_override("font_color", Color(0.65, 0.9, 1.0))
+	titel_spalte.add_child(aq_titel)
+	aq_info = _label("", 19)
+	titel_spalte.add_child(aq_info)
+	var angeln := _knopf("Angeln\n%d $" % FischDaten.ANGEL_PREIS, spiel.angeln_starten)
+	angeln.custom_minimum_size = Vector2(150, 68)
+	kopf.add_child(angeln)
+	var raus := _knopf("Verlassen", func(): aq_fenster.visible = false)
+	raus.custom_minimum_size = Vector2(170, 68)
+	kopf.add_child(raus)
+	var raster := GridContainer.new()
+	raster.columns = 3
+	raster.add_theme_constant_override("h_separation", 14)
+	raster.add_theme_constant_override("v_separation", 14)
+	spalte.add_child(raster)
+	for i in FischDaten.BECKEN_MAX:
+		var b := Button.new()
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(390, 212)
+		var nr: int = i
+		b.pressed.connect(func(): _becken_getippt(nr))
+		b.draw.connect(_zeichne_becken.bind(b, nr))
+		raster.add_child(b)
+		aq_becken.append(b)
+	aq_eimer_label = _label("", 20)
+	aq_eimer_label.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+	spalte.add_child(aq_eimer_label)
+
+
+func zeige_aquariat(nummer: int) -> void:
+	aq_nummer = nummer
+	_oeffne(aq_fenster)
+
+
+func _aquariat_stand() -> Dictionary:
+	return spiel.welt.staende.get(aq_nummer, {})
+
+
+func _aquariat_aktualisieren() -> void:
+	var stand := _aquariat_stand()
+	if stand.is_empty():
+		aq_fenster.visible = false
+		return
+	var becken: Array = stand["becken"]
+	var fische: int = spiel.welt.anzahl_fische(aq_nummer)
+	var text := "%d von %d Becken  ·  %d Fische" % [becken.size(), FischDaten.BECKEN_MAX, fische]
+	if not spiel.welt.rect_am_weg(stand["rect"]):
+		text += "  ·  Kein Weg! Gäste können nicht herein."
+	else:
+		text += "  ·  Bei Regen und nachts besonders beliebt"
+	aq_info.text = text
+	if spiel.fisch_eimer.is_empty():
+		aq_eimer_label.text = "Dein Eimer ist leer. Fische fängst du beim Angeln."
+	else:
+		var anzahl := {}
+		for art in spiel.fisch_eimer:
+			anzahl[art] = anzahl.get(art, 0) + 1
+		var teile := []
+		for art in anzahl:
+			teile.append("%s x%d" % [FischDaten.name_von(art), anzahl[art]])
+		aq_eimer_label.text = "Im Eimer: " + ", ".join(teile) + "   –   Tippe auf ein Becken, um Fische einzusetzen."
+	for b in aq_becken:
+		b.queue_redraw()
+
+
+func _becken_getippt(i: int) -> void:
+	var stand := _aquariat_stand()
+	if stand.is_empty():
+		return
+	var becken: Array = stand["becken"]
+	if i < becken.size():
+		_zeige_becken_popup(i)
+	elif i == becken.size():
+		spiel.aquariat_ausbauen(aq_nummer)
+		_aquariat_aktualisieren()
+	else:
+		meldung("Baue zuerst Becken %d an." % (becken.size() + 1))
+
+
+## Dunkelblauer Raum mit Lichtstrahlen und Blasen.
+func _zeichne_aquariat_raum() -> void:
+	var c := aq_hinten
+	var gr := c.size
+	var zeit := Time.get_ticks_msec() / 1000.0
+	for k in 12:
+		var f := k / 11.0
+		c.draw_rect(Rect2(0, gr.y * k / 12.0, gr.x, gr.y / 12.0 + 1), Color(0.06, 0.17, 0.32).lerp(Color(0.02, 0.06, 0.14), f))
+	for k in 5:
+		var x := gr.x * (0.1 + k * 0.2) + sin(zeit * 0.3 + k) * 30
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x - 30, 0), Vector2(x + 30, 0), Vector2(x + 140, gr.y), Vector2(x + 20, gr.y)]),
+			Color(0.5, 0.8, 1.0, 0.05))
+	for k in 18:
+		var x := fmod(k * 173.0, gr.x)
+		var y := gr.y - fposmod(zeit * (20.0 + k % 5 * 8) + k * 90.0, gr.y + 40)
+		c.draw_arc(Vector2(x + sin(zeit + k) * 8, y), 3 + k % 4, 0, TAU, 12, Color(0.7, 0.9, 1.0, 0.35), 1.5)
+	c.draw_rect(Rect2(0, gr.y - 30, gr.x, 30), Color(0.04, 0.08, 0.14))
+
+
+## Ein Becken: Glas, Wasser, Sand, Pflanzen und schwimmende Fische.
+func _zeichne_becken(b: Button, i: int) -> void:
+	var stand := _aquariat_stand()
+	if stand.is_empty():
+		return
+	var becken: Array = stand["becken"]
+	var gr := b.size
+	var r := Rect2(Vector2(8, 8), gr - Vector2(16, 16))
+	var zeit := Time.get_ticks_msec() / 1000.0
+	var schrift := ThemeDB.fallback_font
+	if i < becken.size():
+		var fische: Array = becken[i]
+		b.draw_rect(r.grow(7), Color(0.12, 0.14, 0.18))
+		b.draw_rect(r.grow(3), Color(0.35, 0.4, 0.48))
+		b.draw_rect(r, Color(0.3, 0.7, 1.0))
+		b.draw_rect(Rect2(r.position + Vector2(0, r.size.y * 0.5), Vector2(r.size.x, r.size.y * 0.5)), Color(0.18, 0.5, 0.88))
+		# Sand mit Kieseln
+		var sand := Rect2(r.position + Vector2(0, r.size.y - 26), Vector2(r.size.x, 26))
+		b.draw_rect(sand, Color(0.93, 0.82, 0.55))
+		for k in 9:
+			b.draw_circle(sand.position + Vector2(20 + k * 40, 14 + (k % 3) * 3), 4 + k % 3, Color(0.75, 0.68, 0.5))
+		# Wiegende Wasserpflanzen
+		for k in 3:
+			var unten := sand.position + Vector2(40 + k * 140 + (i * 37) % 60, 8)
+			var halm := PackedVector2Array()
+			for h in 8:
+				halm.append(unten + Vector2(sin(zeit * 1.5 + h * 0.6 + k) * h * 1.5, -h * 12))
+			b.draw_polyline(halm, Color(0.2, 0.65, 0.3), 7, true)
+		# Blasen aus dem Sprudler
+		for k in 5:
+			var y := fposmod(zeit * 45.0 + k * 30.0, r.size.y - 30)
+			b.draw_arc(Vector2(r.end.x - 30 + sin(zeit * 3 + k) * 4, sand.position.y - y), 3 + k % 3, 0, TAU, 10, Color(1, 1, 1, 0.7), 1.5)
+		# Fische
+		for j in fische.size():
+			var art: String = fische[j]
+			var t := zeit * (0.45 + 0.12 * j) + j * 1.7 + i
+			var pos: Vector2
+			var links := false
+			match art:
+				"seestern":
+					pos = Vector2(r.position.x + 60 + j * 85 + sin(t * 0.3) * 20, sand.position.y + 2)
+				"qualle":
+					pos = Vector2(r.position.x + r.size.x * (0.2 + 0.2 * j) + sin(t * 0.5) * 30, r.position.y + r.size.y * 0.38 + sin(t * 1.2) * 22)
+				"seepferdchen":
+					pos = Vector2(r.position.x + r.size.x * (0.2 + 0.2 * j) + sin(t * 0.4) * 25, r.position.y + r.size.y * 0.45 + sin(t * 1.5) * 12)
+					links = cos(t * 0.4) < 0.0
+				_:
+					pos = Vector2(r.get_center().x + sin(t) * r.size.x * 0.32, r.position.y + r.size.y * (0.25 + 0.14 * j) + sin(t * 1.7) * 8)
+					links = cos(t) < 0.0
+			FischDaten.zeichne(b, art, pos, 1.25, links)
+		# Glanz auf dem Glas
+		b.draw_line(r.position + Vector2(20, 10), r.position + Vector2(60, 80), Color(1, 1, 1, 0.25), 6)
+		# Schild
+		b.draw_rect(Rect2(r.position + Vector2(6, 6), Vector2(150, 26)), Color(0.05, 0.1, 0.2, 0.75))
+		b.draw_string(schrift, r.position + Vector2(6, 25), "Becken %d  ·  %d/%d" % [i + 1, fische.size(), FischDaten.BECKEN_PLAETZE],
+			HORIZONTAL_ALIGNMENT_CENTER, 150, 17, Color.WHITE)
+		if fische.is_empty():
+			b.draw_string(schrift, r.position + Vector2(0, r.size.y * 0.5), "Leer: antippen zum Einsetzen",
+				HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, Color(1, 1, 1, 0.9))
+	else:
+		var naechstes := i == becken.size()
+		b.draw_rect(r, Color(0.08, 0.13, 0.2, 0.85))
+		b.draw_rect(r, Color(0.5, 0.7, 0.9, 0.6) if naechstes else Color(0.3, 0.35, 0.4, 0.5), false, 3)
+		var m := r.get_center()
+		if naechstes:
+			var zu_frueh: bool = spiel.level < FischDaten.BECKEN_LEVEL[i]
+			var farbe := Color(0.6, 0.85, 1.0) if not zu_frueh else Color(0.6, 0.6, 0.65)
+			b.draw_rect(Rect2(m + Vector2(-6, -60), Vector2(12, 44)), farbe)
+			b.draw_rect(Rect2(m + Vector2(-22, -44), Vector2(44, 12)), farbe)
+			b.draw_string(schrift, Vector2(r.position.x, m.y + 18), "Becken %d anbauen" % (i + 1), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 24, farbe)
+			var info := "%d $" % FischDaten.BECKEN_PREISE[i]
+			if zu_frueh:
+				info = "ab Zoo-Level %d" % FischDaten.BECKEN_LEVEL[i]
+			b.draw_string(schrift, Vector2(r.position.x, m.y + 50), info, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 22, Color(1.0, 0.85, 0.35))
+		else:
+			b.draw_arc(m + Vector2(0, -14), 14, PI, TAU, 12, Color(0.45, 0.5, 0.55), 5)
+			b.draw_rect(Rect2(m + Vector2(-20, -14), Vector2(40, 30)), Color(0.45, 0.5, 0.55))
+			b.draw_string(schrift, Vector2(r.position.x, m.y + 50), "Gesperrt", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 20, Color(0.55, 0.6, 0.65))
+
+
+func _baue_becken_popup() -> void:
+	var teile := _fenster("Becken")
+	aq_popup = teile[0]
+	aq_popup_liste = teile[1]
+	aq_popup_titel = teile[2]
+
+
+func _zeige_becken_popup(i: int) -> void:
+	aq_popup_becken = i
+	for kind in aq_popup_liste.get_children().slice(1):
+		kind.queue_free()
+	var stand := _aquariat_stand()
+	var fische: Array = stand["becken"][i]
+	aq_popup_titel.text = "Becken %d: %d von %d Fischen" % [i + 1, fische.size(), FischDaten.BECKEN_PLAETZE]
+	for j in fische.size():
+		var art: String = fische[j]
+		var reihe := HBoxContainer.new()
+		reihe.add_theme_constant_override("separation", 10)
+		reihe.add_child(_fisch_bild(art, Vector2(80, 60), 1.4))
+		var s := FischDaten.seltenheit_von(art)
+		var text := _label("%s\n%s, lockt +%d" % [FischDaten.name_von(art), TierDaten.SELTENHEIT_NAMEN[s], FischDaten.wert_von(art)], 20)
+		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.custom_minimum_size = Vector2(260, 0)
+		reihe.add_child(text)
+		var index: int = j
+		var raus := _knopf("In den Eimer", func():
+			spiel.fisch_aus_becken(aq_nummer, i, index, false)
+			_becken_geaendert())
+		raus.custom_minimum_size = Vector2(170, 56)
+		reihe.add_child(raus)
+		var weg := _knopf("Verkaufen\n%d $" % FischDaten.preis_von(art), func():
+			spiel.fisch_aus_becken(aq_nummer, i, index, true)
+			_becken_geaendert())
+		weg.custom_minimum_size = Vector2(150, 56)
+		reihe.add_child(weg)
+		aq_popup_liste.add_child(reihe)
+	if fische.is_empty():
+		aq_popup_liste.add_child(_label("Dieses Becken ist noch leer."))
+	var ueberschrift := _label("Fische aus dem Eimer einsetzen:", 22)
+	ueberschrift.add_theme_color_override("font_color", Color(0.65, 0.9, 1.0))
+	aq_popup_liste.add_child(ueberschrift)
+	if spiel.fisch_eimer.is_empty():
+		aq_popup_liste.add_child(_label("Dein Eimer ist leer. Geh angeln (Expedition oder Knopf oben)!", 20))
+	elif fische.size() >= FischDaten.BECKEN_PLAETZE:
+		aq_popup_liste.add_child(_label("Das Becken ist voll. Baue weitere Becken an!", 20))
+	else:
+		var anzahl := {}
+		for art in spiel.fisch_eimer:
+			anzahl[art] = anzahl.get(art, 0) + 1
+		var raster := GridContainer.new()
+		raster.columns = 3
+		raster.add_theme_constant_override("h_separation", 8)
+		raster.add_theme_constant_override("v_separation", 8)
+		aq_popup_liste.add_child(raster)
+		for art in anzahl:
+			var art_kopie: String = art
+			var b := _knopf("%s (%d)" % [FischDaten.name_von(art), anzahl[art]], func():
+				spiel.fisch_einsetzen(aq_nummer, i, art_kopie)
+				_becken_geaendert())
+			b.custom_minimum_size = Vector2(260, 56)
+			b.add_theme_font_size_override("font_size", 19)
+			raster.add_child(b)
+	aq_popup.visible = true
+
+
+func _becken_geaendert() -> void:
+	_aquariat_aktualisieren()
+	if aq_popup_becken >= 0:
+		_zeige_becken_popup(aq_popup_becken)
