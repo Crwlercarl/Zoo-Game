@@ -40,7 +40,7 @@ var kiste_fenster: Control
 var kiste_liste: VBoxContainer
 var album_fenster: Control
 var album_titel: Label
-var album_raster: GridContainer
+var album_raster: VBoxContainer
 var info_fenster: Control
 var info_titel: Label
 var info_liste: VBoxContainer
@@ -55,6 +55,12 @@ var fang_ziel: Button
 var fang_ergebnis: HBoxContainer
 var fang_bild: Control
 var fang_art := ""
+var fang_kontext := {}
+var fang_gebiet := ""
+var serie_label: Label
+var koeder_schalter: CheckButton
+var netz_schalter: CheckButton
+var taeglich_knopf: Button
 var fang_rest := 0.0
 var fang_tempo := Vector2.ZERO
 var fang_aktiv := false
@@ -141,7 +147,7 @@ func _tier_bild(art: String, groesse: Vector2, skala: float, unbekannt := false)
 				HORIZONTAL_ALIGNMENT_CENTER, bild.size.x, 30, Color(0.6, 0.6, 0.6))
 		else:
 			# Alle Tiere gleich groß zeigen, damit sie ins Bild passen
-			var g: float = TierDaten.TIERE[art]["groesse"]
+			var g: float = TierDaten.groesse_von(art)
 			TierDaten.zeichne_tier(bild, art, bild.size / 2 + Vector2(0, 6), skala * 0.9 / g, false))
 	return bild
 
@@ -308,24 +314,60 @@ func _baue_expedition() -> void:
 	var teile := _fenster("Expedition: Tiere fangen")
 	expedition_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
-	inhalt.add_child(_label("Wähle ein Gebiet und tippe das Tier schnell an, um es zu fangen!\nExpeditionen gehen nur in Biome, die du schon freigeschaltet hast.", 20))
+	inhalt.add_theme_constant_override("separation", 8)
+	serie_label = _label("", 20)
+	serie_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.35))
+	inhalt.add_child(serie_label)
+	# Ausrüstung: Köder und Netze
+	var ausruestung := HBoxContainer.new()
+	ausruestung.add_theme_constant_override("separation", 10)
+	inhalt.add_child(ausruestung)
+	var koeder_kauf := _knopf("Köder kaufen\n%d $" % spiel.KOEDER_PREIS, spiel.koeder_kaufen)
+	koeder_kauf.custom_minimum_size = Vector2(170, 64)
+	koeder_kauf.add_theme_font_size_override("font_size", 19)
+	ausruestung.add_child(koeder_kauf)
+	koeder_schalter = CheckButton.new()
+	koeder_schalter.add_theme_font_size_override("font_size", 19)
+	koeder_schalter.toggled.connect(func(an): spiel.koeder_an = an)
+	koeder_schalter.tooltip_text = "Köder: seltene Tiere doppelt so oft, Schimmer doppelt so oft"
+	ausruestung.add_child(koeder_schalter)
+	var netz_kauf := _knopf("Netz kaufen\n%d $" % spiel.NETZ_PREIS, spiel.netz_kaufen)
+	netz_kauf.custom_minimum_size = Vector2(170, 64)
+	netz_kauf.add_theme_font_size_override("font_size", 19)
+	ausruestung.add_child(netz_kauf)
+	netz_schalter = CheckButton.new()
+	netz_schalter.add_theme_font_size_override("font_size", 19)
+	netz_schalter.toggled.connect(func(an): spiel.netz_an = an)
+	ausruestung.add_child(netz_schalter)
+	# Tägliche Expedition
+	var taeglich := HBoxContainer.new()
+	taeglich.add_theme_constant_override("separation", 16)
+	inhalt.add_child(taeglich)
+	var t_text := _label("Tägliche Expedition: gratis, garantiert sehr selten oder legendär!", 20)
+	t_text.add_theme_color_override("font_color", Color(0.8, 0.6, 1.0))
+	t_text.custom_minimum_size = Vector2(640, 0)
+	taeglich.add_child(t_text)
+	taeglich_knopf = _knopf("Los!", spiel.taegliche_starten)
+	taeglich_knopf.custom_minimum_size = Vector2(150, 56)
+	taeglich.add_child(taeglich_knopf)
+	# Gebiete
 	for i in TierDaten.GEBIETE.size():
 		var gebiet: Dictionary = TierDaten.GEBIETE[i]
 		var reihe := HBoxContainer.new()
 		reihe.add_theme_constant_override("separation", 16)
 		inhalt.add_child(reihe)
 		var spalte := VBoxContainer.new()
-		spalte.custom_minimum_size = Vector2(620, 0)
+		spalte.add_theme_constant_override("separation", 0)
+		spalte.custom_minimum_size = Vector2(640, 0)
 		reihe.add_child(spalte)
-		var name_label := _label("%s   –   %d $" % [gebiet["name"], gebiet["kosten"]], 24)
-		spalte.add_child(name_label)
-		var tierliste := _label("", 18)
+		spalte.add_child(_label("%s   –   %d $" % [gebiet["name"], gebiet["kosten"]], 22))
+		var tierliste := _label("", 16)
 		tierliste.add_theme_color_override("font_color", Color(0.75, 0.85, 0.75))
 		spalte.add_child(tierliste)
 		expedition_tierlisten.append(tierliste)
 		var index: int = i
 		var start := _knopf("Starten", func(): spiel.expedition_starten(index))
-		start.custom_minimum_size = Vector2(150, 64)
+		start.custom_minimum_size = Vector2(150, 56)
 		reihe.add_child(start)
 		expedition_knoepfe.append(start)
 
@@ -608,12 +650,11 @@ func _baue_album() -> void:
 	album_titel = teile[2]
 	var inhalt: VBoxContainer = teile[1]
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(900, 440)
+	scroll.custom_minimum_size = Vector2(920, 460)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	inhalt.add_child(scroll)
-	album_raster = GridContainer.new()
-	album_raster.columns = 5
-	album_raster.add_theme_constant_override("h_separation", 14)
-	album_raster.add_theme_constant_override("v_separation", 10)
+	album_raster = VBoxContainer.new()
+	album_raster.add_theme_constant_override("separation", 10)
 	scroll.add_child(album_raster)
 
 
@@ -621,19 +662,36 @@ func album_neu_fuellen() -> void:
 	for kind in album_raster.get_children():
 		kind.queue_free()
 	var zaehler := 0
-	for art in TierDaten.TIERE:
-		var bekannt: bool = spiel.entdeckt.has(art)
-		if bekannt:
-			zaehler += 1
-		var zelle := VBoxContainer.new()
-		zelle.custom_minimum_size = Vector2(165, 0)
-		zelle.add_child(_tier_bild(art, Vector2(165, 80), 2.0, not bekannt))
-		var s := TierDaten.seltenheit_von(art)
-		var text := _label(TierDaten.name_von(art) if bekannt else "???", 18)
-		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5))
-		zelle.add_child(text)
-		album_raster.add_child(zelle)
+	for b in TierDaten.GEBIETE.size():
+		var liste: Array = TierDaten.GEBIETE[b]["tiere"]
+		var bekannt_hier := 0
+		for art in liste:
+			if spiel.entdeckt.has(art):
+				bekannt_hier += 1
+		zaehler += bekannt_hier
+		var kopf := "%s:  %d von %d" % [TierDaten.KARTEN[b]["name"], bekannt_hier, liste.size()]
+		if spiel.album_belohnt[b]:
+			kopf += "   –   Komplett! Goldenes Tier erhalten"
+		else:
+			kopf += "   –   Belohnung: goldenes Tier + %d $" % spiel.ALBUM_BELOHNUNG
+		var kopf_label := _label(kopf, 22)
+		kopf_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if spiel.album_belohnt[b] else Color(0.8, 0.95, 0.8))
+		album_raster.add_child(kopf_label)
+		var raster := GridContainer.new()
+		raster.columns = 5
+		raster.add_theme_constant_override("h_separation", 12)
+		album_raster.add_child(raster)
+		for art in liste:
+			var bekannt: bool = spiel.entdeckt.has(art)
+			var zelle := VBoxContainer.new()
+			zelle.custom_minimum_size = Vector2(170, 0)
+			zelle.add_child(_tier_bild(art, Vector2(170, 76), 1.9, not bekannt))
+			var s := TierDaten.seltenheit_von(art)
+			var text := _label(TierDaten.name_von(art) if bekannt else "???", 17)
+			text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5))
+			zelle.add_child(text)
+			raster.add_child(zelle)
 	album_titel.text = "Tier-Album: %d von %d Arten entdeckt" % [zaehler, TierDaten.TIERE.size()]
 
 
@@ -755,8 +813,12 @@ func _baue_fangen() -> void:
 		var s := TierDaten.seltenheit_von(fang_art)
 		var leuchten: Color = TierDaten.SELTENHEIT_FARBEN[s]
 		leuchten.a = 0.35
-		fang_ziel.draw_circle(fang_ziel.size / 2, 60, leuchten)
-		TierDaten.zeichne_tier(fang_ziel, fang_art, fang_ziel.size / 2 + Vector2(0, 8), 2.4, fang_tempo.x < 0))
+		fang_ziel.draw_circle(fang_ziel.size / 2, fang_ziel.size.x * 0.46, leuchten)
+		if fang_kontext.get("netz", false):
+			# Netz-Kreis zeigt, dass das Fangen leichter ist
+			fang_ziel.draw_arc(fang_ziel.size / 2, fang_ziel.size.x * 0.46, 0, TAU, 32, Color(1, 1, 1, 0.7), 3.0)
+		var skala: float = 2.4 * fang_ziel.size.x / 130.0 / max(0.8, TierDaten.groesse_von(fang_art))
+		TierDaten.zeichne_tier(fang_ziel, fang_art, fang_ziel.size / 2 + Vector2(0, 8), skala, fang_tempo.x < 0))
 	fang_flaeche.add_child(fang_ziel)
 	fang_ergebnis = HBoxContainer.new()
 	fang_ergebnis.add_theme_constant_override("separation", 20)
@@ -765,17 +827,76 @@ func _baue_fangen() -> void:
 	fang_bild = Control.new()
 
 
-func starte_fangen(art: String, gebiet_name: String) -> void:
+const SPUREN_NAMEN := ["Kleine Spuren", "Mittlere Spuren", "Große Spuren", "Riesige Spuren"]
+
+
+## Spuren lesen: Drei Fährten, große Spuren führen zu seltenen (aber schnellen) Tieren.
+func starte_spurensuche(kandidaten: Array, gebiet_name: String, kontext: Dictionary) -> void:
 	for f in fenster:
 		f.visible = false
+	fang_aktiv = false
+	fang_kontext = kontext
+	fang_gebiet = gebiet_name
+	fang_titel.text = "Spuren lesen in: %s" % gebiet_name
+	fang_text.text = "Welcher Fährte folgst du? Große Spuren führen zu seltenen Tieren, aber die sind schneller!"
+	fang_flaeche.visible = false
+	for kind in fang_ergebnis.get_children():
+		kind.queue_free()
+	for k in kandidaten:
+		var art: String = k
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(250, 230)
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func(): starte_fangen(art, fang_gebiet, fang_kontext))
+		b.draw.connect(_zeichne_spur.bind(b, art))
+		fang_ergebnis.add_child(b)
+	fang_fenster.visible = true
+
+
+func _zeichne_spur(b: Button, art: String) -> void:
+	var stufe := TierDaten.seltenheit_von(art)
+	var zeit := Time.get_ticks_msec() / 1000.0
+	var mitte := Vector2(b.size.x / 2, 0)
+	# Raschelnder Busch oben
+	var wackeln := sin(zeit * (6.0 + stufe * 3.0)) * (2.0 + stufe * 1.5)
+	for i in 3:
+		b.draw_circle(mitte + Vector2(-28 + i * 28 + wackeln, 52 - (i % 2) * 10), 26, Color(0.2, 0.45, 0.2))
+	b.draw_circle(mitte + Vector2(wackeln * 0.5, 40), 18, Color(0.28, 0.55, 0.26))
+	# Fußspuren: Größe und Anzahl zeigen die Seltenheit
+	var groesse := 6.0 + stufe * 4.0
+	for i in 4:
+		var p := Vector2(b.size.x / 2 + (14 if i % 2 == 0 else -14), 175 - i * 26)
+		b.draw_circle(p, groesse * 0.6, Color(0.25, 0.17, 0.1))
+		for z in 3:
+			b.draw_circle(p + Vector2(-groesse * 0.5 + z * groesse * 0.5, -groesse * 0.8), groesse * 0.22, Color(0.25, 0.17, 0.1))
+	b.draw_string(ThemeDB.fallback_font, Vector2(0, b.size.y - 14), SPUREN_NAMEN[stufe],
+		HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 20, TierDaten.SELTENHEIT_FARBEN[stufe])
+	if TierDaten.variante(art) == "s":
+		for i in 5:
+			var w := zeit * 2.0 + TAU * i / 5.0
+			var p := mitte + Vector2(cos(w) * 50, 45 + sin(w) * 22)
+			b.draw_line(p - Vector2(5, 0), p + Vector2(5, 0), Color.WHITE, 2)
+			b.draw_line(p - Vector2(0, 5), p + Vector2(0, 5), Color.WHITE, 2)
+		b.draw_string(ThemeDB.fallback_font, Vector2(0, 96), "Es glitzert!", HORIZONTAL_ALIGNMENT_CENTER, b.size.x, 18, Color(1, 1, 0.7))
+	b.queue_redraw()
+
+
+func starte_fangen(art: String, gebiet_name: String, kontext := {}) -> void:
+	for f in fenster:
+		f.visible = false
+	fang_kontext = kontext
 	fang_art = art
-	fang_rest = FANG_ZEIT
+	var netz: bool = kontext.get("netz", false)
+	fang_rest = FANG_ZEIT + (3.0 if netz else 0.0)
 	fang_aktiv = true
-	fang_titel.text = "Ein wildes Tier in: %s!" % gebiet_name
+	fang_titel.text = ("Tägliche Expedition: %s!" if kontext.get("taeglich", false) else "Ein wildes Tier in: %s!") % gebiet_name
 	fang_ziel.visible = true
 	fang_flaeche.visible = true
-	fang_ziel.position = Vector2(345, 105)
+	fang_ziel.size = Vector2(180, 180) if netz else Vector2(130, 130)
+	fang_ziel.position = (fang_flaeche.custom_minimum_size - fang_ziel.size) / 2
 	var tempo: float = TierDaten.SELTENHEIT_TEMPO[TierDaten.seltenheit_von(art)]
+	if netz:
+		tempo *= 0.65
 	fang_tempo = Vector2.RIGHT.rotated(randf() * TAU) * tempo
 	fang_richtungswechsel = 1.0
 	for kind in fang_ergebnis.get_children():
@@ -785,7 +906,12 @@ func starte_fangen(art: String, gebiet_name: String) -> void:
 
 
 func _fang_text_aktualisieren() -> void:
-	fang_text.text = "Tippe das Tier schnell an, um es zu fangen!   Noch %.1f Sekunden" % max(fang_rest, 0.0)
+	var extras := ""
+	if fang_kontext.get("netz", false):
+		extras += "   Netz!"
+	if spiel.serie > 0:
+		extras += "   Serie x%d" % spiel.serie
+	fang_text.text = "Tippe das Tier schnell an!   Noch %.1f Sekunden%s" % [max(fang_rest, 0.0), extras]
 
 
 func _ziel_getroffen() -> void:
@@ -794,16 +920,24 @@ func _ziel_getroffen() -> void:
 	fang_aktiv = false
 	fang_ziel.visible = false
 	fang_flaeche.visible = false
-	var neu: bool = spiel.tier_gefangen(fang_art)
+	var ergebnis: Dictionary = spiel.tier_gefangen(fang_art, fang_kontext)
 	var s := TierDaten.seltenheit_von(fang_art)
 	fang_titel.text = "Gefangen!"
-	fang_text.text = "Du hast gefangen: %s (%s)%s" % [TierDaten.name_von(fang_art), TierDaten.SELTENHEIT_NAMEN[s],
-		"\nNeu im Album!" if neu else ""]
+	var text := "Du hast gefangen: %s  –  %s" % [TierDaten.name_von(fang_art), TierDaten.SELTENHEIT_NAMEN[s]]
+	if TierDaten.variante(fang_art) == "s":
+		text += "\nEs schimmert! Lockt 4x so viele Gäste an."
+	if ergebnis["neu"]:
+		text += "\nNeu im Album!"
+	text += "\nSerie: x%d  (seltene Tiere werden wahrscheinlicher)" % ergebnis["serie"]
+	if ergebnis["belohnung"] != "":
+		text += "\nAlbum %s komplett! Belohnung: %s und %d $!" % [TierDaten.biom_name(fang_art),
+			TierDaten.name_von(ergebnis["belohnung"]), spiel.ALBUM_BELOHNUNG]
+	fang_text.text = text
 	var bild := _tier_bild(fang_art, Vector2(200, 130), 3.0)
 	fang_ergebnis.add_child(bild)
 	var einsetzen := _knopf("Jetzt einsetzen", func():
 		fang_fenster.visible = false
-		spiel.tier_zum_einsetzen(spiel.kiste.size() - 1))
+		spiel.tier_zum_einsetzen(spiel.kiste.find(fang_art)))
 	einsetzen.custom_minimum_size = Vector2(240, 70)
 	fang_ergebnis.add_child(einsetzen)
 	var spaeter := _knopf("In die Kiste", func(): fang_fenster.visible = false)
@@ -815,8 +949,15 @@ func _fang_verpasst() -> void:
 	fang_aktiv = false
 	fang_ziel.visible = false
 	fang_flaeche.visible = false
+	var hatte_serie: int = spiel.serie
+	spiel.fang_verpasst(fang_kontext)
 	fang_titel.text = "Entkommen!"
-	fang_text.text = "Schade, der/die %s war zu schnell. Versuch es mit einer neuen Expedition!" % TierDaten.name_von(fang_art)
+	var text := "Schade, %s war zu schnell." % TierDaten.name_von(fang_art)
+	if hatte_serie > 0:
+		text += "\nDeine Serie von %d ist vorbei." % hatte_serie
+	if fang_kontext.get("taeglich", false):
+		text += "\nDie tägliche Expedition kannst du heute nochmal versuchen."
+	fang_text.text = text
 	var ok := _knopf("OK", func(): fang_fenster.visible = false)
 	ok.custom_minimum_size = Vector2(200, 70)
 	fang_ergebnis.add_child(ok)
@@ -877,6 +1018,15 @@ func aktualisieren() -> void:
 		var offen: bool = spiel.freigeschaltet[i]
 		expedition_knoepfe[i].disabled = not offen or fang_aktiv or spiel.geld < kosten
 		expedition_knoepfe[i].text = "Starten" if offen else "Gesperrt"
+	if expedition_fenster.visible:
+		serie_label.text = "Fang-Serie: x%d  –  seltene Tiere %d %% häufiger. Ein Fehlgriff setzt die Serie zurück." % [spiel.serie, roundi((spiel.serien_bonus() - 1.0) * 100.0)]
+		koeder_schalter.set_pressed_no_signal(spiel.koeder_an)
+		koeder_schalter.text = "Köder benutzen (%d)" % spiel.koeder
+		netz_schalter.set_pressed_no_signal(spiel.netz_an)
+		netz_schalter.text = "Netz benutzen (%d)" % spiel.netze
+		var frei: bool = spiel.taegliche_verfuegbar()
+		taeglich_knopf.disabled = not frei or fang_aktiv
+		taeglich_knopf.text = "Los!" if frei else "Morgen wieder"
 
 
 func _oeffne(f: Control) -> void:

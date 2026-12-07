@@ -432,7 +432,7 @@ func attraktivitaet() -> int:
 			continue
 		for tier in gehege[nummer]["tiere"]:
 			punkte += TierDaten.wert_von(tier["art"])
-			arten[tier["art"]] = true
+			arten[TierDaten.basis(tier["art"])] = true
 	# Bonus für viele verschiedene Arten
 	punkte += arten.size() * 3
 	return punkte
@@ -744,7 +744,7 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 		var nummer := gehege_bauen(Rect2i(int(g["x"]), int(g["y"]), GEHEGE_GROESSE, GEHEGE_GROESSE))
 		if nummer >= 0:
 			for art in g["tiere"]:
-				if TierDaten.TIERE.has(art) and not tier_einsetzen(nummer, art):
+				if TierDaten.gueltig(art) and not tier_einsetzen(nummer, art):
 					abgelehnt.append(art)
 	for st in d.get("staende", []):
 		var art: String = str(st.get("art", ""))

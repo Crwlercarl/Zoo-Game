@@ -3,6 +3,9 @@ extends Node2D
 
 const WEG_KOSTEN := 10 # muss zu TierDaten.BAUTEN passen
 const GEHEGE_KOSTEN := 300
+const KOEDER_PREIS := 150
+const NETZ_PREIS := 100
+const ALBUM_BELOHNUNG := 1000
 const BAU_MODI := ["bauen", "weg", "gehege", "essen", "merch", "abriss"]
 const EINTRITT := 8
 const START_GELD := 1000
@@ -25,6 +28,14 @@ var entdeckt := {} # alle Arten, die man schon einmal gefangen hat
 var gaeste_gesamt := 0
 # Brutstation: jedes Nest hat "offen" (gekauft), "art" (Tierpaar oder "") und "rest" (Sekunden bis zum Baby)
 var nester: Array = []
+# Expeditionen
+var serie := 0 # Fänge in Folge
+var koeder := 0
+var netze := 0
+var koeder_an := true
+var netz_an := true
+var taeglich_datum := "" # an welchem Tag die tägliche Expedition geschafft wurde
+var album_belohnt: Array = [false, false, false, false]
 var modus := "ansehen"
 var einsetz_index := -1
 var _speicher_timer := 0.0
@@ -73,6 +84,11 @@ func _neu_anlegen() -> void:
 	entdeckt = {"kaninchen": true, "ziege": true}
 	gaeste_gesamt = 0
 	nester = _neue_nester()
+	serie = 0
+	koeder = 0
+	netze = 0
+	taeglich_datum = ""
+	album_belohnt = [false, false, false, false]
 	for i in welten.size():
 		freigeschaltet[i] = i == 0
 		welten[i].neue_karte(i)
@@ -109,7 +125,7 @@ func _process(delta: float) -> void:
 		nest["rest"] -= delta
 		if nest["rest"] <= 0.0:
 			nest["rest"] = TierDaten.brutzeit_von(nest["art"])
-			kiste.append(nest["art"])
+			kiste.append(TierDaten.basis(nest["art"]))
 			ui.meldung("Ein Baby ist geboren: %s! Es wartet in der Kiste." % TierDaten.name_von(nest["art"]), 4.0)
 	# Automatisch speichern
 	_speicher_timer += delta
@@ -268,7 +284,30 @@ func modus_setzen(neuer_modus: String) -> void:
 	ui.modus_anzeigen(modus)
 
 
-## Startet eine Expedition: Das Fang-Spiel beginnt sofort.
+# ---------------------------------------------------------------- Expeditionen
+
+## Jeder Fang in Folge macht seltene Tiere wahrscheinlicher (bis Serie 10).
+func serien_bonus() -> float:
+	return 1.0 + 0.15 * min(serie, 10)
+
+
+func koeder_kaufen() -> void:
+	if geld < KOEDER_PREIS:
+		ui.meldung("Ein Köder kostet %d $." % KOEDER_PREIS)
+		return
+	geld -= KOEDER_PREIS
+	koeder += 1
+
+
+func netz_kaufen() -> void:
+	if geld < NETZ_PREIS:
+		ui.meldung("Ein Netz kostet %d $." % NETZ_PREIS)
+		return
+	geld -= NETZ_PREIS
+	netze += 1
+
+
+## Startet eine Expedition: Sofort geht die Spurensuche los.
 func expedition_starten(gebiet: int) -> void:
 	var kosten: int = TierDaten.GEBIETE[gebiet]["kosten"]
 	if not freigeschaltet[gebiet]:
@@ -278,16 +317,74 @@ func expedition_starten(gebiet: int) -> void:
 		ui.meldung("Nicht genug Geld!")
 		return
 	geld -= kosten
-	ui.starte_fangen(TierDaten.zufallstier(gebiet), TierDaten.GEBIETE[gebiet]["name"])
+	var bonus := serien_bonus()
+	var schimmer := TierDaten.SCHIMMER_CHANCE
+	var mit_koeder := koeder_an and koeder > 0
+	if mit_koeder:
+		koeder -= 1
+		bonus *= 2.0
+		schimmer = TierDaten.SCHIMMER_CHANCE / 2
+	var mit_netz := netz_an and netze > 0
+	if mit_netz:
+		netze -= 1
+	# Drei Fährten, jede führt zu einem anderen Tier
+	var kandidaten: Array = []
+	for i in 3:
+		kandidaten.append(TierDaten.zufallstier(gebiet, bonus, 0, schimmer))
+	ui.starte_spurensuche(kandidaten, TierDaten.GEBIETE[gebiet]["name"],
+		{"netz": mit_netz, "koeder": mit_koeder, "taeglich": false})
 
 
-## Wird aufgerufen, wenn das Tier im Minispiel angetippt wurde. Gibt true zurück, wenn es neu ist.
-func tier_gefangen(art: String) -> bool:
+func taegliche_verfuegbar() -> bool:
+	return taeglich_datum != Time.get_date_string_from_system()
+
+
+## Einmal am Tag gratis: garantiert ein sehr seltenes oder legendäres Tier.
+func taegliche_starten() -> void:
+	if not taegliche_verfuegbar():
+		ui.meldung("Die tägliche Expedition gibt es morgen wieder.")
+		return
+	var offene: Array = []
+	for i in freigeschaltet.size():
+		if freigeschaltet[i]:
+			offene.append(i)
+	var gebiet: int = offene[randi() % offene.size()]
+	var art := TierDaten.zufallstier(gebiet, 1.0, 2)
+	ui.starte_fangen(art, TierDaten.GEBIETE[gebiet]["name"], {"netz": true, "koeder": false, "taeglich": true})
+
+
+## Wird aufgerufen, wenn das Tier im Minispiel angetippt wurde.
+func tier_gefangen(art: String, kontext := {}) -> Dictionary:
 	kiste.append(art)
-	var neu := not entdeckt.has(art)
-	entdeckt[art] = true
+	serie += 1
+	var b := TierDaten.basis(art)
+	var neu := not entdeckt.has(b)
+	entdeckt[b] = true
+	if kontext.get("taeglich", false):
+		taeglich_datum = Time.get_date_string_from_system()
+	var belohnung := _album_pruefen(TierDaten.biom_von(art))
 	speichern()
-	return neu
+	return {"neu": neu, "belohnung": belohnung, "serie": serie}
+
+
+func fang_verpasst(_kontext := {}) -> void:
+	serie = 0
+	speichern()
+
+
+## Ist das Album eines Bioms komplett? Dann gibt es ein goldenes Tier und Geld.
+func _album_pruefen(b: int) -> String:
+	if album_belohnt[b]:
+		return ""
+	var liste: Array = TierDaten.GEBIETE[b]["tiere"]
+	for art in liste:
+		if not entdeckt.has(art):
+			return ""
+	album_belohnt[b] = true
+	var gold: String = liste[randi() % liste.size()] + "*g"
+	kiste.append(gold)
+	geld += ALBUM_BELOHNUNG
+	return gold
 
 
 func tier_zum_einsetzen(index: int) -> void:
@@ -577,6 +674,13 @@ func speichern() -> void:
 		"gaeste_gesamt": gaeste_gesamt,
 		"karten": [],
 		"nester": nester,
+		"serie": serie,
+		"koeder": koeder,
+		"netze": netze,
+		"koeder_an": koeder_an,
+		"netz_an": netz_an,
+		"taeglich_datum": taeglich_datum,
+		"album_belohnt": album_belohnt,
 	}
 	for i in welten.size():
 		daten["karten"].append({"offen": freigeschaltet[i], "welt": welten[i].als_daten()})
@@ -595,12 +699,12 @@ func laden() -> bool:
 	gaeste_gesamt = int(daten.get("gaeste_gesamt", 0))
 	kiste = []
 	for art in daten.get("kiste", []):
-		if TierDaten.TIERE.has(art):
+		if TierDaten.gueltig(art):
 			kiste.append(art)
 	entdeckt = {}
 	for art in daten.get("entdeckt", []):
-		if TierDaten.TIERE.has(art):
-			entdeckt[art] = true
+		if TierDaten.gueltig(art):
+			entdeckt[TierDaten.basis(art)] = true
 	var karten: Array = daten.get("karten", [])
 	if karten.is_empty() and daten.has("welt"):
 		karten = [{"offen": true, "welt": daten["welt"]}] # alter Spielstand mit nur einer Karte
@@ -611,13 +715,23 @@ func laden() -> bool:
 			kiste.append_array(welten[i].aus_daten(k["welt"], i))
 		else:
 			welten[i].neue_karte(i)
+	serie = int(daten.get("serie", 0))
+	koeder = int(daten.get("koeder", 0))
+	netze = int(daten.get("netze", 0))
+	koeder_an = bool(daten.get("koeder_an", true))
+	netz_an = bool(daten.get("netz_an", true))
+	taeglich_datum = str(daten.get("taeglich_datum", ""))
+	album_belohnt = [false, false, false, false]
+	var belohnt: Array = daten.get("album_belohnt", [])
+	for i in min(4, belohnt.size()):
+		album_belohnt[i] = bool(belohnt[i])
 	nester = _neue_nester()
 	var gespeicherte_nester: Array = daten.get("nester", [])
 	for i in min(nester.size(), gespeicherte_nester.size()):
 		var n: Dictionary = gespeicherte_nester[i]
 		nester[i]["offen"] = i == 0 or bool(n.get("offen", false))
 		var art: String = str(n.get("art", ""))
-		if TierDaten.TIERE.has(art):
+		if TierDaten.gueltig(art):
 			nester[i]["art"] = art
 			nester[i]["rest"] = float(n.get("rest", TierDaten.brutzeit_von(art)))
 	aktive_karte = clampi(int(daten.get("aktiv", 0)), 0, welten.size() - 1)

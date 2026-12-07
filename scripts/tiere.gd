@@ -113,10 +113,34 @@ static func bau_daten(id: String) -> Dictionary:
 	return {}
 
 
+# ---------------------------------------------------------------- Varianten
+# Ein Tier wird als Text gespeichert, z.B. "loewe". Besondere Tiere bekommen
+# ein Anhängsel: "loewe*s" = schimmernd, "loewe*g" = golden.
+const SCHIMMER_CHANCE := 40 # 1 von 40 Tieren schimmert
+const VARIANTE_FAKTOR := {"": 1, "s": 4, "g": 6} # so viel mehr Gäste und Geld
+
+
+static func basis(art: String) -> String:
+	return art.get_slice("*", 0)
+
+
+static func variante(art: String) -> String:
+	return art.get_slice("*", 1) if "*" in art else ""
+
+
+static func gueltig(art: String) -> bool:
+	return TIERE.has(basis(art)) and VARIANTE_FAKTOR.has(variante(art))
+
+
+static func groesse_von(art: String) -> float:
+	return TIERE[basis(art)]["groesse"]
+
+
 ## In welchem Biom (welcher Karte) lebt dieses Tier?
 static func biom_von(art: String) -> int:
+	var b := basis(art)
 	for i in GEBIETE.size():
-		if art in GEBIETE[i]["tiere"]:
+		if b in GEBIETE[i]["tiere"]:
 			return i
 	return 0
 
@@ -124,16 +148,23 @@ static func biom_von(art: String) -> int:
 static func biom_name(art: String) -> String:
 	return KARTEN[biom_von(art)]["name"]
 
+
 static func name_von(art: String) -> String:
-	return TIERE[art]["name"]
+	var name: String = TIERE[basis(art)]["name"]
+	match variante(art):
+		"s":
+			return name + " (schimmernd)"
+		"g":
+			return name + " (golden)"
+	return name
 
 
 static func seltenheit_von(art: String) -> int:
-	return TIERE[art]["seltenheit"]
+	return TIERE[basis(art)]["seltenheit"]
 
 
 static func preis_von(art: String) -> int:
-	return SELTENHEIT_PREIS[seltenheit_von(art)]
+	return SELTENHEIT_PREIS[seltenheit_von(art)] * VARIANTE_FAKTOR[variante(art)]
 
 
 static func brutzeit_von(art: String) -> float:
@@ -141,69 +172,97 @@ static func brutzeit_von(art: String) -> float:
 
 
 static func wert_von(art: String) -> int:
-	return SELTENHEIT_WERT[seltenheit_von(art)]
+	return SELTENHEIT_WERT[seltenheit_von(art)] * VARIANTE_FAKTOR[variante(art)]
 
 
 ## Wählt per Zufall ein Tier aus einem Gebiet.
-## Zuerst wird die Seltenheit ausgelost (60 % Häufig, 28 % Selten,
+## Zuerst wird die Seltenheit ausgelost (normal: 60 % Häufig, 28 % Selten,
 ## 10 % Sehr selten, 2 % Legendär), dann ein Tier dieser Stufe.
-static func zufallstier(gebiet_index: int) -> String:
+## "bonus" macht seltene Stufen wahrscheinlicher (Serie, Köder).
+## "min_stufe" schließt niedrigere Stufen aus (tägliche Expedition).
+## "schimmer_chance": 1 von so vielen Tieren schimmert.
+static func zufallstier(gebiet_index: int, bonus := 1.0, min_stufe := 0, schimmer_chance := SCHIMMER_CHANCE) -> String:
 	var liste: Array = GEBIETE[gebiet_index]["tiere"]
-	var summe := 0
-	for g in SELTENHEIT_GEWICHT:
-		summe += g
-	var wurf := randi() % summe
-	var stufe := 0
+	var gewichte: Array = []
+	var summe := 0.0
 	for i in SELTENHEIT_GEWICHT.size():
-		wurf -= SELTENHEIT_GEWICHT[i]
-		if wurf < 0:
+		var w: float = 0.0 if i < min_stufe else float(SELTENHEIT_GEWICHT[i]) * (bonus if i > 0 else 1.0)
+		gewichte.append(w)
+		summe += w
+	var wurf := randf() * summe
+	var stufe := min_stufe
+	for i in gewichte.size():
+		wurf -= gewichte[i]
+		if wurf < 0.0:
 			stufe = i
 			break
 	var passend: Array = []
 	for art in liste:
 		if seltenheit_von(art) == stufe:
 			passend.append(art)
-	if passend.is_empty():
-		return liste[randi() % liste.size()]
-	return passend[randi() % passend.size()]
+	var ergebnis: String = liste[randi() % liste.size()] if passend.is_empty() else passend[randi() % passend.size()]
+	if randi() % schimmer_chance == 0:
+		ergebnis += "*s"
+	return ergebnis
 
 
-## Zeichnet ein einfaches Platzhalter-Tier (Körper, Kopf, Ohren, Augen).
+## Zeichnet ein Tier. Schimmernde und goldene Tiere bekommen Glanz und Funkeln.
 static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool) -> void:
-	if art == "kaninchen":
-		_zeichne_kaninchen(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
-		return
-	if art == "ziege":
-		_zeichne_ziege(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
-		return
-	if art == "schaf":
-		_zeichne_schaf(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
-		return
-	if art == "ente":
-		_zeichne_ente(ziel, pos, TIERE[art]["groesse"] * skala, blick_links)
-		return
-	var daten: Dictionary = TIERE[art]
-	var farbe: Color = daten["farbe"]
-	var g: float = daten["groesse"] * skala
+	var b := basis(art)
+	var v := variante(art)
+	var g: float = TIERE[b]["groesse"] * skala
+	var zeit := Time.get_ticks_msec() / 1000.0
+	if v != "":
+		var glanz := Color(1.0, 0.8, 0.2, 0.45) if v == "g" else Color.from_hsv(fmod(zeit * 0.3, 1.0), 0.5, 1.0, 0.45)
+		ziel.draw_circle(pos + Vector2(0, -4.0 * g), 22.0 * g, glanz)
+	match b:
+		"kaninchen":
+			_zeichne_kaninchen(ziel, pos, g, blick_links)
+		"ziege":
+			_zeichne_ziege(ziel, pos, g, blick_links)
+		"schaf":
+			_zeichne_schaf(ziel, pos, g, blick_links)
+		"ente":
+			_zeichne_ente(ziel, pos, g, blick_links)
+		_:
+			var farbe: Color = TIERE[b]["farbe"]
+			if v == "g":
+				farbe = Color(1.0, 0.8, 0.25)
+			elif v == "s":
+				farbe = Color.from_hsv(fmod(farbe.h + 0.5, 1.0), max(farbe.s, 0.45), min(1.0, farbe.v + 0.15))
+			_zeichne_einfach(ziel, b, farbe, pos, g, blick_links)
+	if v != "":
+		# Funkelnde Sterne rund um das Tier
+		for i in 4:
+			var winkel := zeit * 1.5 + TAU * i / 4.0
+			var p := pos + Vector2(cos(winkel) * 20.0 * g, sin(winkel) * 14.0 * g - 6.0 * g)
+			var r: float = (2.0 + 1.5 * sin(zeit * 6.0 + i)) * max(1.0, g)
+			var farbe_stern := Color(1.0, 0.9, 0.3) if v == "g" else Color.WHITE
+			ziel.draw_line(p - Vector2(r * 1.6, 0), p + Vector2(r * 1.6, 0), farbe_stern, max(1.0, r * 0.5))
+			ziel.draw_line(p - Vector2(0, r * 1.6), p + Vector2(0, r * 1.6), farbe_stern, max(1.0, r * 0.5))
+	if v == "g":
+		# Kleine Krone
+		var k := pos + Vector2(0, -24.0 * g)
+		var w := 6.0 * g
+		ziel.draw_colored_polygon(PackedVector2Array([k + Vector2(-w, 0), k + Vector2(-w, -w * 0.9), k + Vector2(-w * 0.4, -w * 0.4),
+			k + Vector2(0, -w * 1.1), k + Vector2(w * 0.4, -w * 0.4), k + Vector2(w, -w * 0.9), k + Vector2(w, 0)]), Color(1.0, 0.8, 0.1))
+
+
+## Einfaches Platzhalter-Tier (Körper, Kopf, Ohren, Augen).
+static func _zeichne_einfach(ziel: CanvasItem, art: String, farbe: Color, pos: Vector2, g: float, blick_links: bool) -> void:
 	var rand := farbe.darkened(0.45)
 	var richtung := -1.0 if blick_links else 1.0
 	var koerper := 14.0 * g
 	var kopf := 9.0 * g
 	var kopf_pos := pos + Vector2(richtung * koerper * 0.95, -koerper * 0.55)
-	# Schatten
 	ziel.draw_circle(pos + Vector2(0, koerper * 0.8), koerper * 0.9, Color(0, 0, 0, 0.18))
-	# Körper
 	ziel.draw_circle(pos, koerper + 2.0, rand)
 	ziel.draw_circle(pos, koerper, farbe)
-	# Ohren
 	ziel.draw_circle(kopf_pos + Vector2(-kopf * 0.6, -kopf * 0.8), kopf * 0.4, rand)
 	ziel.draw_circle(kopf_pos + Vector2(kopf * 0.6, -kopf * 0.8), kopf * 0.4, rand)
-	# Kopf
 	ziel.draw_circle(kopf_pos, kopf + 2.0, rand)
 	ziel.draw_circle(kopf_pos, kopf, farbe.lightened(0.08))
-	# Auge
 	ziel.draw_circle(kopf_pos + Vector2(richtung * kopf * 0.35, -kopf * 0.15), max(1.5, kopf * 0.18), Color(0.05, 0.05, 0.05))
-	# Seltenheits-Punkt über dem Tier
 	var s := seltenheit_von(art)
 	if s > 0:
 		ziel.draw_circle(pos + Vector2(0, -koerper - kopf - 6.0), 4.0, SELTENHEIT_FARBEN[s])

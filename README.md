@@ -12,14 +12,20 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
    Stände bringen Geld: Jeder neue Gast kauft an jedem Stand am Weg etwas.
 2. Öffne die **Kiste** und setze deine Tiere ins Gehege.
 3. Gäste kommen durch den Eingang und zahlen Eintritt.
-4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast. Das Tier flitzt sofort los: Tippe es schnell an, um es zu fangen. Jedes Biom hat Tiere in allen vier Seltenheitsstufen.
+4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast:
+   - **Spuren lesen:** Du wählst eine von drei Fährten. Große Spuren führen zu seltenen Tieren, die aber schneller sind. Glitzert es im Gebüsch, wartet dort ein schimmerndes Tier.
+   - **Fangen:** Tippe das Tier schnell an.
+   - **Fang-Serie:** Jeder Fang in Folge macht seltene Tiere wahrscheinlicher. Ein Fehlgriff setzt die Serie zurück.
+   - **Köder** (150 $) machen seltene und schimmernde Tiere doppelt so häufig. **Netze** (100 $) machen das Tier größer und langsamer und geben 3 Sekunden mehr Zeit.
+   - **Schimmernde Tiere** sind sehr selten und locken 4-mal so viele Gäste an.
+   - **Tägliche Expedition:** Einmal am Tag gratis, mit garantiert sehr seltenem oder legendärem Tier.
 5. Seltene Tiere (blau, lila, gold) locken viel mehr Gäste an.
 
 6. Unter **Karten** schaltest du neue Biome frei: Savanne, Eiswelt und Dschungel. Jede Karte ist gleich groß und hat ihre eigenen Tiere. Baue einen Weg bis zum Tor, um sie mit deinem Park zu verbinden. Nur dann kommen dort Gäste hin.
 7. Im **Markt** verkaufst du Tiere aus der Kiste, die du nicht mehr brauchst. Tiere im Gehege kannst du verkaufen oder zurück in die Kiste holen, wenn du auf das Gehege tippst.
 8. In der **Brutstation** setzt du 2 Tiere derselben Art in ein Nest. Sie bekommen immer wieder Babys, die in deine Kiste kommen. Das erste Nest ist gratis, zwei weitere kannst du kaufen.
 
-Ziel: Sammle alle 27 Tierarten im **Album**.
+Ziel: Sammle alle 27 Tierarten im **Album**. Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $.
 
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.
 Beim Wegebauen wischst du über die Wiese, um Wege zu malen.
