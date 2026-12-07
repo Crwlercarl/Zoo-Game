@@ -760,6 +760,7 @@ func _baue_karten() -> void:
 
 func karten_neu_fuellen() -> void:
 	for kind in karten_raster.get_children():
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	# Anordnung wie auf einer Landkarte: oben Eiswelt und Dschungel, unten Bauernhof und Savanne
 	for i in [2, 3, 0, 1]:
@@ -830,6 +831,7 @@ func _auftraege_zustand() -> String:
 func auftraege_neu_fuellen() -> void:
 	_auftraege_stand = _auftraege_zustand()
 	for kind in auftraege_liste.get_children().slice(1):
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	# Zoo-Level mit Fortschrittsbalken
 	var bedarf := TierDaten.xp_fuer_level(spiel.level)
@@ -891,6 +893,7 @@ func _baue_markt() -> void:
 
 func markt_neu_fuellen() -> void:
 	for kind in markt_liste.get_children():
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	if spiel.kiste.is_empty() and spiel.fisch_eimer.is_empty():
 		markt_liste.add_child(_label("Deine Kiste ist leer. Es gibt nichts zu verkaufen."))
@@ -970,6 +973,7 @@ func _baue_kiste() -> void:
 
 func kiste_neu_fuellen() -> void:
 	for kind in kiste_liste.get_children():
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	if spiel.kiste.is_empty():
 		kiste_liste.add_child(_label("Die Kiste ist leer. Starte eine Expedition!"))
@@ -1011,6 +1015,7 @@ func _baue_album() -> void:
 
 func album_neu_fuellen() -> void:
 	for kind in album_raster.get_children():
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	var zaehler := 0
 	for b in TierDaten.GEBIETE.size():
@@ -1084,6 +1089,7 @@ func zeige_gehege_info(nummer: int) -> void:
 	info_nummer = nummer
 	_info_stand = _info_zustand()
 	for kind in info_liste.get_children().slice(1):
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	if tiere.is_empty():
 		info_titel.text = "Leeres Gehege  (0/%d)" % welt.GEHEGE_PLAETZE
@@ -1304,6 +1310,7 @@ func starte_spurensuche(kandidaten: Array, gebiet_name: String, kontext: Diction
 	fang_text.text = "Welcher Fährte folgst du? Große Spuren führen zu seltenen Tieren, aber die sind schneller!"
 	fang_flaeche.visible = false
 	for kind in fang_ergebnis.get_children():
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	for k in kandidaten:
 		var art: String = k
@@ -1363,6 +1370,7 @@ func starte_fangen(art: String, gebiet_name: String, kontext := {}) -> void:
 	fang_tempo = Vector2.RIGHT.rotated(randf() * TAU) * tempo
 	fang_richtungswechsel = 1.0
 	for kind in fang_ergebnis.get_children():
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	fang_fenster.visible = true
 	_fang_text_aktualisieren()
@@ -1763,6 +1771,7 @@ func starte_angeln(art: String, kontext: Dictionary) -> void:
 	angel_titel.text = "Angeln am Meer"
 	angel_flaeche.visible = true
 	for kind in angel_ergebnis.get_children():
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	angel_fenster.visible = true
 	_angel_text_aktualisieren()
@@ -2271,6 +2280,7 @@ func _baue_becken_popup() -> void:
 func _zeige_becken_popup(i: int) -> void:
 	aq_popup_becken = i
 	for kind in aq_popup_liste.get_children().slice(1):
+		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	var stand := _aquariat_stand()
 	var fische: Array = stand["becken"][i]
@@ -2394,19 +2404,32 @@ func _leisten_anordnen() -> void:
 
 
 ## Fenster, die breiter als der Bildschirm sind, werden verkleinert.
+## Ein frisch geöffnetes Fenster bleibt zwei Bilder lang unsichtbar und blendet dann ein.
+## So sieht man nie den Moment, in dem Godot die Größe noch ausrechnet (das flackerte).
 func _fenster_einpassen() -> void:
 	var platz: Vector2 = wurzel.size - Vector2(24, 24)
 	for f in fenster:
-		if not f.visible:
-			continue
 		var mitte: Control = f if f is CenterContainer else f.get_child(1)
 		var inhalt: Control = mitte.get_child(0)
-		var g: Vector2 = inhalt.size
+		if not f.visible:
+			if inhalt.has_meta("offen"):
+				inhalt.remove_meta("offen")
+			continue
+		if not inhalt.has_meta("offen"):
+			inhalt.set_meta("offen", 0)
+			inhalt.modulate.a = 0.0
+		var bilder: int = inhalt.get_meta("offen") + 1
+		inhalt.set_meta("offen", bilder)
+		# Die Mindestgröße steht sofort fest, die echte Größe erst ein Bild später
+		var g: Vector2 = inhalt.get_combined_minimum_size().max(inhalt.size)
 		if g.x <= 0.0 or g.y <= 0.0:
 			continue
 		var skala: float = min(1.0, min(platz.x / g.x, platz.y / g.y))
-		inhalt.pivot_offset = g / 2.0
-		inhalt.scale = Vector2(skala, skala)
+		if absf(inhalt.scale.x - skala) > 0.002 or inhalt.pivot_offset != g / 2.0:
+			inhalt.pivot_offset = g / 2.0
+			inhalt.scale = Vector2(skala, skala)
+		if bilder > 2 and inhalt.modulate.a < 1.0:
+			inhalt.modulate.a = min(1.0, inhalt.modulate.a + 0.34)
 
 
 # ---------------------------------------------------------------- Geld, Konfetti, Startbildschirm
