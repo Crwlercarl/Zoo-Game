@@ -14,6 +14,13 @@ var gaeste_label: Label
 var tiere_label: Label
 var attr_label: Label
 var karte_label: Label
+var level_label: Label
+var sterne_bild: Control
+var auftraege_knopf: Button
+var auftraege_fenster: Control
+var auftraege_liste: VBoxContainer
+var _auftraege_stand := ""
+var bau_level := {} # Bau-Id -> benötigtes Level
 var markt_fenster: Control
 var markt_liste: VBoxContainer
 var brut_fenster: Control
@@ -79,6 +86,7 @@ func _ready() -> void:
 	_baue_expedition()
 	_baue_karten()
 	_baue_markt()
+	_baue_auftraege()
 	_baue_brut()
 	_baue_kiste()
 	_baue_album()
@@ -197,9 +205,25 @@ func _baue_obere_leiste() -> void:
 	gaeste_label = _label("")
 	tiere_label = _label("")
 	attr_label = _label("")
-	reihe.add_theme_constant_override("separation", 26)
-	for l in [karte_label, geld_label, gaeste_label, tiere_label, attr_label]:
+	level_label = _label("")
+	level_label.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
+	reihe.add_theme_constant_override("separation", 20)
+	for l in [karte_label, geld_label, gaeste_label, tiere_label, attr_label, level_label]:
 		reihe.add_child(l)
+	# Fünf Sterne: zeigen, wie glücklich die Tiere im Zoo sind
+	sterne_bild = Control.new()
+	sterne_bild.custom_minimum_size = Vector2(120, 26)
+	sterne_bild.draw.connect(func():
+		var voll: int = spiel.sterne()
+		for i in 5:
+			var m := Vector2(12 + i * 24, 13)
+			var punkte := PackedVector2Array()
+			for k in 10:
+				var r := 11.0 if k % 2 == 0 else 4.5
+				var w := -PI / 2 + TAU * k / 10.0
+				punkte.append(m + Vector2(cos(w), sin(w)) * r)
+			sterne_bild.draw_colored_polygon(punkte, Color(1.0, 0.82, 0.2) if i < voll else Color(0.35, 0.35, 0.35)))
+	reihe.add_child(sterne_bild)
 
 
 func _baue_untere_leiste() -> void:
@@ -243,6 +267,8 @@ func _baue_untere_leiste() -> void:
 	reihe.add_child(kiste_knopf)
 	reihe.add_child(_knopf("Markt", func(): _oeffne(markt_fenster)))
 	reihe.add_child(_knopf("Brut-\nstation", func(): _oeffne(brut_fenster)))
+	auftraege_knopf = _knopf("Aufträge", func(): _oeffne(auftraege_fenster))
+	reihe.add_child(auftraege_knopf)
 	reihe.add_child(_knopf("Album", func(): _oeffne(album_fenster)))
 	var hilfe := _knopf("?", func(): _oeffne(hilfe_fenster))
 	hilfe.custom_minimum_size = Vector2(60, 76)
@@ -275,21 +301,28 @@ func _baue_bau_leiste() -> void:
 	bau_leiste.position.y -= 98
 	bau_leiste.visible = false
 	wurzel.add_child(bau_leiste)
+	# Die Leiste lässt sich seitlich wischen, wenn nicht alles hineinpasst
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(1180, 80)
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bau_leiste.add_child(scroll)
 	var reihe := HBoxContainer.new()
 	reihe.add_theme_constant_override("separation", 8)
-	bau_leiste.add_child(reihe)
+	scroll.add_child(reihe)
 	var gruppe := ButtonGroup.new()
 	var eintraege := [["bauen", "Verschieben", ""]]
 	for bau in TierDaten.BAUTEN:
 		eintraege.append([bau["id"], bau["name"], "%d $" % bau["preis"]])
+		bau_level[bau["id"]] = bau["level"]
 	eintraege.append(["abriss", "Abreißen", "½ zurück"])
 	for e in eintraege:
 		var modus: String = e[0]
 		var b := _knopf(e[1] + ("\n" + e[2] if e[2] != "" else ""), func(): spiel.modus_setzen(modus))
 		b.toggle_mode = true
 		b.button_group = gruppe
-		b.custom_minimum_size = Vector2(130, 70)
-		b.add_theme_font_size_override("font_size", 19)
+		b.custom_minimum_size = Vector2(124, 70)
+		b.add_theme_font_size_override("font_size", 18)
+		b.set_meta("text", b.text)
 		reihe.add_child(b)
 		bau_knoepfe[modus] = b
 	var fertig := _knopf("Fertig", func(): spiel.modus_setzen("ansehen"))
@@ -430,6 +463,9 @@ func karten_neu_fuellen() -> void:
 			if not spiel.freigeschaltet[eltern]:
 				b.text = "Erst %s freischalten" % TierDaten.KARTEN[eltern]["name"]
 				b.disabled = true
+			elif spiel.level < int(karte.get("level", 1)):
+				b.text = "Ab Zoo-Level %d" % karte["level"]
+				b.disabled = true
 			elif spiel.geld < karte["preis"]:
 				b.disabled = true
 		b.custom_minimum_size = Vector2(0, 56)
@@ -438,6 +474,64 @@ func karten_neu_fuellen() -> void:
 
 func zeige_karten() -> void:
 	_oeffne(karten_fenster)
+
+
+func _baue_auftraege() -> void:
+	var teile := _fenster("Aufträge")
+	auftraege_fenster = teile[0]
+	auftraege_liste = teile[1]
+
+
+func _auftraege_zustand() -> String:
+	return JSON.stringify([spiel.level, spiel.xp, spiel.auftraege])
+
+
+func auftraege_neu_fuellen() -> void:
+	_auftraege_stand = _auftraege_zustand()
+	for kind in auftraege_liste.get_children().slice(1):
+		kind.queue_free()
+	# Zoo-Level mit Fortschrittsbalken
+	var bedarf := TierDaten.xp_fuer_level(spiel.level)
+	var lv := _label("Zoo-Level %d   –   %d von %d Erfahrung" % [spiel.level, spiel.xp, bedarf], 24)
+	lv.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
+	auftraege_liste.add_child(lv)
+	var balken := ProgressBar.new()
+	balken.custom_minimum_size = Vector2(760, 20)
+	balken.show_percentage = false
+	balken.max_value = bedarf
+	balken.value = spiel.xp
+	auftraege_liste.add_child(balken)
+	var neu: Array = TierDaten.freischaltungen(spiel.level + 1)
+	if spiel.level < TierDaten.MAX_LEVEL and not neu.is_empty():
+		auftraege_liste.add_child(_label("Nächstes Level bringt: " + ", ".join(neu), 18))
+	auftraege_liste.add_child(_label("Erfahrung gibt es für Gäste, gefangene Tiere und erledigte Aufträge.", 18))
+	for i in spiel.auftraege.size():
+		var a: Dictionary = spiel.auftraege[i]
+		var kasten := PanelContainer.new()
+		var stil := StyleBoxFlat.new()
+		var fertig: bool = a["stand"] >= a["ziel"]
+		stil.bg_color = Color(0.25, 0.4, 0.2) if fertig else Color(0.2, 0.28, 0.22)
+		stil.set_corner_radius_all(12)
+		stil.set_content_margin_all(10)
+		kasten.add_theme_stylebox_override("panel", stil)
+		auftraege_liste.add_child(kasten)
+		var reihe := HBoxContainer.new()
+		reihe.add_theme_constant_override("separation", 12)
+		kasten.add_child(reihe)
+		var spalte := VBoxContainer.new()
+		spalte.custom_minimum_size = Vector2(560, 0)
+		reihe.add_child(spalte)
+		spalte.add_child(_label(a["text"], 22))
+		var fort := _label("Fortschritt: %d / %d     Belohnung: %d $ und %d Erfahrung" % [a["stand"], a["ziel"], a["geld"], a["xp"]], 18)
+		fort.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if fertig else Color(0.8, 0.85, 0.8))
+		spalte.add_child(fort)
+		var index: int = i
+		var b := _knopf("Abholen!" if fertig else "Läuft...", func():
+			spiel.auftrag_abholen(index)
+			auftraege_neu_fuellen())
+		b.custom_minimum_size = Vector2(170, 60)
+		b.disabled = not fertig
+		reihe.add_child(b)
 
 
 func _baue_markt() -> void:
@@ -548,7 +642,9 @@ func brut_neu_fuellen() -> void:
 				spiel.nest_freischalten(nr)
 				brut_neu_fuellen())
 			b.custom_minimum_size = Vector2(220, 56)
-			b.disabled = spiel.geld < preis or (i > 0 and not spiel.nester[i - 1]["offen"])
+			b.disabled = spiel.geld < preis or (i > 0 and not spiel.nester[i - 1]["offen"]) or spiel.level < TierDaten.NEST_LEVEL[i]
+			if spiel.level < TierDaten.NEST_LEVEL[i]:
+				b.text = "Ab Zoo-Level %d" % TierDaten.NEST_LEVEL[i]
 			reihe.add_child(b)
 		elif nest["art"] != "":
 			var art: String = nest["art"]
@@ -714,6 +810,44 @@ func zeige_gehege_info(nummer: int) -> void:
 		info_liste.add_child(warnung)
 	if tiere.is_empty():
 		info_liste.add_child(_label("Noch leer. Setze Tiere aus der Kiste hier ein."))
+	else:
+		# Tierglück und Pflege
+		var g: Dictionary = welt.gehege[nummer]
+		var gl: int = welt.glueck(nummer)
+		var gl_reihe := HBoxContainer.new()
+		gl_reihe.add_theme_constant_override("separation", 12)
+		info_liste.add_child(gl_reihe)
+		var gl_text := _label("Glück: %d %%   (Futter %d %%, Spielzeug %s, Deko +%d)" % [gl, roundi(g["futter"] * 100),
+			"ja" if g["spielzeug"] else "nein", welt.deko_bei(nummer)], 20)
+		gl_text.add_theme_color_override("font_color", Color(1.0 - gl / 100.0, 0.9, 0.3))
+		gl_reihe.add_child(gl_text)
+		var pflege := HBoxContainer.new()
+		pflege.add_theme_constant_override("separation", 10)
+		info_liste.add_child(pflege)
+		var futter := _knopf("Füttern\n%d $" % (tiere.size() * TierDaten.FUTTER_PREIS), func():
+			spiel.gehege_fuettern(nummer)
+			zeige_gehege_info(nummer))
+		futter.custom_minimum_size = Vector2(150, 60)
+		pflege.add_child(futter)
+		if not g["spielzeug"]:
+			var spiel_knopf := _knopf("Spielzeug\n%d $" % TierDaten.SPIELZEUG_PREIS, func():
+				spiel.gehege_spielzeug(nummer)
+				zeige_gehege_info(nummer))
+			spiel_knopf.custom_minimum_size = Vector2(150, 60)
+			if spiel.level < TierDaten.SPIELZEUG_LEVEL:
+				spiel_knopf.text = "Spielzeug\nab Level %d" % TierDaten.SPIELZEUG_LEVEL
+				spiel_knopf.disabled = true
+			pflege.add_child(spiel_knopf)
+		if not g["automat"]:
+			var automat := _knopf("Futterautomat\n%d $" % TierDaten.AUTOMAT_PREIS, func():
+				spiel.gehege_automat(nummer)
+				zeige_gehege_info(nummer))
+			automat.custom_minimum_size = Vector2(190, 60)
+			if spiel.level < TierDaten.AUTOMAT_LEVEL:
+				automat.text = "Futterautomat\nab Level %d" % TierDaten.AUTOMAT_LEVEL
+				automat.disabled = true
+			pflege.add_child(automat)
+		pflege.add_child(_label("Glückliche Tiere locken\nmehr Gäste an.", 17))
 	for i in tiere.size():
 		var tier: Dictionary = tiere[i]
 		var reihe := HBoxContainer.new()
@@ -750,7 +884,9 @@ func _baue_hilfe() -> void:
 		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
 		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
-		"7.  Im \"Markt\" verkaufst du Tiere. In der \"Brutstation\" bekommen Tierpaare Babys.\n\n" +
+		"7.  Im \"Markt\" verkaufst du Tiere. In der \"Brutstation\" bekommen Tierpaare Babys.\n" +
+		"8.  Füttere deine Tiere (Gehege antippen). Spielzeug und Deko machen sie glücklicher.\n" +
+		"9.  Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
 		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 22)
 	inhalt.add_child(text)
@@ -1006,6 +1142,17 @@ func aktualisieren() -> void:
 	gaeste_label.text = "Gäste: %d" % gaeste_jetzt
 	tiere_label.text = "Tiere: %d   Arten: %d/%d" % [anzahl, spiel.entdeckt.size(), TierDaten.TIERE.size()]
 	attr_label.text = "Beliebtheit: %d" % spiel.beliebtheit_gesamt()
+	level_label.text = "Level %d  (%d %%)" % [spiel.level, floori(100.0 * spiel.xp / TierDaten.xp_fuer_level(spiel.level))]
+	sterne_bild.queue_redraw()
+	var fertig: int = spiel.auftraege_fertig()
+	auftraege_knopf.text = "Aufträge\n(%d fertig!)" % fertig if fertig > 0 else "Aufträge"
+	for id in bau_level:
+		var b: Button = bau_knoepfe[id]
+		var gesperrt: bool = spiel.level < bau_level[id]
+		b.disabled = gesperrt
+		b.text = (TierDaten.bau_daten(id)["name"] + "\nab Level %d" % bau_level[id]) if gesperrt else b.get_meta("text")
+	if auftraege_fenster.visible and _auftraege_zustand() != _auftraege_stand:
+		auftraege_neu_fuellen()
 	karte_label.text = TierDaten.KARTEN[spiel.aktive_karte]["name"]
 	if not spiel.karte_verbunden(spiel.aktive_karte):
 		karte_label.text += " (nicht verbunden!)"
@@ -1037,6 +1184,8 @@ func _oeffne(f: Control) -> void:
 		return
 	if f == kiste_fenster:
 		kiste_neu_fuellen()
+	elif f == auftraege_fenster:
+		auftraege_neu_fuellen()
 	elif f == markt_fenster:
 		markt_neu_fuellen()
 	elif f == brut_fenster:

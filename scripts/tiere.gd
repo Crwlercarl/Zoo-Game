@@ -21,6 +21,7 @@ const SELTENHEIT_PREIS := [30, 120, 450, 1800]
 const BRUT_ZEIT := [30.0, 60.0, 120.0, 240.0]
 # Was die Nester der Brutstation kosten (das erste ist gratis)
 const NEST_PREISE := [0, 1000, 3000]
+const NEST_LEVEL := [1, 3, 5]
 # Wie schnell das Tier beim Fangen herumflitzt (Pixel pro Sekunde)
 const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
 
@@ -75,15 +76,15 @@ const KARTEN := [
 		"eingang": Vector2i(15, 21), "tore": {Vector2i(29, 10): 1, Vector2i(15, 0): 2},
 		"gras": [Color(0.42, 0.68, 0.33), Color(0.39, 0.64, 0.31)], "aussen": Color(0.25, 0.45, 0.22),
 		"gehege": Color(0.5, 0.72, 0.35), "baum": [Color(0.16, 0.42, 0.18), Color(0.22, 0.52, 0.22)], "baum_form": 0},
-	{"name": "Savanne", "preis": 1500, "eltern": 0,
+	{"name": "Savanne", "preis": 1500, "level": 3, "eltern": 0,
 		"eingang": Vector2i(0, 10), "tore": {Vector2i(15, 0): 3},
 		"gras": [Color(0.8, 0.72, 0.42), Color(0.77, 0.69, 0.4)], "aussen": Color(0.55, 0.47, 0.25),
 		"gehege": Color(0.88, 0.78, 0.48), "baum": [Color(0.38, 0.5, 0.2), Color(0.45, 0.58, 0.24)], "baum_form": 1},
-	{"name": "Eiswelt", "preis": 3000, "eltern": 0,
+	{"name": "Eiswelt", "preis": 3000, "level": 5, "eltern": 0,
 		"eingang": Vector2i(15, 21), "tore": {},
 		"gras": [Color(0.9, 0.94, 0.98), Color(0.86, 0.91, 0.96)], "aussen": Color(0.6, 0.7, 0.8),
 		"gehege": Color(0.75, 0.87, 0.95), "baum": [Color(0.2, 0.38, 0.32), Color(0.95, 0.97, 1.0)], "baum_form": 2},
-	{"name": "Dschungel", "preis": 5000, "eltern": 1,
+	{"name": "Dschungel", "preis": 5000, "level": 7, "eltern": 1,
 		"eingang": Vector2i(15, 21), "tore": {},
 		"gras": [Color(0.22, 0.5, 0.25), Color(0.2, 0.46, 0.23)], "aussen": Color(0.1, 0.28, 0.12),
 		"gehege": Color(0.3, 0.58, 0.3), "baum": [Color(0.08, 0.32, 0.12), Color(0.15, 0.45, 0.15)], "baum_form": 3},
@@ -91,19 +92,67 @@ const KARTEN := [
 
 
 # Alles, was man im Baumenü bauen kann. Neue Bauten einfach hier ergänzen.
-# "groesse" = Kacheln pro Seite, "einnahme" = Geld pro neuem Gast (nur Stände).
+# "groesse" = Kacheln pro Seite, "einnahme" = Geld pro neuem Gast (nur Stände),
+# "deko" = so viel glücklicher werden Tiere in Gehegen in der Nähe,
+# "level" = ab welchem Zoo-Level man es bauen kann.
 const BAUTEN := [
-	{"id": "weg", "name": "Weg", "preis": 10, "groesse": 1,
+	{"id": "weg", "name": "Weg", "preis": 10, "groesse": 1, "level": 1,
 		"text": "Gäste laufen auf Wegen. Wische, um viele auf einmal zu bauen."},
-	{"id": "gehege", "name": "Gehege", "preis": 300, "groesse": 4,
+	{"id": "gehege", "name": "Gehege", "preis": 300, "groesse": 4, "level": 1,
 		"text": "Platz für 4 Tiere. Muss an einem Weg liegen."},
-	{"id": "essen", "name": "Essensstand", "preis": 400, "groesse": 2, "einnahme": 3,
+	{"id": "blumen", "name": "Blumenbeet", "preis": 50, "groesse": 1, "level": 1, "deko": 5,
+		"text": "Deko: Tiere in Gehegen daneben werden glücklicher."},
+	{"id": "essen", "name": "Essensstand", "preis": 400, "groesse": 2, "level": 1, "einnahme": 3,
 		"farbe": Color(0.85, 0.2, 0.15), "schild": "SNACKS",
 		"text": "Gäste kaufen Snacks: +3 $ pro Gast. Muss an einem Weg liegen."},
-	{"id": "merch", "name": "Merchstand", "preis": 600, "groesse": 2, "einnahme": 5,
+	{"id": "bank", "name": "Parkbank", "preis": 80, "groesse": 1, "level": 2, "deko": 5,
+		"text": "Deko: Tiere in Gehegen daneben werden glücklicher."},
+	{"id": "merch", "name": "Merchstand", "preis": 600, "groesse": 2, "level": 2, "einnahme": 5,
 		"farbe": Color(0.2, 0.4, 0.85), "schild": "SOUVENIRS",
 		"text": "Gäste kaufen Souvenirs: +5 $ pro Gast. Muss an einem Weg liegen."},
+	{"id": "brunnen", "name": "Brunnen", "preis": 500, "groesse": 2, "level": 4, "deko": 15,
+		"text": "Große Deko: Tiere in Gehegen daneben werden viel glücklicher."},
+	{"id": "statue", "name": "Tier-Statue", "preis": 1000, "groesse": 2, "level": 6, "deko": 25,
+		"text": "Prächtige Deko: Tiere in Gehegen daneben werden sehr glücklich."},
 ]
+
+# ---------------------------------------------------------------- Pflege
+const FUTTER_DAUER := 240.0 # Sekunden, bis ein volles Gehege wieder hungrig ist
+const FUTTER_PREIS := 5 # pro Tier
+const SPIELZEUG_PREIS := 200
+const SPIELZEUG_LEVEL := 2
+const AUTOMAT_PREIS := 800
+const AUTOMAT_LEVEL := 4
+const DEKO_MAX := 30
+
+
+# ---------------------------------------------------------------- Zoo-Level
+const MAX_LEVEL := 20
+const FANG_XP := [10, 25, 60, 150]
+
+
+## Wie viel Erfahrung man von Level l bis zum nächsten Level braucht.
+static func xp_fuer_level(l: int) -> int:
+	return 100 + (l - 1) * 150
+
+
+## Was mit diesem Level neu dazukommt (für Meldungen und das Auftrags-Fenster).
+static func freischaltungen(l: int) -> Array:
+	var liste: Array = []
+	for b in BAUTEN:
+		if b["level"] == l:
+			liste.append(b["name"])
+	for k in KARTEN:
+		if k.get("level", 1) == l:
+			liste.append("Karte " + k["name"])
+	if l == SPIELZEUG_LEVEL:
+		liste.append("Spielzeug")
+	if l == AUTOMAT_LEVEL:
+		liste.append("Futterautomat")
+	for i in NEST_LEVEL.size():
+		if NEST_LEVEL[i] == l and i > 0:
+			liste.append("Nest %d" % (i + 1))
+	return liste
 
 
 static func bau_daten(id: String) -> Dictionary:
@@ -224,6 +273,10 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 			_zeichne_schaf(ziel, pos, g, blick_links)
 		"ente":
 			_zeichne_ente(ziel, pos, g, blick_links)
+		"esel":
+			_zeichne_esel(ziel, pos, g, blick_links)
+		"pfau":
+			_zeichne_pfau(ziel, pos, g, blick_links)
 		_:
 			var farbe: Color = TIERE[b]["farbe"]
 			if v == "g":
@@ -475,6 +528,158 @@ static func _zeichne_ziege(ziel: CanvasItem, pos: Vector2, g: float, blick_links
 	var nase := kopf + Vector2(d * kr * 0.08, kr * 0.42)
 	_ellipse_rand(ziel, nase, kr * 0.24, kr * 0.14, Color(0.85, 0.5, 0.55), rand, dicke * 0.7)
 	ziel.draw_arc(nase + Vector2(0, kr * 0.05), kr * 0.28, PI * 0.2, PI * 0.8, 8, rand, max(1.0, dicke * 0.8))
+
+
+## Ein grinsender grauer Esel mit langen Ohren und struppiger Mähne.
+static func _zeichne_esel(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
+	var s := 14.0 * g
+	var d := -1.0 if blick_links else 1.0
+	var rand := Color(0.2, 0.19, 0.2)
+	var dicke: float = max(1.0, s * 0.07)
+	var fell := Color(0.6, 0.59, 0.6)
+	var dunkel := Color(0.4, 0.38, 0.4)
+	var hell := Color(0.93, 0.91, 0.84)
+	var maehne := Color(0.28, 0.26, 0.28)
+	var huf := Color(0.48, 0.44, 0.4)
+	_ellipse(ziel, pos + Vector2(0, s * 1.05), s * 1.1, s * 0.25, Color(0, 0, 0, 0.18))
+	# Lange Beine: oben grau, unten dunkler, mit Hufen
+	for bein in [[-0.6, 0.82], [0.55, 0.82], [-0.38, 1.0], [0.78, 1.0]]:
+		var x: float = d * s * bein[0]
+		var sch: float = bein[1]
+		var oben := pos + Vector2(x, s * 0.2)
+		var breite := s * 0.2
+		ziel.draw_rect(Rect2(oben - Vector2(breite / 2 + dicke, 0), Vector2(breite + dicke * 2, s * 0.86)), rand)
+		ziel.draw_rect(Rect2(oben - Vector2(breite / 2, 0), Vector2(breite, s * 0.45)), fell * Color(sch, sch, sch))
+		ziel.draw_rect(Rect2(oben + Vector2(-breite / 2, s * 0.45), Vector2(breite, s * 0.27)), dunkel * Color(sch, sch, sch))
+		_ellipse(ziel, oben + Vector2(d * breite * 0.15, s * 0.78), breite * 0.75, s * 0.08, huf)
+	# Buschiger Schwanz
+	var schwanz := pos + Vector2(-d * s * 0.9, -s * 0.1)
+	ziel.draw_line(pos + Vector2(-d * s * 0.8, -s * 0.25), schwanz, rand, dicke * 2.5)
+	ziel.draw_line(pos + Vector2(-d * s * 0.8, -s * 0.25), schwanz, fell, dicke * 1.2)
+	for k in 3:
+		_ellipse(ziel, schwanz + Vector2(-d * s * 0.08 * (k - 1), s * 0.25), s * 0.1, s * 0.25, maehne, -d * (k - 1) * 0.35)
+	# Körper mit heller Brust und Bauch
+	_ellipse_rand(ziel, pos, s * 0.92, s * 0.5, fell, rand, dicke)
+	_ellipse(ziel, pos + Vector2(d * s * 0.1, s * 0.27), s * 0.62, s * 0.17, hell)
+	var kopf := pos + Vector2(d * s * 0.95, -s * 0.95)
+	var hals := PackedVector2Array([pos + Vector2(d * s * 0.35, -s * 0.35), kopf + Vector2(-d * s * 0.3, s * 0.05),
+		kopf + Vector2(d * s * 0.15, s * 0.3), pos + Vector2(d * s * 0.95, s * 0.1)])
+	ziel.draw_colored_polygon(hals, fell)
+	_ellipse(ziel, pos + Vector2(d * s * 0.78, -s * 0.05), s * 0.22, s * 0.36, hell)
+	var kr := s * 0.46
+	# Struppige Mähne am Hals
+	for i in 9:
+		var t := i / 8.0
+		var p := (pos + Vector2(d * s * 0.3, -s * 0.4)).lerp(kopf + Vector2(-d * kr * 0.4, -kr * 0.6), t)
+		_ellipse(ziel, p + Vector2(-d * s * 0.05, 0), s * 0.13, s * 0.26, maehne, -d * (0.4 + 0.3 * (i % 2)))
+	# Lange Ohren mit hellem Inneren
+	for seite in [-1.0, 1.0]:
+		var ohr: Vector2 = kopf + Vector2(seite * kr * 0.5, -kr * 1.35)
+		var w: float = seite * 0.3
+		_ellipse_rand(ziel, ohr, kr * 0.26, kr * 0.7, fell, rand, dicke, w)
+		_ellipse(ziel, ohr + Vector2(0, kr * 0.05), kr * 0.13, kr * 0.5, Color(0.9, 0.78, 0.72), w)
+	# Kopf mit langer heller Schnauze
+	_ellipse_rand(ziel, kopf, kr * 0.78, kr * 0.92, fell, rand, dicke)
+	var maul := kopf + Vector2(d * kr * 0.12, kr * 0.62)
+	_ellipse_rand(ziel, maul, kr * 0.62, kr * 0.45, hell, rand, dicke)
+	# Schopf zwischen den Ohren
+	for i in 4:
+		_ellipse(ziel, kopf + Vector2(kr * (-0.3 + i * 0.2), -kr * 0.82), kr * 0.13, kr * 0.32, maehne, (i - 1.5) * 0.5)
+	# Große bernsteinfarbene Augen
+	for seite in [-1.0, 1.0]:
+		var auge: Vector2 = kopf + Vector2(d * kr * 0.08 + seite * kr * 0.36, -kr * 0.2)
+		ziel.draw_circle(auge, kr * 0.26 + dicke * 0.6, rand)
+		ziel.draw_circle(auge, kr * 0.26, Color.WHITE)
+		ziel.draw_circle(auge + Vector2(d * kr * 0.04, kr * 0.03), kr * 0.18, Color(0.85, 0.55, 0.12))
+		ziel.draw_circle(auge + Vector2(d * kr * 0.05, kr * 0.04), kr * 0.09, Color(0.05, 0.05, 0.05))
+		ziel.draw_circle(auge + Vector2(-kr * 0.03, -kr * 0.06), kr * 0.05, Color.WHITE)
+		# Augenbraue, frech hochgezogen
+		ziel.draw_arc(auge + Vector2(0, -kr * 0.12), kr * 0.3, PI * 1.15, PI * 1.85, 8, rand, max(1.0, dicke * 0.7))
+	# Nüstern und breites Grinsen mit Zähnen
+	for seite in [-1.0, 1.0]:
+		ziel.draw_circle(maul + Vector2(seite * kr * 0.25, -kr * 0.08), kr * 0.07, Color(0.45, 0.35, 0.35))
+	var grinsen := PackedVector2Array()
+	for i in 9:
+		var a := PI * (0.1 + 0.8 * i / 8.0)
+		grinsen.append(maul + Vector2(cos(a) * kr * 0.42, kr * 0.02 + sin(a) * kr * 0.3))
+	ziel.draw_colored_polygon(grinsen, rand)
+	ziel.draw_rect(Rect2(maul + Vector2(-kr * 0.24, kr * 0.08), Vector2(kr * 0.48, kr * 0.11)), Color.WHITE)
+
+
+## Ein prächtiger Pfau mit blauem Hals und langem grünem Schweif voller Augenflecken.
+static func _zeichne_pfau(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
+	var s := 14.0 * g
+	var d := -1.0 if blick_links else 1.0
+	var rand := Color(0.1, 0.14, 0.25)
+	var dicke: float = max(1.0, s * 0.06)
+	var blau := Color(0.12, 0.35, 0.85)
+	var hellblau := Color(0.25, 0.65, 0.95)
+	var lila := Color(0.55, 0.45, 0.7)
+	var gruen := Color(0.1, 0.55, 0.45)
+	var gruen2 := Color(0.2, 0.7, 0.4)
+	_ellipse(ziel, pos + Vector2(-d * s * 0.6, s * 1.0), s * 1.8, s * 0.22, Color(0, 0, 0, 0.18))
+	# Dünne braune Beine
+	var bein_farbe := Color(0.55, 0.42, 0.3)
+	for x in [-0.05, 0.25]:
+		var oben := pos + Vector2(d * s * x, s * 0.3)
+		var unten := oben + Vector2(0, s * 0.68)
+		ziel.draw_line(oben, unten, bein_farbe, max(1.0, s * 0.08))
+		ziel.draw_line(unten, unten + Vector2(d * s * 0.2, 0), bein_farbe, max(1.0, s * 0.06))
+		ziel.draw_line(unten, unten + Vector2(-d * s * 0.12, 0), bein_farbe, max(1.0, s * 0.06))
+	# Langer Schweif, der hinten am Boden schleift
+	var start := pos + Vector2(-d * s * 0.4, -s * 0.05)
+	var ende := pos + Vector2(-d * s * 2.9, s * 0.8)
+	var schweif := PackedVector2Array([start + Vector2(0, -s * 0.4), (start + ende) / 2 + Vector2(0, -s * 0.62), ende + Vector2(0, -s * 0.4),
+		ende + Vector2(-d * s * 0.25, s * 0.05), ende + Vector2(d * s * 0.2, s * 0.2), start + Vector2(d * s * 0.2, s * 0.45)])
+	var rand_poly := PackedVector2Array()
+	var mitte := (start + ende) / 2
+	for p in schweif:
+		rand_poly.append(p + (p - mitte).normalized() * dicke * 1.5)
+	ziel.draw_colored_polygon(rand_poly, rand)
+	ziel.draw_colored_polygon(schweif, gruen)
+	# Federn und Augenflecken
+	for reihe in 4:
+		for i in 6:
+			var t := (i + 0.5 * (reihe % 2)) / 6.0 + 0.06
+			var p := start.lerp(ende, t) + Vector2(0, s * (-0.38 + reihe * 0.22) * (1.0 - t * 0.2) - s * 0.12 * sin(t * PI))
+			var r := s * (0.13 + 0.07 * t)
+			_ellipse(ziel, p, r * 1.3, r, gruen2, -d * 0.4)
+			ziel.draw_circle(p, r * 0.7, Color(0.95, 0.8, 0.15) if (i + reihe) % 3 != 0 else Color(0.95, 0.55, 0.15))
+			ziel.draw_circle(p, r * 0.38, Color(0.1, 0.25, 0.55))
+	# Körper: blaue Brust, violette geschuppte Flügel
+	_ellipse_rand(ziel, pos, s * 0.62, s * 0.45, blau, rand, dicke)
+	_ellipse(ziel, pos + Vector2(-d * s * 0.12, -s * 0.05), s * 0.42, s * 0.3, lila)
+	for i in 6:
+		var p := pos + Vector2(-d * s * (0.3 - (i % 3) * 0.17), -s * 0.15 + (i / 3) * s * 0.18)
+		ziel.draw_arc(p, s * 0.09, 0.0, PI, 6, Color(0.4, 0.3, 0.55), max(1.0, dicke * 0.6))
+	# Langer Hals und Kopf
+	var kopf := pos + Vector2(d * s * 0.42, -s * 1.15)
+	for i in 8:
+		var t := i / 7.0
+		var p := (pos + Vector2(d * s * 0.35, -s * 0.1)).lerp(kopf, t) + Vector2(d * s * 0.12 * sin(t * PI), 0)
+		ziel.draw_circle(p, s * (0.22 - 0.06 * t) + dicke, rand)
+	for i in 8:
+		var t := i / 7.0
+		var p := (pos + Vector2(d * s * 0.35, -s * 0.1)).lerp(kopf, t) + Vector2(d * s * 0.12 * sin(t * PI), 0)
+		ziel.draw_circle(p, s * (0.22 - 0.06 * t), blau if t < 0.5 else hellblau.lerp(blau, 0.3))
+	var kr := s * 0.24
+	ziel.draw_circle(kopf, kr + dicke, rand)
+	ziel.draw_circle(kopf, kr, hellblau)
+	# Federkrone mit blauen Spitzen
+	for k in 5:
+		var w := -PI / 2 + (k - 2) * 0.22 - d * 0.15
+		var spitze := kopf + Vector2(cos(w), sin(w)) * kr * 2.4
+		ziel.draw_line(kopf, spitze, Color(0.85, 0.85, 0.9), max(1.0, dicke * 0.5))
+		ziel.draw_circle(spitze, kr * 0.22, blau)
+	# Gelber Schnabel
+	ziel.draw_colored_polygon(PackedVector2Array([kopf + Vector2(d * kr * 0.7, -kr * 0.2), kopf + Vector2(d * kr * 1.7, kr * 0.15),
+		kopf + Vector2(d * kr * 0.7, kr * 0.35)]), Color(0.95, 0.75, 0.2))
+	# Weiß-schwarze Augenzeichnung
+	var auge := kopf + Vector2(d * kr * 0.2, -kr * 0.1)
+	_ellipse(ziel, auge, kr * 0.62, kr * 0.36, Color.WHITE, d * 0.2)
+	ziel.draw_circle(auge, kr * 0.3, rand)
+	ziel.draw_circle(auge + Vector2(d * kr * 0.05, 0), kr * 0.2, Color(0.05, 0.05, 0.05))
+	ziel.draw_circle(auge + Vector2(-kr * 0.05, -kr * 0.08), kr * 0.08, Color.WHITE)
 
 
 ## Ein fröhliches, flauschiges Schaf mit dunklem Gesicht und Schlappohren.

@@ -228,8 +228,9 @@ func stand_einnahmen() -> int:
 	var summe := 0
 	for nummer in staende:
 		var stand: Dictionary = staende[nummer]
-		if rect_am_weg(stand["rect"]):
-			var betrag: int = TierDaten.bau_daten(stand["art"])["einnahme"]
+		var daten := TierDaten.bau_daten(stand["art"])
+		if daten.has("einnahme") and rect_am_weg(stand["rect"]):
+			var betrag: int = daten["einnahme"]
 			stand["verdient"] += betrag
 			summe += betrag
 	return summe
@@ -303,7 +304,7 @@ func gehege_bauen(r: Rect2i) -> int:
 		return -1
 	var nummer := naechste_gehege_nummer
 	naechste_gehege_nummer += 1
-	gehege[nummer] = {"rect": r, "tiere": []}
+	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false}
 	_flaeche_setzen(r, GEHEGE, nummer)
 	queue_redraw()
 	return nummer
@@ -430,12 +431,44 @@ func attraktivitaet() -> int:
 	for nummer in gehege:
 		if not gehege_sichtbar(nummer):
 			continue
+		# Glückliche Tiere locken mehr Gäste an (0,5x bis 1,5x)
+		var faktor := 0.5 + glueck(nummer) / 100.0
+		var summe := 0
 		for tier in gehege[nummer]["tiere"]:
-			punkte += TierDaten.wert_von(tier["art"])
+			summe += TierDaten.wert_von(tier["art"])
 			arten[TierDaten.basis(tier["art"])] = true
+		punkte += roundi(summe * faktor)
 	# Bonus für viele verschiedene Arten
 	punkte += arten.size() * 3
 	return punkte
+
+
+# ---------------------------------------------------------------- Tierglück
+
+## Wie glücklich sind die Tiere im Gehege? 0 bis 100.
+## Futter bringt bis 50, Spielzeug 20, Deko in der Nähe bis 30.
+func glueck(nummer: int) -> int:
+	var g: Dictionary = gehege[nummer]
+	var punkte := float(g["futter"]) * 50.0
+	if g["spielzeug"]:
+		punkte += 20.0
+	punkte += deko_bei(nummer)
+	return clampi(roundi(punkte), 0, 100)
+
+
+## Deko-Punkte rund um ein Gehege (bis zu 2 Kacheln Abstand).
+func deko_bei(nummer: int) -> int:
+	var umkreis: Rect2i = gehege[nummer]["rect"].grow(2)
+	var punkte := 0
+	for s in staende:
+		var daten := TierDaten.bau_daten(staende[s]["art"])
+		if daten.has("deko") and umkreis.intersects(staende[s]["rect"]):
+			punkte += int(daten["deko"])
+	return min(punkte, TierDaten.DEKO_MAX)
+
+
+func fuettern(nummer: int) -> void:
+	gehege[nummer]["futter"] = 1.0
 
 
 func gast_spawnen() -> bool:
@@ -481,6 +514,9 @@ func _process(delta: float) -> void:
 func _tiere_bewegen(delta: float) -> void:
 	for nummer in gehege:
 		var r: Rect2i = gehege[nummer]["rect"]
+		# Futter wird langsam aufgegessen
+		if not gehege[nummer]["tiere"].is_empty():
+			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta / TierDaten.FUTTER_DAUER)
 		for tier in gehege[nummer]["tiere"]:
 			if tier["warte"] > 0.0:
 				tier["warte"] -= delta
@@ -648,6 +684,9 @@ func _zeichne_stand(nummer: int) -> void:
 	var r: Rect2i = stand["rect"]
 	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL).grow(-6)
 	var daten := TierDaten.bau_daten(stand["art"])
+	if daten.has("deko"):
+		_zeichne_deko(stand["art"], pr)
+		return
 	var farbe: Color = daten["farbe"]
 	# Schatten und Theke
 	draw_rect(Rect2(pr.position + Vector2(6, 8), pr.size), Color(0, 0, 0, 0.2))
@@ -663,6 +702,41 @@ func _zeichne_stand(nummer: int) -> void:
 	if not rect_am_weg(r):
 		draw_rect(Rect2(pr.position + Vector2(0, -26), Vector2(pr.size.x, 22)), Color(0.8, 0.1, 0.1, 0.9))
 		draw_string(_schrift, pr.position + Vector2(0, -9), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color.WHITE)
+
+
+func _zeichne_deko(art: String, pr: Rect2) -> void:
+	var m := pr.get_center()
+	var e := pr.size.x / 2.0
+	match art:
+		"blumen":
+			draw_circle(m + Vector2(2, 4), e * 0.9, Color(0, 0, 0, 0.15))
+			draw_circle(m, e * 0.85, Color(0.45, 0.3, 0.18))
+			var farben := [Color(1, 0.4, 0.5), Color(1, 0.85, 0.2), Color(0.7, 0.4, 1), Color(1, 1, 1)]
+			for i in 7:
+				var w := TAU * i / 7.0
+				var p := m + Vector2(cos(w), sin(w)) * e * 0.5
+				draw_circle(p, e * 0.22, farben[i % farben.size()])
+				draw_circle(p, e * 0.08, Color(1, 0.9, 0.3))
+			draw_circle(m, e * 0.2, Color(1, 0.5, 0.2))
+		"bank":
+			draw_rect(Rect2(m + Vector2(-e * 0.9, e * 0.1), Vector2(e * 1.8, e * 0.25)), Color(0, 0, 0, 0.2))
+			draw_rect(Rect2(m + Vector2(-e * 0.9, -e * 0.45), Vector2(e * 1.8, e * 0.2)), Color(0.6, 0.38, 0.2))
+			draw_rect(Rect2(m + Vector2(-e * 0.9, -e * 0.15), Vector2(e * 1.8, e * 0.25)), Color(0.7, 0.45, 0.25))
+			draw_rect(Rect2(m + Vector2(-e * 0.8, e * 0.1), Vector2(e * 0.12, e * 0.35)), Color(0.25, 0.25, 0.25))
+			draw_rect(Rect2(m + Vector2(e * 0.68, e * 0.1), Vector2(e * 0.12, e * 0.35)), Color(0.25, 0.25, 0.25))
+		"brunnen":
+			draw_circle(m + Vector2(4, 6), e * 0.9, Color(0, 0, 0, 0.18))
+			draw_circle(m, e * 0.9, Color(0.65, 0.65, 0.7))
+			draw_circle(m, e * 0.75, Color(0.35, 0.6, 0.9))
+			draw_circle(m, e * 0.2, Color(0.65, 0.65, 0.7))
+			var zeit := Time.get_ticks_msec() / 1000.0
+			for i in 6:
+				var w := TAU * i / 6.0 + zeit
+				draw_circle(m + Vector2(cos(w), sin(w)) * e * (0.3 + 0.1 * sin(zeit * 3 + i)), e * 0.06, Color(0.85, 0.95, 1))
+		"statue":
+			draw_rect(Rect2(m + Vector2(-e * 0.6, e * 0.3), Vector2(e * 1.2, e * 0.5)), Color(0.55, 0.55, 0.6))
+			draw_rect(Rect2(m + Vector2(-e * 0.7, e * 0.65), Vector2(e * 1.4, e * 0.2)), Color(0.45, 0.45, 0.5))
+			TierDaten.zeichne_tier(self, "loewe*g", m + Vector2(0, -e * 0.05), e / 22.0, false)
 
 
 func _zeichne_gehege(nummer: int) -> void:
@@ -692,14 +766,36 @@ func _zeichne_gehege(nummer: int) -> void:
 		draw_circle(Vector2(pr.position.x + 3, y), 5, zaun.darkened(0.2))
 		draw_circle(Vector2(pr.end.x - 3, y), 5, zaun.darkened(0.2))
 		y += KACHEL / 2.0
-	# Schild mit Belegung
-	var schild := "%d/%d" % [tiere.size(), GEHEGE_PLAETZE]
+	# Futternapf und Spielzeug
+	var napf := pr.position + Vector2(pr.size.x - 46, pr.size.y - 30)
+	draw_rect(Rect2(napf + Vector2(-16, -6), Vector2(32, 12)), Color(0.45, 0.3, 0.2))
+	if daten["futter"] > 0.05:
+		draw_rect(Rect2(napf + Vector2(-13, -6 - 6 * daten["futter"]), Vector2(26, 6 * daten["futter"])), Color(0.85, 0.7, 0.25))
+	if daten["automat"]:
+		draw_rect(Rect2(napf + Vector2(-10, -40), Vector2(20, 30)), Color(0.6, 0.6, 0.65))
+		draw_rect(Rect2(napf + Vector2(-6, -36), Vector2(12, 12)), Color(0.85, 0.7, 0.25))
+	if daten["spielzeug"]:
+		var ball := pr.position + Vector2(40, 50)
+		draw_circle(ball, 11, Color(0.9, 0.2, 0.2))
+		draw_circle(ball, 11, Color.WHITE, false, 3.0)
+		draw_line(ball - Vector2(11, 0), ball + Vector2(11, 0), Color(0.2, 0.4, 0.9), 3)
+	# Schild mit Belegung und Glück
+	var gl := glueck(nummer)
+	var schild := "%d/%d  ·  %d %%" % [tiere.size(), GEHEGE_PLAETZE, gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), GEHEGE_PLAETZE]
 	var schild_farbe := Color(0.2, 0.15, 0.1, 0.8)
+	if not tiere.is_empty() and daten["futter"] < 0.15:
+		schild = "Hunger!"
+		schild_farbe = Color(0.9, 0.45, 0.1, 0.9)
 	if not gehege_sichtbar(nummer):
 		schild = "Kein Weg!"
 		schild_farbe = Color(0.8, 0.1, 0.1, 0.9)
-	draw_rect(Rect2(pr.position + Vector2(8, pr.size.y - 34), Vector2(110, 26)), schild_farbe)
-	draw_string(_schrift, pr.position + Vector2(8, pr.size.y - 14), schild, HORIZONTAL_ALIGNMENT_CENTER, 110, 18, Color.WHITE)
+	draw_rect(Rect2(pr.position + Vector2(8, pr.size.y - 34), Vector2(140, 26)), schild_farbe)
+	draw_string(_schrift, pr.position + Vector2(8, pr.size.y - 14), schild, HORIZONTAL_ALIGNMENT_CENTER, 140, 18, Color.WHITE)
+	if not tiere.is_empty():
+		# Glücksbalken
+		var bar := Rect2(pr.position + Vector2(8, pr.size.y - 40), Vector2(140, 5))
+		draw_rect(bar, Color(0, 0, 0, 0.4))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * gl / 100.0, bar.size.y)), Color(1.0 - gl / 100.0, 0.85, 0.2))
 	if markiere_gehege:
 		var frei := freie_plaetze(nummer) > 0
 		var f := Color(0.3, 1.0, 0.3, 0.9) if frei else Color(1, 0.3, 0.3, 0.9)
@@ -715,7 +811,8 @@ func als_daten() -> Dictionary:
 		var arten := []
 		for tier in gehege[nummer]["tiere"]:
 			arten.append(tier["art"])
-		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten})
+		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten, "futter": gehege[nummer]["futter"],
+			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"]})
 	var wege := []
 	for i in kacheln.size():
 		if kacheln[i] == WEG:
@@ -743,6 +840,9 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 	for g in d.get("gehege", []):
 		var nummer := gehege_bauen(Rect2i(int(g["x"]), int(g["y"]), GEHEGE_GROESSE, GEHEGE_GROESSE))
 		if nummer >= 0:
+			gehege[nummer]["futter"] = float(g.get("futter", 1.0))
+			gehege[nummer]["spielzeug"] = bool(g.get("spielzeug", false))
+			gehege[nummer]["automat"] = bool(g.get("automat", false))
 			for art in g["tiere"]:
 				if TierDaten.gueltig(art) and not tier_einsetzen(nummer, art):
 					abgelehnt.append(art)
@@ -750,7 +850,8 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 		var art: String = str(st.get("art", ""))
 		if TierDaten.bau_daten(art).is_empty():
 			continue
-		var nummer := stand_bauen(Rect2i(int(st["x"]), int(st["y"]), STAND_GROESSE, STAND_GROESSE), art)
+		var groesse: int = TierDaten.bau_daten(art)["groesse"]
+		var nummer := stand_bauen(Rect2i(int(st["x"]), int(st["y"]), groesse, groesse), art)
 		if nummer >= 0:
 			staende[nummer]["verdient"] = int(st.get("verdient", 0))
 	_tore_setzen()

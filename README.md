@@ -25,6 +25,10 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 7. Im **Markt** verkaufst du Tiere aus der Kiste, die du nicht mehr brauchst. Tiere im Gehege kannst du verkaufen oder zurück in die Kiste holen, wenn du auf das Gehege tippst.
 8. In der **Brutstation** setzt du 2 Tiere derselben Art in ein Nest. Sie bekommen immer wieder Babys, die in deine Kiste kommen. Das erste Nest ist gratis, zwei weitere kannst du kaufen.
 
+9. **Tierglück:** Tippe auf ein Gehege. Dort fütterst du deine Tiere (5 $ pro Tier), kaufst Spielzeug (ab Level 2) oder einen Futterautomaten (ab Level 4), der automatisch füttert. Deko im Baumenü (Blumenbeet, Parkbank, Brunnen, Tier-Statue) macht Tiere in Gehegen daneben glücklicher. Glückliche Tiere locken mehr Gäste an und bekommen schneller Babys. Die Sterne oben zeigen, wie glücklich dein Zoo ist.
+10. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko, Nester und Biome (Savanne ab Level 3, Eiswelt ab Level 5, Dschungel ab Level 7).
+11. **Aufträge:** Es gibt immer 3 Aufträge, z. B. "Fange 3 Tiere" oder "Habe 20 Gäste gleichzeitig im Zoo". Ist einer fertig, holst du dir die Belohnung ab und ein neuer kommt.
+
 Ziel: Sammle alle 27 Tierarten im **Album**. Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $.
 
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.

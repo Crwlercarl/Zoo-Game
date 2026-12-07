@@ -36,6 +36,11 @@ var koeder_an := true
 var netz_an := true
 var taeglich_datum := "" # an welchem Tag die tägliche Expedition geschafft wurde
 var album_belohnt: Array = [false, false, false, false]
+# Zoo-Level und Aufträge
+var xp := 0 # Erfahrung im aktuellen Level
+var level := 1
+var auftraege: Array = [] # je {"typ", "text", "ziel", "stand", "geld", "xp"}
+var _zustand_timer := 0.0
 var modus := "ansehen"
 var einsetz_index := -1
 var _speicher_timer := 0.0
@@ -93,6 +98,10 @@ func _neu_anlegen() -> void:
 		freigeschaltet[i] = i == 0
 		welten[i].neue_karte(i)
 	aktive_karte = 0
+	xp = 0
+	level = 1
+	auftraege = []
+	_auftraege_auffuellen()
 	_kamera_merker.clear()
 
 
@@ -116,16 +125,38 @@ func _process(delta: float) -> void:
 		while _gast_timer_je_karte[i] >= abstand:
 			_gast_timer_je_karte[i] -= abstand
 			if welten[i].gast_spawnen():
-				geld += EINTRITT + welten[i].stand_einnahmen()
+				var einnahmen: int = welten[i].stand_einnahmen()
+				geld += EINTRITT + einnahmen
 				gaeste_gesamt += 1
+				xp_bekommen(1)
+				if einnahmen > 0:
+					auftrag_ereignis("stand", einnahmen)
+	# Einmal pro Sekunde: Futterautomaten und Aufträge mit Zielwerten prüfen
+	_zustand_timer += delta
+	if _zustand_timer >= 1.0:
+		_zustand_timer = 0.0
+		var gaeste_jetzt := 0
+		for w in welten:
+			gaeste_jetzt += w.gaeste.size()
+			for nummer in w.gehege:
+				var g: Dictionary = w.gehege[nummer]
+				if g["automat"] and g["futter"] < 0.5 and not g["tiere"].is_empty():
+					var kosten: int = g["tiere"].size() * TierDaten.FUTTER_PREIS
+					if geld >= kosten:
+						geld -= kosten
+						w.fuettern(nummer)
+		auftrag_zustand("gaeste", gaeste_jetzt)
+		auftrag_zustand("beliebt", beliebtheit_gesamt())
 	# Brutstation: Babys kommen in die Kiste
 	for nest in nester:
 		if nest["art"] == "":
 			continue
-		nest["rest"] -= delta
+		# Glückliche Tiere im Zoo vermehren sich schneller (bis doppelt so schnell)
+		nest["rest"] -= delta * brut_tempo()
 		if nest["rest"] <= 0.0:
 			nest["rest"] = TierDaten.brutzeit_von(nest["art"])
 			kiste.append(TierDaten.basis(nest["art"]))
+			auftrag_ereignis("babys", 1)
 			ui.meldung("Ein Baby ist geboren: %s! Es wartet in der Kiste." % TierDaten.name_von(nest["art"]), 4.0)
 	# Automatisch speichern
 	_speicher_timer += delta
@@ -190,6 +221,9 @@ func karte_freischalten(i: int) -> void:
 	if not freigeschaltet[eltern]:
 		ui.meldung("Schalte zuerst %s frei." % TierDaten.KARTEN[eltern]["name"])
 		return
+	if level < int(TierDaten.KARTEN[i].get("level", 1)):
+		ui.meldung("%s gibt es ab Zoo-Level %d." % [TierDaten.KARTEN[i]["name"], TierDaten.KARTEN[i]["level"]])
+		return
 	var preis: int = TierDaten.KARTEN[i]["preis"]
 	if geld < preis:
 		ui.meldung("%s kostet %d $." % [TierDaten.KARTEN[i]["name"], preis])
@@ -212,6 +246,7 @@ func tier_verkaufen(art: String, anzahl := 1) -> void:
 		verkauft += 1
 	if verkauft > 0:
 		ui.meldung("%dx %s verkauft für %d $." % [verkauft, TierDaten.name_von(art), verkauft * TierDaten.preis_von(art)])
+		auftrag_ereignis("verkaufen", verkauft)
 		speichern()
 
 
@@ -222,10 +257,181 @@ func tier_aus_gehege(nummer: int, index: int, verkaufen: bool) -> void:
 		return
 	if verkaufen:
 		geld += TierDaten.preis_von(art)
+		auftrag_ereignis("verkaufen", 1)
 		ui.meldung("%s verkauft für %d $." % [TierDaten.name_von(art), TierDaten.preis_von(art)])
 	else:
 		kiste.append(art)
 		ui.meldung("%s ist jetzt in der Kiste." % TierDaten.name_von(art))
+	speichern()
+
+
+# ---------------------------------------------------------------- Tierglück
+
+func gehege_fuettern(nummer: int) -> void:
+	var anzahl: int = welt.gehege[nummer]["tiere"].size()
+	var kosten := anzahl * TierDaten.FUTTER_PREIS
+	if anzahl == 0:
+		return
+	if geld < kosten:
+		ui.meldung("Futter kostet %d $." % kosten)
+		return
+	geld -= kosten
+	welt.fuettern(nummer)
+	auftrag_ereignis("fuettern", 1)
+	ui.meldung("Mmh, lecker! Die Tiere sind satt.")
+
+
+func gehege_spielzeug(nummer: int) -> void:
+	if level < TierDaten.SPIELZEUG_LEVEL:
+		ui.meldung("Spielzeug gibt es ab Zoo-Level %d." % TierDaten.SPIELZEUG_LEVEL)
+		return
+	if geld < TierDaten.SPIELZEUG_PREIS:
+		ui.meldung("Spielzeug kostet %d $." % TierDaten.SPIELZEUG_PREIS)
+		return
+	geld -= TierDaten.SPIELZEUG_PREIS
+	welt.gehege[nummer]["spielzeug"] = true
+
+
+func gehege_automat(nummer: int) -> void:
+	if level < TierDaten.AUTOMAT_LEVEL:
+		ui.meldung("Den Futterautomaten gibt es ab Zoo-Level %d." % TierDaten.AUTOMAT_LEVEL)
+		return
+	if geld < TierDaten.AUTOMAT_PREIS:
+		ui.meldung("Der Futterautomat kostet %d $." % TierDaten.AUTOMAT_PREIS)
+		return
+	geld -= TierDaten.AUTOMAT_PREIS
+	welt.gehege[nummer]["automat"] = true
+
+
+## Durchschnittliches Glück aller Tiere im Zoo (0 bis 100).
+func durchschnitt_glueck() -> float:
+	var summe := 0.0
+	var anzahl := 0
+	for w in welten:
+		for nummer in w.gehege:
+			var n: int = w.gehege[nummer]["tiere"].size()
+			summe += w.glueck(nummer) * n
+			anzahl += n
+	return summe / anzahl if anzahl > 0 else 0.0
+
+
+## Zoo-Sterne (0 bis 5) nach dem Glück der Tiere.
+func sterne() -> int:
+	return clampi(roundi(durchschnitt_glueck() / 20.0), 0, 5)
+
+
+## Brutstation: bei glücklichen Tieren bis doppelt so schnell.
+func brut_tempo() -> float:
+	return 1.0 + durchschnitt_glueck() / 100.0
+
+
+# ---------------------------------------------------------------- Zoo-Level
+
+func xp_bekommen(menge: int) -> void:
+	if level >= TierDaten.MAX_LEVEL:
+		return
+	xp += menge
+	while level < TierDaten.MAX_LEVEL and xp >= TierDaten.xp_fuer_level(level):
+		xp -= TierDaten.xp_fuer_level(level)
+		level += 1
+		var bonus := level * 100
+		geld += bonus
+		var neu: Array = TierDaten.freischaltungen(level)
+		var text := "Zoo-Level %d erreicht! +%d $" % [level, bonus]
+		if not neu.is_empty():
+			text += "\nNeu: " + ", ".join(neu)
+		ui.meldung(text, 6.0)
+
+
+# ---------------------------------------------------------------- Aufträge
+
+const AUFTRAG_VORLAGEN := ["fangen", "selten", "gaeste", "einsetzen", "babys", "verkaufen", "wege", "fuettern", "beliebt", "stand"]
+
+
+func _neuer_auftrag(typ: String) -> Dictionary:
+	var l := level
+	var ziel := 1
+	var text := ""
+	match typ:
+		"fangen":
+			ziel = 3 + l
+			text = "Fange %d Tiere"
+		"selten":
+			ziel = 1 + l / 3
+			text = "Fange %d seltene Tiere (oder noch seltenere)"
+		"gaeste":
+			ziel = 10 + l * 5
+			text = "Habe %d Gäste gleichzeitig im Zoo"
+		"einsetzen":
+			ziel = 2 + l / 2
+			text = "Setze %d Tiere in Gehege"
+		"babys":
+			ziel = 1 + l / 3
+			text = "Bekomme %d Babys in der Brutstation"
+		"verkaufen":
+			ziel = 2 + l / 4
+			text = "Verkaufe %d Tiere"
+		"wege":
+			ziel = 8 + l * 2
+			text = "Baue %d Wegstücke"
+		"fuettern":
+			ziel = 3
+			text = "Füttere %d-mal deine Tiere"
+		"beliebt":
+			ziel = max(20, (beliebtheit_gesamt() / 10 + 3) * 10)
+			text = "Erreiche eine Beliebtheit von %d"
+		"stand":
+			ziel = 100 + l * 50
+			text = "Verdiene %d $ an Ständen"
+	return {"typ": typ, "text": text % ziel, "ziel": ziel, "stand": 0, "geld": 150 + l * 75, "xp": 40 + l * 20}
+
+
+func _auftraege_auffuellen() -> void:
+	while auftraege.size() < 3:
+		var moeglich: Array = []
+		for typ in AUFTRAG_VORLAGEN:
+			var schon := false
+			for a in auftraege:
+				if a["typ"] == typ:
+					schon = true
+			if not schon:
+				moeglich.append(typ)
+		auftraege.append(_neuer_auftrag(moeglich[randi() % moeglich.size()]))
+
+
+## Zählt bei Aufträgen hoch (z.B. "fangen", 1).
+func auftrag_ereignis(typ: String, menge: int) -> void:
+	for a in auftraege:
+		if a["typ"] == typ and a["stand"] < a["ziel"]:
+			a["stand"] = min(a["ziel"], a["stand"] + menge)
+			if a["stand"] >= a["ziel"]:
+				ui.meldung("Auftrag geschafft: %s! Hol dir die Belohnung unter \"Aufträge\"." % a["text"], 4.0)
+
+
+## Für Aufträge mit Zielwert (z.B. Gäste gleichzeitig).
+func auftrag_zustand(typ: String, wert: int) -> void:
+	for a in auftraege:
+		if a["typ"] == typ and a["stand"] < a["ziel"] and wert > a["stand"]:
+			auftrag_ereignis(typ, wert - a["stand"])
+
+
+func auftraege_fertig() -> int:
+	var n := 0
+	for a in auftraege:
+		if a["stand"] >= a["ziel"]:
+			n += 1
+	return n
+
+
+func auftrag_abholen(i: int) -> void:
+	var a: Dictionary = auftraege[i]
+	if a["stand"] < a["ziel"]:
+		return
+	geld += a["geld"]
+	auftraege.remove_at(i)
+	ui.meldung("Belohnung: +%d $ und +%d Erfahrung!" % [a["geld"], a["xp"]])
+	xp_bekommen(a["xp"])
+	_auftraege_auffuellen()
 	speichern()
 
 
@@ -239,6 +445,9 @@ func _neue_nester() -> Array:
 
 
 func nest_freischalten(i: int) -> void:
+	if level < TierDaten.NEST_LEVEL[i]:
+		ui.meldung("Nest %d gibt es ab Zoo-Level %d." % [i + 1, TierDaten.NEST_LEVEL[i]])
+		return
 	var preis: int = TierDaten.NEST_PREISE[i]
 	if geld < preis:
 		ui.meldung("Ein weiteres Nest kostet %d $." % preis)
@@ -360,6 +569,10 @@ func tier_gefangen(art: String, kontext := {}) -> Dictionary:
 	var b := TierDaten.basis(art)
 	var neu := not entdeckt.has(b)
 	entdeckt[b] = true
+	xp_bekommen(TierDaten.FANG_XP[TierDaten.seltenheit_von(art)] * TierDaten.VARIANTE_FAKTOR[TierDaten.variante(art)] + (50 if neu else 0))
+	auftrag_ereignis("fangen", 1)
+	if TierDaten.seltenheit_von(art) >= 1:
+		auftrag_ereignis("selten", 1)
 	if kontext.get("taeglich", false):
 		taeglich_datum = Time.get_date_string_from_system()
 	var belohnung := _album_pruefen(TierDaten.biom_von(art))
@@ -417,7 +630,10 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 			elif welt.stand_bei(p) >= 0:
 				var stand: Dictionary = welt.staende[welt.stand_bei(p)]
 				var bau := TierDaten.bau_daten(stand["art"])
-				ui.meldung("%s: +%d $ pro Gast, bisher %d $ verdient." % [bau["name"], bau["einnahme"], stand["verdient"]])
+				if bau.has("einnahme"):
+					ui.meldung("%s: +%d $ pro Gast, bisher %d $ verdient." % [bau["name"], bau["einnahme"], stand["verdient"]])
+				else:
+					ui.meldung("%s: macht Tiere in Gehegen daneben %d Punkte glücklicher." % [bau["name"], bau["deko"]])
 			elif welt.tore.has(p):
 				if freigeschaltet[welt.tore[p]]:
 					karte_wechseln(welt.tore[p])
@@ -445,12 +661,16 @@ func _weg_bauen(p: Vector2i) -> void:
 		return
 	if welt.weg_bauen(p):
 		geld -= WEG_KOSTEN
+		auftrag_ereignis("wege", 1)
 
 
 ## Gehege und Stände: erst tippen = Vorschau, nochmal tippen = bauen.
 func _platzieren(bau_id: String, p: Vector2i) -> void:
 	var bau := TierDaten.bau_daten(bau_id)
 	var preis: int = bau["preis"]
+	if level < int(bau["level"]):
+		ui.meldung("%s gibt es ab Zoo-Level %d." % [bau["name"], bau["level"]])
+		return
 	if welt.vorschau_an and welt.vorschau_ok and welt.vorschau_rect.has_point(p):
 		if geld < preis:
 			ui.meldung("Nicht genug Geld! %s kostet %d $." % [bau["name"], preis])
@@ -464,7 +684,9 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 		if nummer < 0:
 			return
 		geld -= preis
-		if not welt.rect_am_weg(welt.vorschau_rect):
+		if bau.has("deko"):
+			ui.meldung("%s gebaut! Tiere in Gehegen daneben werden glücklicher." % bau["name"])
+		elif not welt.rect_am_weg(welt.vorschau_rect):
 			ui.meldung("%s gebaut! Jetzt fehlt noch ein Weg daneben." % bau["name"])
 		elif bau_id == "gehege":
 			ui.meldung("Gehege gebaut! Setze jetzt Tiere aus der Kiste ein.")
@@ -534,6 +756,7 @@ func _einsetzen(p: Vector2i) -> void:
 		return
 	kiste.remove_at(einsetz_index)
 	welt.tier_einsetzen(nummer, art)
+	auftrag_ereignis("einsetzen", 1)
 	einsetz_index = -1
 	if not karte_verbunden(aktive_karte):
 		ui.meldung("%s ist eingezogen. Diese Karte ist noch nicht verbunden: Baue einen Weg bis zum Tor!" % TierDaten.name_von(art), 5.0)
@@ -681,6 +904,9 @@ func speichern() -> void:
 		"netz_an": netz_an,
 		"taeglich_datum": taeglich_datum,
 		"album_belohnt": album_belohnt,
+		"xp": xp,
+		"level": level,
+		"auftraege": auftraege,
 	}
 	for i in welten.size():
 		daten["karten"].append({"offen": freigeschaltet[i], "welt": welten[i].als_daten()})
@@ -725,6 +951,14 @@ func laden() -> bool:
 	var belohnt: Array = daten.get("album_belohnt", [])
 	for i in min(4, belohnt.size()):
 		album_belohnt[i] = bool(belohnt[i])
+	level = clampi(int(daten.get("level", 1)), 1, TierDaten.MAX_LEVEL)
+	xp = int(daten.get("xp", 0))
+	auftraege = []
+	for a in daten.get("auftraege", []):
+		if a is Dictionary and a.has("typ") and a["typ"] in AUFTRAG_VORLAGEN:
+			auftraege.append({"typ": a["typ"], "text": str(a.get("text", "")), "ziel": int(a.get("ziel", 1)),
+				"stand": int(a.get("stand", 0)), "geld": int(a.get("geld", 100)), "xp": int(a.get("xp", 40))})
+	var alter_spielstand: bool = not daten.has("level")
 	nester = _neue_nester()
 	var gespeicherte_nester: Array = daten.get("nester", [])
 	for i in min(nester.size(), gespeicherte_nester.size()):
@@ -734,6 +968,14 @@ func laden() -> bool:
 		if TierDaten.gueltig(art):
 			nester[i]["art"] = art
 			nester[i]["rest"] = float(n.get("rest", TierDaten.brutzeit_von(art)))
+	if alter_spielstand:
+		# Erfahrung für bisherige Erfolge nachträglich gutschreiben
+		var start_xp: int = gaeste_gesamt + entdeckt.size() * 50
+		while level < TierDaten.MAX_LEVEL and start_xp >= TierDaten.xp_fuer_level(level):
+			start_xp -= TierDaten.xp_fuer_level(level)
+			level += 1
+		xp = start_xp
+	_auftraege_auffuellen()
 	aktive_karte = clampi(int(daten.get("aktiv", 0)), 0, welten.size() - 1)
 	if not freigeschaltet[aktive_karte]:
 		aktive_karte = 0
