@@ -3,8 +3,8 @@ extends Node2D
 
 const WEG_KOSTEN := 10 # muss zu TierDaten.BAUTEN passen
 const GEHEGE_KOSTEN := 300
-const KOEDER_PREIS := 150
-const NETZ_PREIS := 100
+const KOEDER_PREIS := 120
+const NETZ_PREIS := 60
 const ALBUM_BELOHNUNG := 1000
 var BAU_MODI := ["bauen", "abriss"] # dazu kommen alle Bauten aus TierDaten.BAUTEN
 const EINTRITT := 8
@@ -123,7 +123,7 @@ func _process(delta: float) -> void:
 		if beliebtheit <= 0:
 			continue
 		_gast_timer_je_karte[i] += delta
-		var abstand: float = max(0.3, 30.0 / beliebtheit)
+		var abstand: float = max(0.3, 40.0 / beliebtheit)
 		while _gast_timer_je_karte[i] >= abstand:
 			_gast_timer_je_karte[i] -= abstand
 			if welten[i].gast_spawnen():

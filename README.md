@@ -9,14 +9,14 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 
 1. Tippe auf **Bauen**. Im Baumenü siehst du alles, was du bauen kannst: Wege, Gehege, Essensstände und Merchstände. Baue ein Gehege direkt neben einen Weg (einmal tippen = Vorschau, nochmal tippen = bauen).
    Mit **Verschieben** tippst du etwas Gebautes an und tippst dann dorthin, wo es hin soll. Du kannst es auch mit dem Finger dorthin ziehen.
-   Stände bringen Geld: Jeder neue Gast kauft an jedem Stand am Weg etwas.
+   Stände bringen Geld: Jeder neue Gast kauft an jedem Stand am Weg etwas. Ein zweiter Stand derselben Art bringt nur noch die Hälfte.
 2. Öffne die **Kiste** und setze deine Tiere ins Gehege.
 3. Gäste kommen durch den Eingang und zahlen Eintritt.
 4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast:
    - **Spuren lesen:** Du wählst eine von drei Fährten. Große Spuren führen zu seltenen Tieren, die aber schneller sind. Glitzert es im Gebüsch, wartet dort ein schimmerndes Tier.
    - **Fangen:** Tippe das Tier schnell an.
    - **Fang-Serie:** Jeder Fang in Folge macht seltene Tiere wahrscheinlicher. Ein Fehlgriff setzt die Serie zurück.
-   - **Köder** (150 $) machen seltene und schimmernde Tiere doppelt so häufig. **Netze** (100 $) machen das Tier größer und langsamer und geben 3 Sekunden mehr Zeit.
+   - **Köder** (120 $) machen seltene und schimmernde Tiere doppelt so häufig. **Netze** (60 $) machen das Tier größer und langsamer und geben 3 Sekunden mehr Zeit.
    - **Schimmernde Tiere** sind sehr selten und locken 4-mal so viele Gäste an.
    - **Tägliche Expedition:** Einmal am Tag gratis, mit garantiert sehr seltenem oder legendärem Tier.
 5. Seltene Tiere (blau, lila, gold) locken viel mehr Gäste an.
@@ -26,7 +26,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 8. Baue eine **Brutstation** (Baumenü, 500 $, eine pro Zoo) und tippe sie an. Dort setzt du 2 Tiere derselben Art in ein Nest. Sie bekommen immer wieder Babys, die in deine Kiste kommen. Das erste Nest ist gratis, zwei weitere kannst du kaufen.
 
 9. **Tierglück:** Tippe auf ein Gehege. Dort fütterst du deine Tiere (5 $ pro Tier), kaufst Spielzeug (ab Level 2) oder einen Futterautomaten (ab Level 4), der automatisch füttert. Deko im Baumenü (Blumenbeet, Parkbank, Brunnen, Tier-Statue) macht Tiere in Gehegen daneben glücklicher. Glückliche Tiere locken mehr Gäste an und bekommen schneller Babys. Die Sterne oben zeigen, wie glücklich dein Zoo ist.
-10. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko, Nester und Biome (Savanne ab Level 3, Eiswelt ab Level 5, Dschungel ab Level 7).
+10. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko, Nester und Biome (Savanne ab Level 4, Eiswelt ab Level 7, Dschungel ab Level 10).
 11. **Aufträge:** Es gibt immer 3 Aufträge, z. B. "Fange 3 Tiere" oder "Habe 20 Gäste gleichzeitig im Zoo". Ist einer fertig, holst du dir die Belohnung ab und ein neuer kommt.
 
 Ziel: Sammle alle 27 Tierarten im **Album**. Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $.

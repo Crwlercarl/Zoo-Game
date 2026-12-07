@@ -224,13 +224,18 @@ func rect_am_weg(r: Rect2i) -> bool:
 
 
 ## Jeder neue Gast kauft an jedem Stand am Weg etwas. Gibt das Geld zurück.
+## Jeder Gast kauft an den Ständen ein. Mehrere Stände derselben Art lohnen sich
+## immer weniger: der zweite bringt die Hälfte, der dritte ein Viertel und so weiter.
 func stand_einnahmen() -> int:
 	var summe := 0
+	var schon := {} # Art -> wie viele Stände dieser Art schon gezählt wurden
 	for nummer in staende:
 		var stand: Dictionary = staende[nummer]
 		var daten := TierDaten.bau_daten(stand["art"])
 		if daten.has("einnahme") and rect_am_weg(stand["rect"]):
-			var betrag: int = daten["einnahme"]
+			var n: int = schon.get(stand["art"], 0)
+			schon[stand["art"]] = n + 1
+			var betrag: int = roundi(float(daten["einnahme"]) / pow(2.0, n))
 			stand["verdient"] += betrag
 			summe += betrag
 	return summe

@@ -16,7 +16,7 @@ const SELTENHEIT_GEWICHT := [60, 28, 10, 2]
 # Wie viele Gäste ein Tier dieser Stufe anlockt (Attraktivität)
 const SELTENHEIT_WERT := [2, 6, 15, 40]
 # Wie viel Geld ein Tier auf dem Markt bringt
-const SELTENHEIT_PREIS := [30, 120, 450, 1800]
+const SELTENHEIT_PREIS := [12, 45, 160, 650]
 # Wie viele Sekunden ein Tierpaar in der Brutstation für ein Baby braucht
 const BRUT_ZEIT := [30.0, 60.0, 120.0, 240.0]
 # Was die Nester der Brutstation kosten (das erste ist gratis)
@@ -57,7 +57,7 @@ const TIERE := {
 }
 
 const GEBIETE := [
-	{"name": "Bauernhof-Land", "kosten": 50,
+	{"name": "Bauernhof-Land", "kosten": 60,
 		"tiere": ["kaninchen", "ziege", "ente", "schaf", "pfau", "esel", "alpaka", "weisser_hirsch"]},
 	{"name": "Savanne", "kosten": 200,
 		"tiere": ["erdmaennchen", "zebra", "flamingo", "giraffe", "loewe", "elefant", "nashorn"]},
@@ -76,15 +76,15 @@ const KARTEN := [
 		"eingang": Vector2i(15, 21), "tore": {Vector2i(29, 10): 1, Vector2i(15, 0): 2},
 		"gras": [Color(0.42, 0.68, 0.33), Color(0.39, 0.64, 0.31)], "aussen": Color(0.25, 0.45, 0.22),
 		"gehege": Color(0.5, 0.72, 0.35), "baum": [Color(0.16, 0.42, 0.18), Color(0.22, 0.52, 0.22)], "baum_form": 0},
-	{"name": "Savanne", "preis": 1500, "level": 3, "eltern": 0,
+	{"name": "Savanne", "preis": 2500, "level": 4, "eltern": 0,
 		"eingang": Vector2i(0, 10), "tore": {Vector2i(15, 0): 3},
 		"gras": [Color(0.8, 0.72, 0.42), Color(0.77, 0.69, 0.4)], "aussen": Color(0.55, 0.47, 0.25),
 		"gehege": Color(0.88, 0.78, 0.48), "baum": [Color(0.38, 0.5, 0.2), Color(0.45, 0.58, 0.24)], "baum_form": 1},
-	{"name": "Eiswelt", "preis": 3000, "level": 5, "eltern": 0,
+	{"name": "Eiswelt", "preis": 6000, "level": 7, "eltern": 0,
 		"eingang": Vector2i(15, 21), "tore": {},
 		"gras": [Color(0.9, 0.94, 0.98), Color(0.86, 0.91, 0.96)], "aussen": Color(0.6, 0.7, 0.8),
 		"gehege": Color(0.75, 0.87, 0.95), "baum": [Color(0.2, 0.38, 0.32), Color(0.95, 0.97, 1.0)], "baum_form": 2},
-	{"name": "Dschungel", "preis": 5000, "level": 7, "eltern": 1,
+	{"name": "Dschungel", "preis": 12000, "level": 10, "eltern": 1,
 		"eingang": Vector2i(15, 21), "tore": {},
 		"gras": [Color(0.22, 0.5, 0.25), Color(0.2, 0.46, 0.23)], "aussen": Color(0.1, 0.28, 0.12),
 		"gehege": Color(0.3, 0.58, 0.3), "baum": [Color(0.08, 0.32, 0.12), Color(0.15, 0.45, 0.15)], "baum_form": 3},
@@ -135,7 +135,8 @@ const FANG_XP := [10, 25, 60, 150]
 
 ## Wie viel Erfahrung man von Level l bis zum nächsten Level braucht.
 static func xp_fuer_level(l: int) -> int:
-	return 100 + (l - 1) * 150
+	# Jedes Level braucht etwas mehr Erfahrung als das davor
+	return int(120.0 * pow(l, 1.5))
 
 
 ## Was mit diesem Level neu dazukommt (für Meldungen und das Auftrags-Fenster).
