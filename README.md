@@ -35,6 +35,8 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 
 Ziel: Sammle alle 37 Arten im **Album** (27 Tiere und 10 Meerestiere). Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $. Für alle Meerestiere gibt es ebenfalls 1000 $.
 
+Das Spiel läuft im Quer- und im Hochformat. Dreh das Handy einfach (die automatische Drehung muss an sein).
+
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.
 Beim Wegebauen wischst du über die Wiese, um Wege zu malen.
 

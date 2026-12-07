@@ -116,6 +116,15 @@ var aq_popup: Control
 var aq_popup_titel: Label
 var aq_popup_liste: VBoxContainer
 var aq_popup_becken := -1
+var aq_raster: GridContainer
+
+# Hochformat: Leisten brechen in mehrere Reihen um, Fenster werden passend verkleinert
+var hochformat := false
+var album_spalten := 5
+var album_scroll: ScrollContainer
+var hilfe_text: Label
+var expedition_spalten: Array[Control] = []
+var umbruch_labels: Array[Label] = []
 
 
 func _ready() -> void:
@@ -142,6 +151,8 @@ func _ready() -> void:
 	_baue_aquariat()
 	_baue_becken_popup()
 	_baue_wetter_anzeige()
+	get_tree().root.size_changed.connect(_bildschirm_geaendert)
+	_bildschirm_geaendert()
 
 
 # ---------------------------------------------------------------- Aufbau
@@ -214,6 +225,9 @@ func _fenster(titel: String, schliessbar := true) -> Array:
 	var mitte := CenterContainer.new()
 	mitte.set_anchors_preset(Control.PRESET_FULL_RECT)
 	mitte.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Ist das Fenster größer als der Bildschirm, wächst es zu beiden Seiten (bleibt mittig)
+	mitte.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	mitte.grow_vertical = Control.GROW_DIRECTION_BOTH
 	mitte.visible = false
 	wurzel.add_child(mitte)
 	var panel := PanelContainer.new()
@@ -243,9 +257,9 @@ func _baue_obere_leiste() -> void:
 	stil.set_content_margin_all(8)
 	obere_leiste.add_theme_stylebox_override("panel", stil)
 	wurzel.add_child(obere_leiste)
-	var reihe := HBoxContainer.new()
-	reihe.add_theme_constant_override("separation", 34)
-	reihe.alignment = BoxContainer.ALIGNMENT_CENTER
+	var reihe := HFlowContainer.new()
+	reihe.alignment = FlowContainer.ALIGNMENT_CENTER
+	reihe.add_theme_constant_override("v_separation", 2)
 	obere_leiste.add_child(reihe)
 	karte_label = _label("")
 	karte_label.add_theme_color_override("font_color", Color(0.7, 1.0, 0.6))
@@ -256,7 +270,7 @@ func _baue_obere_leiste() -> void:
 	attr_label = _label("")
 	level_label = _label("")
 	level_label.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
-	reihe.add_theme_constant_override("separation", 20)
+	reihe.add_theme_constant_override("h_separation", 20)
 	for l in [karte_label, geld_label, gaeste_label, tiere_label, attr_label, level_label]:
 		reihe.add_child(l)
 	# Fünf Sterne: zeigen, wie glücklich die Tiere im Zoo sind
@@ -284,9 +298,10 @@ func _baue_untere_leiste() -> void:
 	stil.set_content_margin_all(8)
 	untere_leiste.add_theme_stylebox_override("panel", stil)
 	wurzel.add_child(untere_leiste)
-	var reihe := HBoxContainer.new()
-	reihe.alignment = BoxContainer.ALIGNMENT_CENTER
-	reihe.add_theme_constant_override("separation", 6)
+	var reihe := HFlowContainer.new()
+	reihe.alignment = FlowContainer.ALIGNMENT_CENTER
+	reihe.add_theme_constant_override("h_separation", 6)
+	reihe.add_theme_constant_override("v_separation", 6)
 	untere_leiste.add_child(reihe)
 	var gruppe := ButtonGroup.new()
 	var modi := [
@@ -330,11 +345,12 @@ func _baue_untere_leiste() -> void:
 	_baue_bau_leiste()
 
 	hinweis_label = _label("", 20)
-	hinweis_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hinweis_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	hinweis_label.offset_left = 20
+	hinweis_label.offset_right = -20
 	hinweis_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hinweis_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	hinweis_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	hinweis_label.position.y -= 100
+	hinweis_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	hinweis_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hinweis_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hinweis_label.add_theme_constant_override("outline_size", 6)
 	hinweis_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -375,6 +391,7 @@ func _baue_bau_leiste() -> void:
 		r.button_group = reiter_gruppe
 		r.custom_minimum_size = Vector2(150, 40)
 		r.add_theme_font_size_override("font_size", 19)
+		r.set_meta("reiter", true)
 		reiter.add_child(r)
 		bau_reiter[id] = r
 	# Kacheln, die sich seitlich wischen lassen
@@ -587,14 +604,18 @@ func _baue_expedition() -> void:
 	var inhalt: VBoxContainer = teile[1]
 	inhalt.add_theme_constant_override("separation", 8)
 	serie_label = _label("", 20)
+	serie_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	serie_label.custom_minimum_size.x = 640
+	expedition_spalten.append(serie_label)
 	serie_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.35))
 	inhalt.add_child(serie_label)
 	# Ausrüstung: Köder und Netze
-	var ausruestung := HBoxContainer.new()
-	ausruestung.add_theme_constant_override("separation", 10)
+	var ausruestung := HFlowContainer.new()
+	ausruestung.add_theme_constant_override("h_separation", 10)
+	ausruestung.add_theme_constant_override("v_separation", 8)
 	inhalt.add_child(ausruestung)
 	var koeder_kauf := _knopf("Köder kaufen\n%d $" % spiel.KOEDER_PREIS, spiel.koeder_kaufen)
-	koeder_kauf.custom_minimum_size = Vector2(170, 64)
+	koeder_kauf.custom_minimum_size = Vector2(150, 64)
 	koeder_kauf.add_theme_font_size_override("font_size", 19)
 	ausruestung.add_child(koeder_kauf)
 	koeder_schalter = CheckButton.new()
@@ -603,7 +624,7 @@ func _baue_expedition() -> void:
 	koeder_schalter.tooltip_text = "Köder: seltene Tiere doppelt so oft, Schimmer doppelt so oft"
 	ausruestung.add_child(koeder_schalter)
 	var netz_kauf := _knopf("Netz kaufen\n%d $" % spiel.NETZ_PREIS, spiel.netz_kaufen)
-	netz_kauf.custom_minimum_size = Vector2(170, 64)
+	netz_kauf.custom_minimum_size = Vector2(150, 64)
 	netz_kauf.add_theme_font_size_override("font_size", 19)
 	ausruestung.add_child(netz_kauf)
 	netz_schalter = CheckButton.new()
@@ -617,6 +638,8 @@ func _baue_expedition() -> void:
 	var t_text := _label("Tägliche Expedition: gratis, garantiert sehr selten oder legendär!", 20)
 	t_text.add_theme_color_override("font_color", Color(0.8, 0.6, 1.0))
 	t_text.custom_minimum_size = Vector2(640, 0)
+	t_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	expedition_spalten.append(t_text)
 	taeglich.add_child(t_text)
 	taeglich_knopf = _knopf("Los!", spiel.taegliche_starten)
 	taeglich_knopf.custom_minimum_size = Vector2(150, 56)
@@ -630,9 +653,11 @@ func _baue_expedition() -> void:
 		var spalte := VBoxContainer.new()
 		spalte.add_theme_constant_override("separation", 0)
 		spalte.custom_minimum_size = Vector2(640, 0)
+		expedition_spalten.append(spalte)
 		reihe.add_child(spalte)
 		spalte.add_child(_label("%s   –   %d $" % [gebiet["name"], gebiet["kosten"]], 22))
 		var tierliste := _label("", 16)
+		tierliste.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tierliste.add_theme_color_override("font_color", Color(0.75, 0.85, 0.75))
 		spalte.add_child(tierliste)
 		expedition_tierlisten.append(tierliste)
@@ -648,11 +673,13 @@ func _baue_expedition() -> void:
 	var angel_spalte := VBoxContainer.new()
 	angel_spalte.add_theme_constant_override("separation", 0)
 	angel_spalte.custom_minimum_size = Vector2(640, 0)
+	expedition_spalten.append(angel_spalte)
 	angel_reihe.add_child(angel_spalte)
 	var angel_name := _label("Angeln am Meer   –   %d $" % FischDaten.ANGEL_PREIS, 22)
 	angel_name.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
 	angel_spalte.add_child(angel_name)
 	angel_liste = _label("", 16)
+	angel_liste.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	angel_liste.add_theme_color_override("font_color", Color(0.7, 0.82, 0.9))
 	angel_spalte.add_child(angel_liste)
 	angel_knopf = _knopf("Angeln", spiel.angeln_starten)
@@ -1029,6 +1056,7 @@ func _baue_album() -> void:
 	var inhalt: VBoxContainer = teile[1]
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(920, 460)
+	album_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	inhalt.add_child(scroll)
 	album_raster = VBoxContainer.new()
@@ -1056,7 +1084,7 @@ func album_neu_fuellen() -> void:
 		kopf_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if spiel.album_belohnt[b] else Color(0.8, 0.95, 0.8))
 		album_raster.add_child(kopf_label)
 		var raster := GridContainer.new()
-		raster.columns = 5
+		raster.columns = album_spalten
 		raster.add_theme_constant_override("h_separation", 12)
 		album_raster.add_child(raster)
 		for art in liste:
@@ -1080,7 +1108,7 @@ func album_neu_fuellen() -> void:
 	kopf_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if spiel.ozean_belohnt else Color(0.6, 0.85, 1.0))
 	album_raster.add_child(kopf_label)
 	var raster := GridContainer.new()
-	raster.columns = 5
+	raster.columns = album_spalten
 	raster.add_theme_constant_override("h_separation", 12)
 	album_raster.add_child(raster)
 	for art in FischDaten.FISCHE:
@@ -1198,6 +1226,7 @@ func _baue_hilfe() -> void:
 		"11. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
 		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 20)
+	hilfe_text = text
 	inhalt.add_child(text)
 	var reihe := HBoxContainer.new()
 	reihe.add_theme_constant_override("separation", 20)
@@ -1428,6 +1457,8 @@ func _process(delta: float) -> void:
 			brut_neu_fuellen()
 		else:
 			_brut_anzeigen_aktualisieren()
+	_fenster_einpassen()
+	_leisten_anordnen()
 	if angel_phase != "":
 		_angeln_weiter(delta)
 	if aq_fenster.visible:
@@ -1553,7 +1584,10 @@ func schliesse_fenster() -> void:
 
 
 func meldung(text: String, dauer := 3.0) -> void:
-	meldung_label.text = text
+	# Zu lange Zeilen umbrechen, damit die Meldung auf den Bildschirm passt
+	meldung_label.text = _umbrechen(text, wurzel.size.x - 90.0, 24)
+	meldung_box.reset_size()
+	meldung_box.position.x = (wurzel.size.x - meldung_box.get_combined_minimum_size().x) / 2.0
 	meldung_box.visible = true
 	meldung_zeit = dauer
 
@@ -1569,8 +1603,7 @@ func modus_anzeigen(modus: String) -> void:
 		bau_kategorie_zeigen(bau_knoepfe[modus].get_meta("kategorie"))
 	for m in bau_knoepfe:
 		bau_knoepfe[m].set_pressed_no_signal(m == modus)
-	hinweis_label.offset_bottom = -268.0 if im_baumenue else -100.0
-	hinweis_label.offset_top = hinweis_label.offset_bottom - 30.0
+	_leisten_anordnen()
 	match modus:
 		"bauen":
 			hinweis_label.text = "Baumenü: Tippe auf Gebautes, um es auszuwählen. Dann tippe dorthin, wo es hin soll, oder ziehe es."
@@ -2013,6 +2046,9 @@ func _baue_aquariat() -> void:
 	var mitte := CenterContainer.new()
 	mitte.set_anchors_preset(Control.PRESET_FULL_RECT)
 	mitte.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Ist das Fenster größer als der Bildschirm, wächst es zu beiden Seiten (bleibt mittig)
+	mitte.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	mitte.grow_vertical = Control.GROW_DIRECTION_BOTH
 	aq_fenster.add_child(mitte)
 	var spalte := VBoxContainer.new()
 	spalte.add_theme_constant_override("separation", 12)
@@ -2040,6 +2076,7 @@ func _baue_aquariat() -> void:
 	raster.add_theme_constant_override("h_separation", 14)
 	raster.add_theme_constant_override("v_separation", 14)
 	spalte.add_child(raster)
+	aq_raster = raster
 	for i in FischDaten.BECKEN_MAX:
 		var b := Button.new()
 		b.flat = true
@@ -2273,3 +2310,80 @@ func _becken_geaendert() -> void:
 	_aquariat_aktualisieren()
 	if aq_popup_becken >= 0:
 		_zeige_becken_popup(aq_popup_becken)
+
+
+# ---------------------------------------------------------------- Hoch- und Querformat
+
+## Bricht Zeilen, die breiter als "max_breite" sind, an Leerzeichen um.
+func _umbrechen(text: String, max_breite: float, groesse: int) -> String:
+	var schrift := meldung_label.get_theme_font("font")
+	var ergebnis: Array = []
+	for zeile in text.split("\n"):
+		var aktuell := ""
+		for wort in zeile.split(" "):
+			var probe: String = wort if aktuell == "" else aktuell + " " + wort
+			if aktuell != "" and schrift.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, groesse).x > max_breite:
+				ergebnis.append(aktuell)
+				aktuell = wort
+			else:
+				aktuell = probe
+		ergebnis.append(aktuell)
+	return "\n".join(ergebnis)
+
+
+## Das Handy wurde gedreht (oder das Fenster verändert).
+func _bildschirm_geaendert() -> void:
+	var groesse: Vector2i = get_tree().root.size
+	var hoch := groesse.y > groesse.x
+	var basis := Vector2i(720, 1280) if hoch else Vector2i(1280, 720)
+	if get_tree().root.content_scale_size != basis:
+		get_tree().root.content_scale_size = basis
+	if hoch == hochformat and karten_raster.columns == (1 if hoch else 2):
+		return
+	hochformat = hoch
+	karten_raster.columns = 1 if hoch else 2
+	album_spalten = 3 if hoch else 5
+	aq_raster.columns = 2 if hoch else 3
+	for r in bau_reiter.values():
+		r.custom_minimum_size.x = 122 if hoch else 150
+	# Breite Fenster im Hochformat schmaler und höher anordnen
+	for sp in expedition_spalten:
+		sp.custom_minimum_size.x = 430 if hoch else 640
+	album_scroll.custom_minimum_size = Vector2(580, 900) if hoch else Vector2(920, 460)
+	hilfe_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if hoch else TextServer.AUTOWRAP_OFF
+	hilfe_text.custom_minimum_size.x = 640 if hoch else 0
+	if album_fenster.visible:
+		album_neu_fuellen()
+	_leisten_anordnen.call_deferred()
+
+
+## Baumenü, Hinweis und Wetter-Anzeige passend zu den Leisten setzen.
+func _leisten_anordnen() -> void:
+	var breite: float = wurzel.size.x
+	bau_scroll.custom_minimum_size.x = min(1060.0, breite - 60.0)
+	var mindest: Vector2 = bau_leiste.get_combined_minimum_size()
+	var unten: float = untere_leiste.size.y
+	bau_leiste.offset_left = -mindest.x / 2.0
+	bau_leiste.offset_right = mindest.x / 2.0
+	bau_leiste.offset_bottom = -unten - 8.0
+	bau_leiste.offset_top = bau_leiste.offset_bottom - mindest.y
+	var im_baumenue: bool = bau_leiste.visible
+	hinweis_label.offset_bottom = (bau_leiste.offset_top - 8.0) if im_baumenue else (-unten - 12.0)
+	hinweis_label.offset_top = hinweis_label.offset_bottom - 80.0
+	wetter_knopf.position.y = obere_leiste.size.y + 8.0
+
+
+## Fenster, die breiter als der Bildschirm sind, werden verkleinert.
+func _fenster_einpassen() -> void:
+	var platz: Vector2 = wurzel.size - Vector2(24, 24)
+	for f in fenster:
+		if not f.visible:
+			continue
+		var mitte: Control = f if f is CenterContainer else f.get_child(1)
+		var inhalt: Control = mitte.get_child(0)
+		var g: Vector2 = inhalt.size
+		if g.x <= 0.0 or g.y <= 0.0:
+			continue
+		var skala: float = min(1.0, min(platz.x / g.x, platz.y / g.y))
+		inhalt.pivot_offset = g / 2.0
+		inhalt.scale = Vector2(skala, skala)

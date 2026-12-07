@@ -350,7 +350,8 @@ func karte_wechseln(i: int, merken := true) -> void:
 		kamera.position = _kamera_merker[i]
 	else:
 		var innen := -Vector2(welt.aussen_richtung(welt.eingang))
-		kamera.position = welt.mitte_von(welt.eingang) + innen * 300
+		# Im Hochformat sieht man mehr nach oben: Kamera weiter in die Karte setzen
+		kamera.position = welt.mitte_von(welt.eingang) + innen * (600 if ui.hochformat else 300)
 	_kamera_begrenzen()
 	if modus != "einsetzen":
 		modus_setzen("ansehen")
