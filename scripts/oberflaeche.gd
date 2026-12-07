@@ -40,6 +40,10 @@ var meldung_zeit := 0.0
 var modus_knoepfe := {}
 var bau_leiste: PanelContainer
 var bau_knoepfe := {}
+var bau_reiter := {}
+var bau_scroll: ScrollContainer
+var bau_kategorie := "wege"
+var werkzeug_leiste: VBoxContainer
 var kiste_knopf: Button
 var fenster: Array[Control] = []
 
@@ -296,6 +300,9 @@ func _baue_untere_leiste() -> void:
 
 
 ## Das Baumenü: eine Leiste über der unteren Leiste mit allem, was man bauen kann.
+const BAU_KATEGORIEN := [["wege", "Wege"], ["gehege", "Gehege"], ["staende", "Stände"], ["deko", "Deko"], ["spezial", "Spezial"]]
+
+
 func _baue_bau_leiste() -> void:
 	bau_leiste = PanelContainer.new()
 	bau_leiste.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -303,43 +310,196 @@ func _baue_bau_leiste() -> void:
 	bau_leiste.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bau_leiste.position.y -= 98
 	bau_leiste.visible = false
+	var stil := StyleBoxFlat.new()
+	stil.bg_color = Color(0.1, 0.16, 0.12, 0.93)
+	stil.set_corner_radius_all(16)
+	stil.set_content_margin_all(8)
+	stil.border_color = Color(0.95, 0.7, 0.2)
+	stil.set_border_width_all(3)
+	bau_leiste.add_theme_stylebox_override("panel", stil)
 	wurzel.add_child(bau_leiste)
-	# Die Leiste lässt sich seitlich wischen, wenn nicht alles hineinpasst
+	var spalte := VBoxContainer.new()
+	spalte.add_theme_constant_override("separation", 6)
+	bau_leiste.add_child(spalte)
+	# Reiter für die Kategorien
+	var reiter := HBoxContainer.new()
+	reiter.add_theme_constant_override("separation", 6)
+	spalte.add_child(reiter)
+	var reiter_gruppe := ButtonGroup.new()
+	for k in BAU_KATEGORIEN:
+		var id: String = k[0]
+		var r := _knopf(k[1], func(): bau_kategorie_zeigen(id))
+		r.toggle_mode = true
+		r.button_group = reiter_gruppe
+		r.custom_minimum_size = Vector2(150, 40)
+		r.add_theme_font_size_override("font_size", 19)
+		reiter.add_child(r)
+		bau_reiter[id] = r
+	# Kacheln, die sich seitlich wischen lassen
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(1180, 80)
+	scroll.custom_minimum_size = Vector2(1060, 112)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	bau_leiste.add_child(scroll)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	spalte.add_child(scroll)
+	bau_scroll = scroll
 	var reihe := HBoxContainer.new()
 	reihe.add_theme_constant_override("separation", 8)
 	scroll.add_child(reihe)
 	var gruppe := ButtonGroup.new()
-	var eintraege := [["bauen", "Verschieben", ""]]
+	gruppe.allow_unpress = true
 	for bau in TierDaten.BAUTEN:
-		eintraege.append([bau["id"], bau["name"], "%d $" % bau["preis"]])
-		bau_level[bau["id"]] = bau["level"]
-	eintraege.append(["abriss", "Abreißen", "½ zurück"])
-	for e in eintraege:
-		var modus: String = e[0]
-		var b := _knopf(e[1] + ("\n" + e[2] if e[2] != "" else ""), func():
+		var modus: String = bau["id"]
+		bau_level[modus] = bau["level"]
+		var b := _knopf("", func():
 			if _bau_gewischt:
 				# Es wurde nur gewischt, nicht getippt: Auswahl bleibt wie sie war
 				modus_anzeigen(spiel.modus)
 				return
 			spiel.modus_setzen(modus))
-		_wischbar(b, scroll)
 		b.toggle_mode = true
 		b.button_group = gruppe
-		b.custom_minimum_size = Vector2(124, 70)
-		b.add_theme_font_size_override("font_size", 18)
-		b.set_meta("text", b.text)
+		b.custom_minimum_size = Vector2(150, 108)
+		b.set_meta("kategorie", bau["kategorie"])
+		# Ausgewählte Kachel: goldener Rahmen statt gelber Fläche, damit die Schrift lesbar bleibt
+		var gewaehlt := StyleBoxFlat.new()
+		gewaehlt.bg_color = Color(0.3, 0.55, 0.35)
+		gewaehlt.set_corner_radius_all(12)
+		gewaehlt.border_color = Color(1.0, 0.8, 0.2)
+		gewaehlt.set_border_width_all(4)
+		b.add_theme_stylebox_override("pressed", gewaehlt)
+		b.add_theme_stylebox_override("hover_pressed", gewaehlt)
+		var inhalt := VBoxContainer.new()
+		inhalt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inhalt.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inhalt.add_theme_constant_override("separation", 0)
+		b.add_child(inhalt)
+		var bild := Control.new()
+		bild.custom_minimum_size = Vector2(150, 56)
+		bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bild.draw.connect(func(): _bau_vorschau(bild, modus))
+		inhalt.add_child(bild)
+		var name_label := _label(bau["name"], 17)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inhalt.add_child(name_label)
+		var info := _label("", 15)
+		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		inhalt.add_child(info)
+		b.set_meta("info", info)
+		b.set_meta("bild", bild)
 		reihe.add_child(b)
 		bau_knoepfe[modus] = b
-	var fertig := _knopf("Fertig", func():
-		if not _bau_gewischt:
-			spiel.modus_setzen("ansehen"))
-	_wischbar(fertig, scroll)
-	fertig.custom_minimum_size = Vector2(100, 70)
-	reihe.add_child(fertig)
+		_wischbar(b, scroll)
+	_baue_werkzeuge()
+	bau_kategorie_zeigen("wege")
+
+
+## Runde Knöpfe am rechten Rand: Verschieben, Abreißen, Fertig.
+func _baue_werkzeuge() -> void:
+	werkzeug_leiste = VBoxContainer.new()
+	werkzeug_leiste.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	werkzeug_leiste.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	werkzeug_leiste.grow_vertical = Control.GROW_DIRECTION_BOTH
+	werkzeug_leiste.position.x -= 14
+	werkzeug_leiste.position.y -= 60
+	werkzeug_leiste.add_theme_constant_override("separation", 12)
+	werkzeug_leiste.visible = false
+	wurzel.add_child(werkzeug_leiste)
+	for w in [["bauen", "Ver-\nschieben", Color(0.25, 0.45, 0.6)], ["abriss", "Ab-\nreißen", Color(0.7, 0.25, 0.2)], ["fertig", "Fertig", Color(0.25, 0.55, 0.3)]]:
+		var id: String = w[0]
+		var b := _knopf(w[1], func():
+			if id == "fertig":
+				spiel.modus_setzen("ansehen")
+			else:
+				spiel.modus_setzen(id))
+		b.custom_minimum_size = Vector2(92, 92)
+		b.add_theme_font_size_override("font_size", 16)
+		var farbe: Color = w[2]
+		for zustand in ["normal", "hover", "pressed", "hover_pressed"]:
+			var st := StyleBoxFlat.new()
+			st.bg_color = farbe if zustand in ["normal", "hover"] else Color(0.95, 0.7, 0.2)
+			if zustand == "hover":
+				st.bg_color = farbe.lightened(0.1)
+			st.set_corner_radius_all(46)
+			st.border_color = Color(1, 1, 1, 0.85)
+			st.set_border_width_all(3)
+			b.add_theme_stylebox_override(zustand, st)
+		if id != "fertig":
+			b.toggle_mode = true
+			bau_knoepfe[id] = b
+		werkzeug_leiste.add_child(b)
+
+
+## Zeigt nur die Kacheln einer Kategorie.
+func bau_kategorie_zeigen(kategorie: String) -> void:
+	bau_kategorie = kategorie
+	for k in bau_reiter:
+		bau_reiter[k].set_pressed_no_signal(k == kategorie)
+	for id in bau_level:
+		var b: Button = bau_knoepfe[id]
+		b.visible = b.get_meta("kategorie") == kategorie
+	bau_scroll.scroll_horizontal = 0
+
+
+## Kleines Vorschaubild für eine Kachel im Baumenü.
+func _bau_vorschau(c: Control, id: String) -> void:
+	var m := c.size / 2 + Vector2(0, 2)
+	var gesperrt: bool = spiel.level < int(bau_level[id])
+	var daten := TierDaten.bau_daten(id)
+	match id:
+		"weg":
+			for i in 3:
+				c.draw_rect(Rect2(m + Vector2(-45 + i * 30, -12), Vector2(30, 24)), Color(0.85, 0.72, 0.5))
+				c.draw_rect(Rect2(m + Vector2(-45 + i * 30, -12), Vector2(30, 24)), Color(0.7, 0.55, 0.35), false, 2)
+		"gehege":
+			c.draw_rect(Rect2(m - Vector2(30, 22), Vector2(60, 44)), Color(0.45, 0.72, 0.35))
+			c.draw_rect(Rect2(m - Vector2(30, 22), Vector2(60, 44)), Color(0.5, 0.32, 0.18), false, 3)
+			for i in 5:
+				c.draw_circle(m + Vector2(-30 + i * 15, -22), 3, Color(0.4, 0.25, 0.12))
+				c.draw_circle(m + Vector2(-30 + i * 15, 22), 3, Color(0.4, 0.25, 0.12))
+			TierDaten.zeichne_tier(c, "schaf", m + Vector2(0, 2), 0.9, false)
+		"essen", "merch":
+			var farbe: Color = daten["farbe"]
+			c.draw_rect(Rect2(m + Vector2(-26, -2), Vector2(52, 24)), Color(0.72, 0.5, 0.3))
+			for i in 4:
+				c.draw_rect(Rect2(m + Vector2(-28 + i * 14, -22), Vector2(14, 20)), farbe if i % 2 == 0 else Color.WHITE)
+			c.draw_string(ThemeDB.fallback_font, m + Vector2(-30, 16), daten["schild"], HORIZONTAL_ALIGNMENT_CENTER, 60, 11, Color(0.25, 0.12, 0.05))
+		"blumen":
+			c.draw_circle(m, 20, Color(0.45, 0.3, 0.18))
+			var farben := [Color(1, 0.4, 0.5), Color(1, 0.85, 0.2), Color(0.7, 0.4, 1), Color(1, 1, 1)]
+			for i in 6:
+				var w := TAU * i / 6.0
+				c.draw_circle(m + Vector2(cos(w), sin(w)) * 11, 6, farben[i % 4])
+			c.draw_circle(m, 5, Color(1, 0.5, 0.2))
+		"bank":
+			c.draw_rect(Rect2(m + Vector2(-30, -14), Vector2(60, 7)), Color(0.6, 0.38, 0.2))
+			c.draw_rect(Rect2(m + Vector2(-30, -4), Vector2(60, 9)), Color(0.7, 0.45, 0.25))
+			c.draw_rect(Rect2(m + Vector2(-26, 5), Vector2(4, 12)), Color(0.25, 0.25, 0.25))
+			c.draw_rect(Rect2(m + Vector2(22, 5), Vector2(4, 12)), Color(0.25, 0.25, 0.25))
+		"brunnen":
+			c.draw_circle(m, 24, Color(0.65, 0.65, 0.7))
+			c.draw_circle(m, 19, Color(0.35, 0.6, 0.9))
+			c.draw_circle(m, 5, Color(0.65, 0.65, 0.7))
+			for i in 5:
+				var w := TAU * i / 5.0
+				c.draw_circle(m + Vector2(cos(w), sin(w)) * 11, 2, Color(0.85, 0.95, 1))
+		"statue":
+			c.draw_rect(Rect2(m + Vector2(-20, 10), Vector2(40, 12)), Color(0.55, 0.55, 0.6))
+			TierDaten.zeichne_tier(c, "loewe*g", m + Vector2(0, -4), 0.75, false)
+		"brut":
+			c.draw_rect(Rect2(m + Vector2(-24, -6), Vector2(48, 28)), Color(0.98, 0.9, 0.75))
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-30, -4), m + Vector2(0, -26), m + Vector2(30, -4)]), Color(0.85, 0.3, 0.3))
+			c.draw_rect(Rect2(m + Vector2(-6, 6), Vector2(12, 16)), Color(0.6, 0.38, 0.2))
+			c.draw_circle(m + Vector2(-5, -12), 4, Color(1, 0.85, 0.9))
+			c.draw_circle(m + Vector2(5, -12), 4, Color(1, 0.85, 0.9))
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-9, -11), m + Vector2(9, -11), m + Vector2(0, -3)]), Color(1, 0.85, 0.9))
+	if gesperrt:
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.2, 0.2, 0.2, 0.55))
+		# Schloss
+		c.draw_arc(m + Vector2(0, -6), 8, PI, TAU, 10, Color(0.9, 0.9, 0.9), 3)
+		c.draw_rect(Rect2(m + Vector2(-11, -6), Vector2(22, 18)), Color(0.9, 0.9, 0.9))
 
 
 ## Mit dem Finger über die Knöpfe wischen schiebt die Leiste zur Seite.
@@ -1184,8 +1344,12 @@ func aktualisieren() -> void:
 	for id in bau_level:
 		var b: Button = bau_knoepfe[id]
 		var gesperrt: bool = spiel.level < bau_level[id]
-		b.disabled = gesperrt
-		b.text = (TierDaten.bau_daten(id)["name"] + "\nab Level %d" % bau_level[id]) if gesperrt else b.get_meta("text")
+		var daten := TierDaten.bau_daten(id)
+		if b.disabled != gesperrt or b.get_meta("info").text == "":
+			b.disabled = gesperrt
+			var groesse: int = daten["groesse"]
+			b.get_meta("info").text = ("ab Level %d" % bau_level[id]) if gesperrt else ("%d $  ·  %dx%d" % [daten["preis"], groesse, groesse])
+			b.get_meta("bild").queue_redraw()
 	if auftraege_fenster.visible and _auftraege_zustand() != _auftraege_stand:
 		auftraege_neu_fuellen()
 	karte_label.text = TierDaten.KARTEN[spiel.aktive_karte]["name"]
@@ -1257,9 +1421,13 @@ func modus_anzeigen(modus: String) -> void:
 	modus_knoepfe["ansehen"].set_pressed_no_signal(modus == "ansehen")
 	modus_knoepfe["bauen"].set_pressed_no_signal(im_baumenue)
 	bau_leiste.visible = im_baumenue
+	werkzeug_leiste.visible = im_baumenue
+	# Beim Auswählen eines Baus den passenden Reiter zeigen
+	if bau_knoepfe.has(modus) and bau_level.has(modus) and bau_knoepfe[modus].get_meta("kategorie") != bau_kategorie:
+		bau_kategorie_zeigen(bau_knoepfe[modus].get_meta("kategorie"))
 	for m in bau_knoepfe:
 		bau_knoepfe[m].set_pressed_no_signal(m == modus)
-	hinweis_label.offset_bottom = -215.0 if im_baumenue else -100.0
+	hinweis_label.offset_bottom = -268.0 if im_baumenue else -100.0
 	hinweis_label.offset_top = hinweis_label.offset_bottom - 30.0
 	match modus:
 		"bauen":
@@ -1288,5 +1456,7 @@ func ist_ueber_ui(pos: Vector2) -> bool:
 		if f.visible:
 			return true
 	if bau_leiste.visible and bau_leiste.get_global_rect().has_point(pos):
+		return true
+	if werkzeug_leiste.visible and werkzeug_leiste.get_global_rect().has_point(pos):
 		return true
 	return obere_leiste.get_global_rect().has_point(pos) or untere_leiste.get_global_rect().has_point(pos)
