@@ -100,6 +100,8 @@ const BAUTEN := [
 		"text": "Gäste laufen auf Wegen. Wische, um viele auf einmal zu bauen."},
 	{"id": "gehege", "name": "Gehege", "preis": 300, "groesse": 4, "level": 1,
 		"text": "Platz für 4 Tiere. Muss an einem Weg liegen."},
+	{"id": "brut", "name": "Brutstation", "preis": 500, "groesse": 3, "level": 1,
+		"text": "Hier bekommen Tierpaare Babys. Antippen zum Öffnen. Nur eine pro Zoo."},
 	{"id": "blumen", "name": "Blumenbeet", "preis": 50, "groesse": 1, "level": 1, "deko": 5,
 		"text": "Deko: Tiere in Gehegen daneben werden glücklicher."},
 	{"id": "essen", "name": "Essensstand", "preis": 400, "groesse": 2, "level": 1, "einnahme": 3,
@@ -282,12 +284,15 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 		"weisser_hirsch":
 			_zeichne_hirsch(ziel, pos, g, blick_links)
 		_:
-			var farbe: Color = TIERE[b]["farbe"]
-			if v == "g":
-				farbe = Color(1.0, 0.8, 0.25)
-			elif v == "s":
-				farbe = Color.from_hsv(fmod(farbe.h + 0.5, 1.0), max(farbe.s, 0.45), min(1.0, farbe.v + 0.15))
-			_zeichne_einfach(ziel, b, farbe, pos, g, blick_links)
+			if TierZeichnung.zeichne(ziel, b, pos, g, blick_links):
+				pass
+			else:
+				var farbe: Color = TIERE[b]["farbe"]
+				if v == "g":
+					farbe = Color(1.0, 0.8, 0.25)
+				elif v == "s":
+					farbe = Color.from_hsv(fmod(farbe.h + 0.5, 1.0), max(farbe.s, 0.45), min(1.0, farbe.v + 0.15))
+				_zeichne_einfach(ziel, b, farbe, pos, g, blick_links)
 	if v != "":
 		# Funkelnde Sterne rund um das Tier
 		for i in 4:

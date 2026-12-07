@@ -23,7 +23,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 
 6. Unter **Karten** schaltest du neue Biome frei: Savanne, Eiswelt und Dschungel. Jede Karte ist gleich groß und hat ihre eigenen Tiere. Baue einen Weg bis zum Tor, um sie mit deinem Park zu verbinden. Nur dann kommen dort Gäste hin.
 7. Im **Markt** verkaufst du Tiere aus der Kiste, die du nicht mehr brauchst. Tiere im Gehege kannst du verkaufen oder zurück in die Kiste holen, wenn du auf das Gehege tippst.
-8. In der **Brutstation** setzt du 2 Tiere derselben Art in ein Nest. Sie bekommen immer wieder Babys, die in deine Kiste kommen. Das erste Nest ist gratis, zwei weitere kannst du kaufen.
+8. Baue eine **Brutstation** (Baumenü, 500 $, eine pro Zoo) und tippe sie an. Dort setzt du 2 Tiere derselben Art in ein Nest. Sie bekommen immer wieder Babys, die in deine Kiste kommen. Das erste Nest ist gratis, zwei weitere kannst du kaufen.
 
 9. **Tierglück:** Tippe auf ein Gehege. Dort fütterst du deine Tiere (5 $ pro Tier), kaufst Spielzeug (ab Level 2) oder einen Futterautomaten (ab Level 4), der automatisch füttert. Deko im Baumenü (Blumenbeet, Parkbank, Brunnen, Tier-Statue) macht Tiere in Gehegen daneben glücklicher. Glückliche Tiere locken mehr Gäste an und bekommen schneller Babys. Die Sterne oben zeigen, wie glücklich dein Zoo ist.
 10. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko, Nester und Biome (Savanne ab Level 3, Eiswelt ab Level 5, Dschungel ab Level 7).
@@ -63,6 +63,7 @@ Dein Spielstand bleibt erhalten.
 | Datei | Inhalt |
 |---|---|
 | `scripts/tiere.gd` | Alle Tierarten, Gebiete, Karten und Bauten. Hier kannst du neue Tiere oder Gebäude hinzufügen. |
+| `scripts/tier_zeichnung.gd` | Die Cartoon-Zeichnungen der Tiere aus Savanne, Eiswelt und Dschungel. |
 | `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles gezeichnet wird. |
 | `scripts/hauptspiel.gd` | Geld, Preise, Expeditionen, Speichern und Steuerung. |
 | `scripts/oberflaeche.gd` | Knöpfe, Fenster und das Fang-Minispiel. |

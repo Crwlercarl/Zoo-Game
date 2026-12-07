@@ -687,6 +687,9 @@ func _zeichne_stand(nummer: int) -> void:
 	if daten.has("deko"):
 		_zeichne_deko(stand["art"], pr)
 		return
+	if stand["art"] == "brut":
+		_zeichne_brutstation(pr)
+		return
 	var farbe: Color = daten["farbe"]
 	# Schatten und Theke
 	draw_rect(Rect2(pr.position + Vector2(6, 8), pr.size), Color(0, 0, 0, 0.2))
@@ -702,6 +705,41 @@ func _zeichne_stand(nummer: int) -> void:
 	if not rect_am_weg(r):
 		draw_rect(Rect2(pr.position + Vector2(0, -26), Vector2(pr.size.x, 22)), Color(0.8, 0.1, 0.1, 0.9))
 		draw_string(_schrift, pr.position + Vector2(0, -9), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color.WHITE)
+
+
+## Ein kleines Stallhaus mit Herz-Schild und einem Nest voller Eier.
+func _zeichne_brutstation(pr: Rect2) -> void:
+	var w := pr.size.x
+	var h := pr.size.y
+	var o := pr.position
+	draw_rect(Rect2(o + Vector2(8, 10), pr.size), Color(0, 0, 0, 0.2))
+	# Wände und Dach
+	var wand := Rect2(o + Vector2(w * 0.08, h * 0.38), Vector2(w * 0.84, h * 0.58))
+	draw_rect(wand.grow(2), Color(0.35, 0.2, 0.12))
+	draw_rect(wand, Color(0.98, 0.9, 0.75))
+	for i in 4:
+		draw_line(wand.position + Vector2(0, wand.size.y * (0.25 + i * 0.22)), wand.position + Vector2(wand.size.x, wand.size.y * (0.25 + i * 0.22)), Color(0.88, 0.78, 0.62), 2)
+	var dach := PackedVector2Array([o + Vector2(0, h * 0.42), o + Vector2(w * 0.5, h * 0.02), o + Vector2(w, h * 0.42)])
+	draw_colored_polygon(PackedVector2Array([dach[0] + Vector2(-3, 3), dach[1] + Vector2(0, -4), dach[2] + Vector2(3, 3)]), Color(0.35, 0.12, 0.1))
+	draw_colored_polygon(dach, Color(0.85, 0.3, 0.3))
+	# Herz im Giebel
+	var herz := o + Vector2(w * 0.5, h * 0.24)
+	var r := w * 0.06
+	draw_circle(herz + Vector2(-r * 0.7, 0), r, Color(1.0, 0.85, 0.9))
+	draw_circle(herz + Vector2(r * 0.7, 0), r, Color(1.0, 0.85, 0.9))
+	draw_colored_polygon(PackedVector2Array([herz + Vector2(-r * 1.6, r * 0.3), herz + Vector2(r * 1.6, r * 0.3), herz + Vector2(0, r * 2.0)]), Color(1.0, 0.85, 0.9))
+	# Tür
+	var tuer := Rect2(o + Vector2(w * 0.4, h * 0.62), Vector2(w * 0.2, h * 0.34))
+	draw_rect(tuer.grow(2), Color(0.35, 0.2, 0.12))
+	draw_rect(tuer, Color(0.6, 0.38, 0.2))
+	draw_circle(tuer.position + Vector2(tuer.size.x * 0.8, tuer.size.y * 0.55), 3, Color(1.0, 0.85, 0.3))
+	# Nest mit Eiern vor dem Haus
+	var nest := o + Vector2(w * 0.22, h * 0.86)
+	draw_circle(nest, w * 0.11, Color(0.6, 0.42, 0.2))
+	draw_circle(nest + Vector2(0, -2), w * 0.08, Color(0.75, 0.55, 0.3))
+	for k in 3:
+		draw_circle(nest + Vector2((k - 1) * w * 0.045, -w * 0.04 - (k % 2) * 3), w * 0.035, Color(1.0, 0.97, 0.9))
+	draw_string(_schrift, o + Vector2(w * 0.55, h * 0.58), "BRUT", HORIZONTAL_ALIGNMENT_CENTER, w * 0.4, 14, Color(0.45, 0.2, 0.1))
 
 
 func _zeichne_deko(art: String, pr: Rect2) -> void:
@@ -736,7 +774,7 @@ func _zeichne_deko(art: String, pr: Rect2) -> void:
 		"statue":
 			draw_rect(Rect2(m + Vector2(-e * 0.6, e * 0.3), Vector2(e * 1.2, e * 0.5)), Color(0.55, 0.55, 0.6))
 			draw_rect(Rect2(m + Vector2(-e * 0.7, e * 0.65), Vector2(e * 1.4, e * 0.2)), Color(0.45, 0.45, 0.5))
-			TierDaten.zeichne_tier(self, "loewe*g", m + Vector2(0, -e * 0.05), e / 22.0, false)
+			TierDaten.zeichne_tier(self, "loewe*g", m + Vector2(0, -e * 0.1), e / 34.0, false)
 
 
 func _zeichne_gehege(nummer: int) -> void:

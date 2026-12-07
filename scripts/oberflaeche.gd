@@ -266,7 +266,7 @@ func _baue_untere_leiste() -> void:
 	kiste_knopf.custom_minimum_size = Vector2(90, 76)
 	reihe.add_child(kiste_knopf)
 	reihe.add_child(_knopf("Markt", func(): _oeffne(markt_fenster)))
-	reihe.add_child(_knopf("Brut-\nstation", func(): _oeffne(brut_fenster)))
+	reihe.add_child(_knopf("Brut-\nstation", zeige_brut))
 	auftraege_knopf = _knopf("Aufträge", func(): _oeffne(auftraege_fenster))
 	reihe.add_child(auftraege_knopf)
 	reihe.add_child(_knopf("Album", func(): _oeffne(album_fenster)))
@@ -884,7 +884,7 @@ func _baue_hilfe() -> void:
 		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
 		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
-		"7.  Im \"Markt\" verkaufst du Tiere. In der \"Brutstation\" bekommen Tierpaare Babys.\n" +
+		"7.  Im \"Markt\" verkaufst du Tiere. Baue eine Brutstation, dort bekommen Tierpaare Babys.\n" +
 		"8.  Füttere deine Tiere (Gehege antippen). Spielzeug und Deko machen sie glücklicher.\n" +
 		"9.  Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
@@ -908,6 +908,14 @@ func _neu_gedrueckt() -> void:
 	neu_knopf.text = "Neues Spiel"
 	hilfe_fenster.visible = false
 	spiel.neues_spiel()
+
+
+## Die Brutstation öffnet sich nur, wenn sie im Zoo gebaut ist.
+func zeige_brut() -> void:
+	if not spiel.hat_brutstation():
+		meldung("Baue zuerst eine Brutstation. Du findest sie im Baumenü (500 $).")
+		return
+	_oeffne(brut_fenster)
 
 
 func zeige_hilfe() -> void:
@@ -1231,6 +1239,10 @@ func modus_anzeigen(modus: String) -> void:
 			hinweis_label.text = "Baumenü: Tippe auf Gebautes, um es auszuwählen. Dann tippe dorthin, wo es hin soll, oder ziehe es."
 		"essen", "merch":
 			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg. Nochmal tippen zum Bauen."
+		"blumen", "bank", "brunnen", "statue":
+			hinweis_label.text = "Tippe neben ein Gehege. Nochmal tippen zum Bauen. Deko macht die Tiere glücklicher."
+		"brut":
+			hinweis_label.text = "Tippe auf eine freie Wiese (3x3). Nochmal tippen zum Bauen."
 		"ansehen":
 			hinweis_label.text = "Tippe auf ein Gehege, um die Tiere anzusehen."
 		"weg":

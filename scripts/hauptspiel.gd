@@ -6,7 +6,7 @@ const GEHEGE_KOSTEN := 300
 const KOEDER_PREIS := 150
 const NETZ_PREIS := 100
 const ALBUM_BELOHNUNG := 1000
-const BAU_MODI := ["bauen", "weg", "gehege", "essen", "merch", "abriss"]
+var BAU_MODI := ["bauen", "abriss"] # dazu kommen alle Bauten aus TierDaten.BAUTEN
 const EINTRITT := 8
 const START_GELD := 1000
 const SPEICHER_PFAD := "user://spielstand.json"
@@ -58,6 +58,8 @@ var _zieh_griff := Vector2i.ZERO
 
 func _ready() -> void:
 	randomize()
+	for bau in TierDaten.BAUTEN:
+		BAU_MODI.append(bau["id"])
 	var welt_skript := preload("res://scripts/zoo_welt.gd")
 	for i in TierDaten.KARTEN.size():
 		var w = welt_skript.new()
@@ -457,8 +459,17 @@ func nest_freischalten(i: int) -> void:
 	speichern()
 
 
+## Gibt es irgendwo im Zoo eine Brutstation?
+func hat_brutstation() -> bool:
+	for w in welten:
+		for s in w.staende.values():
+			if s["art"] == "brut":
+				return true
+	return false
+
+
 func brut_starten(i: int, art: String) -> void:
-	if not nester[i]["offen"] or nester[i]["art"] != "":
+	if not nester[i]["offen"] or nester[i]["art"] != "" or not hat_brutstation():
 		return
 	if kiste.count(art) < 2:
 		ui.meldung("Du brauchst 2 Tiere derselben Art in der Kiste.")
@@ -630,7 +641,9 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 			elif welt.stand_bei(p) >= 0:
 				var stand: Dictionary = welt.staende[welt.stand_bei(p)]
 				var bau := TierDaten.bau_daten(stand["art"])
-				if bau.has("einnahme"):
+				if stand["art"] == "brut":
+					ui.zeige_brut()
+				elif bau.has("einnahme"):
 					ui.meldung("%s: +%d $ pro Gast, bisher %d $ verdient." % [bau["name"], bau["einnahme"], stand["verdient"]])
 				else:
 					ui.meldung("%s: macht Tiere in Gehegen daneben %d Punkte glücklicher." % [bau["name"], bau["deko"]])
@@ -643,14 +656,15 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 				karte_wechseln(TierDaten.KARTEN[aktive_karte]["eltern"])
 		"weg":
 			_weg_bauen(p)
-		"gehege", "essen", "merch":
-			_platzieren(modus, p)
 		"bauen":
 			_verschieben_tippen(p)
 		"abriss":
 			_abreissen(p)
 		"einsetzen":
 			_einsetzen(p)
+		_:
+			if modus in BAU_MODI:
+				_platzieren(modus, p)
 
 
 func _weg_bauen(p: Vector2i) -> void:
@@ -671,6 +685,9 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 	if level < int(bau["level"]):
 		ui.meldung("%s gibt es ab Zoo-Level %d." % [bau["name"], bau["level"]])
 		return
+	if bau_id == "brut" and hat_brutstation():
+		ui.meldung("Du hast schon eine Brutstation. Im Baumenü kannst du sie verschieben.")
+		return
 	if welt.vorschau_an and welt.vorschau_ok and welt.vorschau_rect.has_point(p):
 		if geld < preis:
 			ui.meldung("Nicht genug Geld! %s kostet %d $." % [bau["name"], preis])
@@ -686,6 +703,8 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 		geld -= preis
 		if bau.has("deko"):
 			ui.meldung("%s gebaut! Tiere in Gehegen daneben werden glücklicher." % bau["name"])
+		elif bau_id == "brut":
+			ui.meldung("Brutstation gebaut! Tippe sie an, um Tierpaare ins Nest zu setzen.")
 		elif not welt.rect_am_weg(welt.vorschau_rect):
 			ui.meldung("%s gebaut! Jetzt fehlt noch ein Weg daneben." % bau["name"])
 		elif bau_id == "gehege":
