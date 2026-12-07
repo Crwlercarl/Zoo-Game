@@ -26,8 +26,7 @@ var geld := START_GELD
 var kiste: Array = [] # gefangene Tiere, die noch kein Gehege haben
 var entdeckt := {} # alle Arten, die man schon einmal gefangen hat
 var gaeste_gesamt := 0
-# Brutstation: jedes Nest hat "offen" (gekauft), "art" (Tierpaar oder "") und "rest" (Sekunden bis zum Baby)
-var nester: Array = []
+var _brut_erstattung := "" # Meldung, wenn eine alte Brutstation umgebaut wurde
 # Expeditionen
 var serie := 0 # Fänge in Folge
 var koeder := 0
@@ -99,15 +98,17 @@ func _ready() -> void:
 	karte_wechseln(aktive_karte, false)
 	if erster_start:
 		ui.zeige_hilfe()
+	elif _brut_erstattung != "":
+		ui.meldung(_brut_erstattung, 8.0)
+		speichern()
 	ui.aktualisieren()
 
 
 func _neu_anlegen() -> void:
 	geld = START_GELD
-	kiste = ["kaninchen", "ziege"]
-	entdeckt = {"kaninchen": true, "ziege": true}
+	kiste = ["kaninchen|m", "kaninchen|w"]
+	entdeckt = {"kaninchen": true}
 	gaeste_gesamt = 0
-	nester = _neue_nester()
 	serie = 0
 	koeder = 0
 	netze = 0
@@ -176,17 +177,11 @@ func _process(delta: float) -> void:
 						w.fuettern(nummer)
 		auftrag_zustand("gaeste", gaeste_jetzt)
 		auftrag_zustand("beliebt", beliebtheit_gesamt())
-	# Brutstation: Babys kommen in die Kiste
-	for nest in nester:
-		if nest["art"] == "":
-			continue
-		# Glückliche Tiere im Zoo vermehren sich schneller (bis doppelt so schnell)
-		nest["rest"] -= delta * brut_tempo()
-		if nest["rest"] <= 0.0:
-			nest["rest"] = TierDaten.brutzeit_von(nest["art"])
-			kiste.append(TierDaten.basis(nest["art"]))
-			auftrag_ereignis("babys", 1)
-			ui.meldung("Ein Baby ist geboren: %s! Es wartet in der Kiste." % TierDaten.name_von(nest["art"]), 4.0)
+	# Brut-Anbau: Paare bekommen Babys, die Mama zieht sie groß
+	for i in welten.size():
+		for nummer in welten[i].gehege:
+			for e in welten[i].brut_schritt(nummer, delta):
+				_brut_ereignis(e, i)
 	# Automatisch speichern
 	_speicher_timer += delta
 	if _speicher_timer > 15.0:
@@ -397,6 +392,9 @@ func tier_verkaufen(art: String, anzahl := 1) -> void:
 
 ## Holt ein Tier aus dem Gehege. Verkauft es sofort oder legt es in die Kiste.
 func tier_aus_gehege(nummer: int, index: int, verkaufen: bool) -> void:
+	if welt.tier_beschaeftigt(nummer, index):
+		ui.meldung("Die Mama bleibt im Brut-Anbau, bis ihre Jungen groß sind.")
+		return
 	var art: String = welt.tier_entfernen(nummer, index)
 	if art == "":
 		return
@@ -465,9 +463,6 @@ func sterne() -> int:
 	return clampi(roundi(durchschnitt_glueck() / 20.0), 0, 5)
 
 
-## Brutstation: bei glücklichen Tieren bis doppelt so schnell.
-func brut_tempo() -> float:
-	return 1.0 + durchschnitt_glueck() / 100.0
 
 
 # ---------------------------------------------------------------- Zoo-Level
@@ -512,7 +507,7 @@ func _neuer_auftrag(typ: String) -> Dictionary:
 			text = "Setze %d Tiere in Gehege"
 		"babys":
 			ziel = 1 + l / 3
-			text = "Bekomme %d Babys in der Brutstation"
+			text = "Bekomme %d Babys im Brut-Anbau" if ziel > 1 else "Bekomme %d Baby im Brut-Anbau"
 		"verkaufen":
 			ziel = 2 + l / 4
 			text = "Verkaufe %d Tiere"
@@ -585,58 +580,48 @@ func auftrag_abholen(i: int) -> void:
 	speichern()
 
 
-# ---------------------------------------------------------------- Brutstation
+# ---------------------------------------------------------------- Brut-Anbau
 
-func _neue_nester() -> Array:
-	var liste := []
-	for i in TierDaten.NEST_PREISE.size():
-		liste.append({"offen": i == 0, "art": "", "rest": 0.0})
-	return liste
-
-
-func nest_freischalten(i: int) -> void:
-	if level < TierDaten.NEST_LEVEL[i]:
-		ui.meldung("Nest %d gibt es ab Zoo-Level %d." % [i + 1, TierDaten.NEST_LEVEL[i]])
+## Baut einen Brut-Anbau an ein Gehege auf der aktuellen Karte.
+func brut_anbau_bauen(nummer: int) -> void:
+	var bau := TierDaten.bau_daten("brut")
+	if welt.gehege[nummer]["brut"]:
+		ui.meldung("Dieses Gehege hat schon einen Brut-Anbau.")
 		return
-	var preis: int = TierDaten.NEST_PREISE[i]
-	if geld < preis:
-		ui.meldung("Ein weiteres Nest kostet %d $." % preis)
+	if level < int(bau["level"]):
+		ui.meldung("Den Brut-Anbau gibt es ab Zoo-Level %d." % bau["level"])
 		return
-	geld -= preis
-	nester[i]["offen"] = true
+	if geld < int(bau["preis"]):
+		ui.meldung("Der Brut-Anbau kostet %d $." % bau["preis"])
+		return
+	geld -= int(bau["preis"])
+	welt.gehege[nummer]["brut"] = true
+	# Tiere, die in der Ecke stehen, machen Platz
+	for tier in welt.gehege[nummer]["tiere"]:
+		if welt.brut_rect(nummer).grow(14).has_point(tier["pos"]):
+			tier["ziel"] = welt._zufallspunkt_fuer(nummer)
+			tier["warte"] = 0.0
+	ui.meldung("Brut-Anbau gebaut! Ein Männchen und ein Weibchen derselben Art bekommen hier Babys,\nwenn sie mindestens %d %% glücklich sind." % TierDaten.BRUT_GLUECK, 6.0)
 	speichern()
 
 
-## Gibt es irgendwo im Zoo eine Brutstation?
-func hat_brutstation() -> bool:
-	for w in welten:
-		for s in w.staende.values():
-			if s["art"] == "brut":
-				return true
-	return false
-
-
-func brut_starten(i: int, art: String) -> void:
-	if not nester[i]["offen"] or nester[i]["art"] != "" or not hat_brutstation():
-		return
-	if kiste.count(art) < 2:
-		ui.meldung("Du brauchst 2 Tiere derselben Art in der Kiste.")
-		return
-	kiste.erase(art)
-	kiste.erase(art)
-	nester[i]["art"] = art
-	nester[i]["rest"] = TierDaten.brutzeit_von(art)
-	speichern()
-
-
-func brut_beenden(i: int) -> void:
-	var art: String = nester[i]["art"]
-	if art == "":
-		return
-	kiste.append(art)
-	kiste.append(art)
-	nester[i]["art"] = ""
-	speichern()
+func _brut_ereignis(e: Dictionary, karte: int) -> void:
+	var name := TierDaten.name_von(e["art"])
+	var wo := "" if karte == aktive_karte else " (%s)" % TierDaten.KARTEN[karte]["name"]
+	match e["typ"]:
+		"schwanger":
+			ui.meldung("%s ist schwanger%s! Sie geht in den Brut-Anbau." % [name, wo], 4.0)
+		"geboren":
+			var wie: String = ["ein Baby", "Zwillinge", "Drillinge"][clampi(e["anzahl"] - 1, 0, 2)]
+			ui.meldung("%s hat %s bekommen%s!" % [name, wie, wo], 4.5)
+			auftrag_ereignis("babys", e["anzahl"])
+			xp_bekommen(10 * e["anzahl"])
+		"gross":
+			kiste.append_array(e["babys"])
+			var anzahl: int = e["babys"].size()
+			ui.meldung(("Das Junge von %s ist groß und wartet in der Kiste%s." if anzahl == 1 else
+				"Die %d Jungen von %s sind groß und warten in der Kiste%s.") % ([name, wo] if anzahl == 1 else [anzahl, name, wo]), 5.0)
+			speichern()
 
 
 # ---------------------------------------------------------------- Aquariat
@@ -886,7 +871,7 @@ func _album_pruefen(b: int) -> String:
 		if not entdeckt.has(art):
 			return ""
 	album_belohnt[b] = true
-	var gold: String = liste[randi() % liste.size()] + "*g"
+	var gold: String = TierDaten.mit_geschlecht(liste[randi() % liste.size()] + "*g")
 	kiste.append(gold)
 	geld += ALBUM_BELOHNUNG
 	return gold
@@ -922,9 +907,7 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 			elif welt.stand_bei(p) >= 0:
 				var stand: Dictionary = welt.staende[welt.stand_bei(p)]
 				var bau := TierDaten.bau_daten(stand["art"])
-				if stand["art"] == "brut":
-					ui.zeige_brut()
-				elif stand["art"] == "aquariat":
+				if stand["art"] == "aquariat":
 					ui.zeige_aquariat(welt.stand_bei(p))
 				elif bau.has("einnahme"):
 					ui.meldung("%s: +%d $ pro Gast, bisher %d $ verdient." % [bau["name"], bau["einnahme"], stand["verdient"]])
@@ -968,8 +951,13 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 	if level < int(bau["level"]):
 		ui.meldung("%s gibt es ab Zoo-Level %d." % [bau["name"], bau["level"]])
 		return
-	if bau_id == "brut" and hat_brutstation():
-		ui.meldung("Du hast schon eine Brutstation. Im Baumenü kannst du sie verschieben.")
+	if bau_id == "brut":
+		# Der Brut-Anbau wird an ein Gehege angebaut: einfach auf das Gehege tippen
+		var g: int = welt.gehege_bei(p)
+		if g < 0:
+			ui.meldung("Tippe auf ein Gehege, an das der Brut-Anbau soll.")
+		else:
+			brut_anbau_bauen(g)
 		return
 	if welt.vorschau_an and welt.vorschau_ok and welt.vorschau_rect.has_point(p):
 		if geld < preis:
@@ -986,8 +974,6 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 		geld -= preis
 		if bau.has("deko"):
 			ui.meldung("%s gebaut! Tiere in Gehegen daneben werden glücklicher." % bau["name"])
-		elif bau_id == "brut":
-			ui.meldung("Brutstation gebaut! Tippe sie an, um Tierpaare ins Nest zu setzen.")
 		elif bau_id == "aquariat" and welt.rect_am_weg(welt.vorschau_rect):
 			ui.meldung("Aquariat gebaut! Tippe es an, um hineinzugehen. Fische fängst du beim Angeln (Expedition).", 5.0)
 		elif not welt.rect_am_weg(welt.vorschau_rect):
@@ -1203,7 +1189,6 @@ func speichern() -> void:
 		"entdeckt": entdeckt.keys(),
 		"gaeste_gesamt": gaeste_gesamt,
 		"karten": [],
-		"nester": nester,
 		"serie": serie,
 		"koeder": koeder,
 		"netze": netze,
@@ -1238,6 +1223,7 @@ func laden() -> bool:
 	gaeste_gesamt = int(daten.get("gaeste_gesamt", 0))
 	kiste = []
 	for art in daten.get("kiste", []):
+		art = TierDaten.mit_geschlecht(str(art)) # alte Tiere bekommen ein Geschlecht
 		if TierDaten.gueltig(art):
 			kiste.append(art)
 	entdeckt = {}
@@ -1272,15 +1258,31 @@ func laden() -> bool:
 			auftraege.append({"typ": a["typ"], "text": str(a.get("text", "")), "ziel": int(a.get("ziel", 1)),
 				"stand": int(a.get("stand", 0)), "geld": int(a.get("geld", 100)), "xp": int(a.get("xp", 40))})
 	var alter_spielstand: bool = not daten.has("level")
-	nester = _neue_nester()
-	var gespeicherte_nester: Array = daten.get("nester", [])
-	for i in min(nester.size(), gespeicherte_nester.size()):
-		var n: Dictionary = gespeicherte_nester[i]
-		nester[i]["offen"] = i == 0 or bool(n.get("offen", false))
-		var art: String = str(n.get("art", ""))
-		if TierDaten.gueltig(art):
-			nester[i]["art"] = art
-			nester[i]["rest"] = float(n.get("rest", TierDaten.brutzeit_von(art)))
+	# Die alte Brutstation gibt es nicht mehr: Geld zurück, Tiere aus den Nestern in die Kiste
+	var erstattung := 0
+	for w in welten:
+		erstattung += w.entfernte_brutstationen * int(TierDaten.bau_daten("brut")["preis"])
+	var alte_nester: Array = daten.get("nester", [])
+	for i in min(alte_nester.size(), TierDaten.ALTE_NEST_PREISE.size()):
+		var n = alte_nester[i]
+		if not n is Dictionary:
+			continue
+		if bool(n.get("offen", false)):
+			erstattung += TierDaten.ALTE_NEST_PREISE[i]
+		var paar := str(n.get("art", "")).get_slice("|", 0) # Variante (schimmernd/golden) bleibt erhalten
+		if paar != "" and TierDaten.gueltig(paar):
+			kiste.append(paar + "|m")
+			kiste.append(paar + "|w")
+	geld += erstattung
+	_brut_erstattung = ""
+	var hatte_paare := false
+	for n in alte_nester:
+		if n is Dictionary and str(n.get("art", "")) != "":
+			hatte_paare = true
+	if erstattung > 0 or hatte_paare:
+		_brut_erstattung = "Neu: Die Brutstation ist jetzt ein Brut-Anbau am Gehege! Du bekommst %d $ zurück.\nTiere aus den Nestern sind in der Kiste." % erstattung
+	elif not alte_nester.is_empty():
+		_brut_erstattung = "Neu: Männchen und Weibchen! Baue einen Brut-Anbau an ein Gehege,\ndann bekommen Paare dort Babys."
 	if alter_spielstand:
 		# Erfahrung für bisherige Erfolge nachträglich gutschreiben
 		var start_xp: int = gaeste_gesamt + entdeckt.size() * 50

@@ -17,11 +17,16 @@ const SELTENHEIT_GEWICHT := [60, 28, 10, 2]
 const SELTENHEIT_WERT := [2, 6, 15, 40]
 # Wie viel Geld ein Tier auf dem Markt bringt
 const SELTENHEIT_PREIS := [12, 45, 160, 650]
-# Wie viele Sekunden ein Tierpaar in der Brutstation für ein Baby braucht
-const BRUT_ZEIT := [30.0, 60.0, 120.0, 240.0]
-# Was die Nester der Brutstation kosten (das erste ist gratis)
-const NEST_PREISE := [0, 1000, 3000]
-const NEST_LEVEL := [1, 3, 5]
+# Brut-Anbau: So viele Sekunden dauert es (je Seltenheit), bis ein glückliches Paar
+# ein Baby erwartet, wie lange die Mama schwanger ist und wie lange sie die Jungen großzieht.
+const PAARUNG_ZEIT := [20.0, 35.0, 60.0, 100.0]
+const TRAG_ZEIT := [20.0, 35.0, 60.0, 100.0]
+const AUFZUCHT_ZEIT := [25.0, 45.0, 75.0, 120.0]
+const BRUT_GLUECK := 70 # so glücklich müssen die Tiere mindestens sein (in Prozent)
+const ZWILLINGE := 15 # Prozent Chance auf Zwillinge
+const DRILLINGE := 5 # Prozent Chance auf Drillinge
+# Was die alte Brutstation und ihre Nester gekostet haben (für die Erstattung alter Spielstände)
+const ALTE_NEST_PREISE := [0, 1000, 3000]
 # Wie schnell das Tier beim Fangen herumflitzt (Pixel pro Sekunde)
 const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
 
@@ -100,8 +105,8 @@ const BAUTEN := [
 		"text": "Gäste laufen auf Wegen. Wische, um viele auf einmal zu bauen."},
 	{"id": "gehege", "kategorie": "gehege", "name": "Gehege", "preis": 300, "groesse": 4, "level": 1,
 		"text": "Platz für 4 Tiere. Muss an einem Weg liegen."},
-	{"id": "brut", "kategorie": "spezial", "name": "Brutstation", "preis": 500, "groesse": 3, "level": 1,
-		"text": "Hier bekommen Tierpaare Babys. Antippen zum Öffnen. Nur eine pro Zoo."},
+	{"id": "brut", "kategorie": "spezial", "name": "Brut-Anbau", "preis": 500, "groesse": 1, "level": 1,
+		"text": "Wird an ein Gehege angebaut. Dort bekommen Tierpaare Babys und ziehen sie groß."},
 	{"id": "aquariat", "kategorie": "spezial", "name": "Aquariat", "preis": 1500, "groesse": 3, "level": 3,
 		"text": "Ein Haus voller Aquarien für deine Fische. Antippen zum Hineingehen. Muss an einem Weg liegen."},
 	{"id": "blumen", "kategorie": "deko", "name": "Blumenbeet", "preis": 50, "groesse": 1, "level": 1, "deko": 5,
@@ -154,9 +159,6 @@ static func freischaltungen(l: int) -> Array:
 		liste.append("Spielzeug")
 	if l == AUTOMAT_LEVEL:
 		liste.append("Futterautomat")
-	for i in NEST_LEVEL.size():
-		if NEST_LEVEL[i] == l and i > 0:
-			liste.append("Nest %d" % (i + 1))
 	if l == FischDaten.ANGEL_LEVEL:
 		liste.append("Angeln")
 	for i in range(FischDaten.BECKEN_START, FischDaten.BECKEN_MAX):
@@ -175,20 +177,48 @@ static func bau_daten(id: String) -> Dictionary:
 # ---------------------------------------------------------------- Varianten
 # Ein Tier wird als Text gespeichert, z.B. "loewe". Besondere Tiere bekommen
 # ein Anhängsel: "loewe*s" = schimmernd, "loewe*g" = golden.
+# Das Geschlecht steht ganz hinten: "loewe|m" = Männchen, "loewe*s|w" = schimmerndes Weibchen.
 const SCHIMMER_CHANCE := 40 # 1 von 40 Tieren schimmert
 const VARIANTE_FAKTOR := {"": 1, "s": 4, "g": 6} # so viel mehr Gäste und Geld
 
 
 static func basis(art: String) -> String:
-	return art.get_slice("*", 0)
+	return art.get_slice("|", 0).get_slice("*", 0)
 
 
 static func variante(art: String) -> String:
-	return art.get_slice("*", 1) if "*" in art else ""
+	var ohne := art.get_slice("|", 0)
+	return ohne.get_slice("*", 1) if "*" in ohne else ""
+
+
+## "m" = Männchen, "w" = Weibchen, "" = unbekannt (z.B. die Tier-Statue).
+static func geschlecht(art: String) -> String:
+	return art.get_slice("|", 1) if "|" in art else ""
+
+
+static func geschlecht_name(art: String) -> String:
+	match geschlecht(art):
+		"m":
+			return "Männchen"
+		"w":
+			return "Weibchen"
+	return ""
+
+
+## Gibt dem Tier ein zufälliges Geschlecht, falls es noch keins hat.
+static func mit_geschlecht(art: String) -> String:
+	if geschlecht(art) != "":
+		return art
+	return art.get_slice("|", 0) + ("|m" if randi() % 2 == 0 else "|w")
+
+
+## Gleiche Art (Löwe und Löwe), egal ob schimmernd oder golden.
+static func gleiche_art(a: String, b: String) -> bool:
+	return basis(a) == basis(b)
 
 
 static func gueltig(art: String) -> bool:
-	return TIERE.has(basis(art)) and VARIANTE_FAKTOR.has(variante(art))
+	return TIERE.has(basis(art)) and VARIANTE_FAKTOR.has(variante(art)) and geschlecht(art) in ["", "m", "w"]
 
 
 static func groesse_von(art: String) -> float:
@@ -226,8 +256,26 @@ static func preis_von(art: String) -> int:
 	return SELTENHEIT_PREIS[seltenheit_von(art)] * VARIANTE_FAKTOR[variante(art)]
 
 
-static func brutzeit_von(art: String) -> float:
-	return BRUT_ZEIT[seltenheit_von(art)]
+static func paarung_zeit(art: String) -> float:
+	return PAARUNG_ZEIT[seltenheit_von(art)]
+
+
+static func trag_zeit(art: String) -> float:
+	return TRAG_ZEIT[seltenheit_von(art)]
+
+
+static func aufzucht_zeit(art: String) -> float:
+	return AUFZUCHT_ZEIT[seltenheit_von(art)]
+
+
+## Wie viele Babys? Meistens 1, manchmal Zwillinge, selten Drillinge.
+static func wurf_groesse() -> int:
+	var wurf := randi() % 100
+	if wurf < DRILLINGE:
+		return 3
+	if wurf < DRILLINGE + ZWILLINGE:
+		return 2
+	return 1
 
 
 static func wert_von(art: String) -> int:
@@ -262,11 +310,11 @@ static func zufallstier(gebiet_index: int, bonus := 1.0, min_stufe := 0, schimme
 	var ergebnis: String = liste[randi() % liste.size()] if passend.is_empty() else passend[randi() % passend.size()]
 	if randi() % schimmer_chance == 0:
 		ergebnis += "*s"
-	return ergebnis
+	return mit_geschlecht(ergebnis)
 
 
 ## Zeichnet ein Tier. Schimmernde und goldene Tiere bekommen Glanz und Funkeln.
-static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool) -> void:
+static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool, mit_zeichen := true) -> void:
 	var b := basis(art)
 	var v := variante(art)
 	var g: float = TIERE[b]["groesse"] * skala
@@ -316,6 +364,33 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 		var w := 6.0 * g
 		ziel.draw_colored_polygon(PackedVector2Array([k + Vector2(-w, 0), k + Vector2(-w, -w * 0.9), k + Vector2(-w * 0.4, -w * 0.4),
 			k + Vector2(0, -w * 1.1), k + Vector2(w * 0.4, -w * 0.4), k + Vector2(w, -w * 0.9), k + Vector2(w, 0)]), Color(1.0, 0.8, 0.1))
+	if mit_zeichen:
+		zeichne_geschlecht(ziel, pos + Vector2(15.0, -20.0) * skala, skala, geschlecht(art))
+
+
+## Kleines Zeichen: blau mit Pfeil = Männchen, rosa mit Kreuz = Weibchen.
+static func zeichne_geschlecht(ziel: CanvasItem, m: Vector2, skala: float, gs: String) -> void:
+	if gs == "":
+		return
+	var r: float = max(4.5, 4.5 * skala)
+	var farbe := Color(0.25, 0.55, 1.0) if gs == "m" else Color(1.0, 0.4, 0.7)
+	var dicke: float = max(1.2, r * 0.22)
+	ziel.draw_circle(m, r + dicke, Color.WHITE)
+	ziel.draw_circle(m, r, farbe)
+	if r < 6.0:
+		return
+	# Das Zeichen in Weiß: kleiner Kreis mit Pfeil oder Kreuz
+	var k := m + (Vector2(-r * 0.12, r * 0.12) if gs == "m" else Vector2(0, -r * 0.15))
+	ziel.draw_arc(k, r * 0.32, 0, TAU, 12, Color.WHITE, dicke)
+	if gs == "m":
+		var a := k + Vector2(r * 0.23, -r * 0.23)
+		var b := k + Vector2(r * 0.6, -r * 0.6)
+		ziel.draw_line(a, b, Color.WHITE, dicke)
+		ziel.draw_line(b, b + Vector2(-r * 0.3, 0), Color.WHITE, dicke)
+		ziel.draw_line(b, b + Vector2(0, r * 0.3), Color.WHITE, dicke)
+	else:
+		ziel.draw_line(k + Vector2(0, r * 0.32), k + Vector2(0, r * 0.8), Color.WHITE, dicke)
+		ziel.draw_line(k + Vector2(-r * 0.22, r * 0.58), k + Vector2(r * 0.22, r * 0.58), Color.WHITE, dicke)
 
 
 ## Einfaches Platzhalter-Tier (Körper, Kopf, Ohren, Augen).

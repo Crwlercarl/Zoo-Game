@@ -26,10 +26,10 @@ var _wisch_start := 0.0
 var _wisch_scroll := 0
 var markt_fenster: Control
 var markt_liste: VBoxContainer
-var brut_fenster: Control
-var brut_liste: VBoxContainer
-var brut_anzeigen: Array = [] # [Nest-Nummer, ProgressBar, Label] zum Aktualisieren
-var _brut_stand := "" # merkt sich, ob sich in der Brutstation etwas geändert hat
+var info_nummer := -1 # welches Gehege im Gehege-Fenster gezeigt wird
+var info_brut_text: Label
+var info_brut_balken: ProgressBar
+var _info_stand := "" # merkt sich, ob sich im Gehege etwas geändert hat
 var karten_fenster: Control
 var karten_raster: GridContainer
 var hinweis_label: Label
@@ -141,7 +141,6 @@ func _ready() -> void:
 	_baue_karten()
 	_baue_markt()
 	_baue_auftraege()
-	_baue_brut()
 	_baue_kiste()
 	_baue_album()
 	_baue_info()
@@ -330,7 +329,6 @@ func _baue_untere_leiste() -> void:
 	kiste_knopf.custom_minimum_size = Vector2(90, 76)
 	reihe.add_child(kiste_knopf)
 	reihe.add_child(_knopf("Markt", func(): _oeffne(markt_fenster)))
-	reihe.add_child(_knopf("Brut-\nstation", zeige_brut))
 	auftraege_knopf = _knopf("Aufträge", func(): _oeffne(auftraege_fenster))
 	reihe.add_child(auftraege_knopf)
 	reihe.add_child(_knopf("Album", func(): _oeffne(album_fenster)))
@@ -846,7 +844,7 @@ func markt_neu_fuellen() -> void:
 		reihe.add_theme_constant_override("separation", 12)
 		reihe.add_child(_tier_bild(art, Vector2(80, 64), 1.5))
 		var s := TierDaten.seltenheit_von(art)
-		var text := _label("%s  x%d\n%s, je %d $" % [TierDaten.name_von(art), anzahl[art], TierDaten.SELTENHEIT_NAMEN[s], TierDaten.preis_von(art)])
+		var text := _label("%s, %s  x%d\n%s, je %d $" % [TierDaten.name_von(art), TierDaten.geschlecht_name(art), anzahl[art], TierDaten.SELTENHEIT_NAMEN[s], TierDaten.preis_von(art)])
 		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reihe.add_child(text)
@@ -895,120 +893,6 @@ func _markt_fische() -> void:
 		markt_liste.add_child(reihe)
 
 
-func _baue_brut() -> void:
-	var teile := _fenster("Brutstation")
-	brut_fenster = teile[0]
-	var inhalt: VBoxContainer = teile[1]
-	inhalt.add_child(_label("Setze 2 Tiere derselben Art aus der Kiste in ein Nest.\nSie bekommen immer wieder Babys, die in deine Kiste kommen.", 20))
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(820, 400)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	inhalt.add_child(scroll)
-	brut_liste = VBoxContainer.new()
-	brut_liste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	brut_liste.add_theme_constant_override("separation", 14)
-	scroll.add_child(brut_liste)
-
-
-func _brut_zustand() -> String:
-	return JSON.stringify([spiel.kiste.size(), spiel.geld >= 1000, spiel.geld >= 3000,
-		spiel.nester.map(func(n): return [n["offen"], n["art"]])])
-
-
-func brut_neu_fuellen() -> void:
-	_brut_stand = _brut_zustand()
-	brut_anzeigen.clear()
-	for kind in brut_liste.get_children():
-		kind.queue_free()
-	# Welche Paare gibt es in der Kiste?
-	var anzahl := {}
-	for art in spiel.kiste:
-		anzahl[art] = anzahl.get(art, 0) + 1
-	var paare: Array = []
-	for art in anzahl:
-		if anzahl[art] >= 2:
-			paare.append(art)
-	for i in spiel.nester.size():
-		var nest: Dictionary = spiel.nester[i]
-		var kasten := PanelContainer.new()
-		var stil := StyleBoxFlat.new()
-		stil.bg_color = Color(0.2, 0.28, 0.22)
-		stil.set_corner_radius_all(12)
-		stil.set_content_margin_all(12)
-		kasten.add_theme_stylebox_override("panel", stil)
-		brut_liste.add_child(kasten)
-		var spalte := VBoxContainer.new()
-		kasten.add_child(spalte)
-		var nr: int = i
-		if not nest["offen"]:
-			var reihe := HBoxContainer.new()
-			spalte.add_child(reihe)
-			var l := _label("Nest %d  –  noch gesperrt" % (i + 1))
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			reihe.add_child(l)
-			var preis: int = TierDaten.NEST_PREISE[i]
-			var b := _knopf("Kaufen: %d $" % preis, func():
-				spiel.nest_freischalten(nr)
-				brut_neu_fuellen())
-			b.custom_minimum_size = Vector2(220, 56)
-			b.disabled = spiel.geld < preis or (i > 0 and not spiel.nester[i - 1]["offen"]) or spiel.level < TierDaten.NEST_LEVEL[i]
-			if spiel.level < TierDaten.NEST_LEVEL[i]:
-				b.text = "Ab Zoo-Level %d" % TierDaten.NEST_LEVEL[i]
-			reihe.add_child(b)
-		elif nest["art"] != "":
-			var art: String = nest["art"]
-			var reihe := HBoxContainer.new()
-			reihe.add_theme_constant_override("separation", 12)
-			spalte.add_child(reihe)
-			reihe.add_child(_tier_bild(art, Vector2(70, 60), 1.3))
-			reihe.add_child(_tier_bild(art, Vector2(70, 60), 1.3))
-			var info := VBoxContainer.new()
-			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			reihe.add_child(info)
-			info.add_child(_label("Nest %d: %s-Paar" % [i + 1, TierDaten.name_von(art)]))
-			var balken := ProgressBar.new()
-			balken.custom_minimum_size = Vector2(300, 22)
-			balken.show_percentage = false
-			balken.max_value = TierDaten.brutzeit_von(art)
-			info.add_child(balken)
-			var zeit := _label("", 18)
-			info.add_child(zeit)
-			brut_anzeigen.append([nr, balken, zeit])
-			var zurueck := _knopf("Paar zurück\nin die Kiste", func():
-				spiel.brut_beenden(nr)
-				brut_neu_fuellen())
-			zurueck.custom_minimum_size = Vector2(200, 64)
-			reihe.add_child(zurueck)
-		else:
-			spalte.add_child(_label("Nest %d  –  frei" % (i + 1)))
-			if paare.is_empty():
-				spalte.add_child(_label("Du hast kein Paar in der Kiste. Fange 2 Tiere derselben Art\noder hole sie über das Gehege in die Kiste.", 18))
-			else:
-				var raster := GridContainer.new()
-				raster.columns = 3
-				raster.add_theme_constant_override("h_separation", 8)
-				raster.add_theme_constant_override("v_separation", 8)
-				spalte.add_child(raster)
-				for art in paare:
-					var art_kopie: String = art
-					var b := _knopf("%s (%d)" % [TierDaten.name_von(art), anzahl[art]], func():
-						spiel.brut_starten(nr, art_kopie)
-						brut_neu_fuellen())
-					b.custom_minimum_size = Vector2(250, 56)
-					raster.add_child(b)
-	_brut_anzeigen_aktualisieren()
-
-
-func _brut_anzeigen_aktualisieren() -> void:
-	for eintrag in brut_anzeigen:
-		var nest: Dictionary = spiel.nester[eintrag[0]]
-		if nest["art"] == "":
-			continue
-		var gesamt: float = TierDaten.brutzeit_von(nest["art"])
-		eintrag[1].value = gesamt - nest["rest"]
-		eintrag[2].text = "Nächstes Baby in %d Sekunden" % ceili(nest["rest"])
-
-
 func _baue_kiste() -> void:
 	var teile := _fenster("Transportkiste")
 	kiste_fenster = teile[0]
@@ -1035,7 +919,7 @@ func kiste_neu_fuellen() -> void:
 		reihe.add_theme_constant_override("separation", 16)
 		reihe.add_child(_tier_bild(art, Vector2(90, 70), 1.6))
 		var s := TierDaten.seltenheit_von(art)
-		var text := _label("%s  (%s)\nLebt in: %s" % [TierDaten.name_von(art), TierDaten.SELTENHEIT_NAMEN[s], TierDaten.biom_name(art)])
+		var text := _label("%s, %s  (%s)\nLebt in: %s" % [TierDaten.name_von(art), TierDaten.geschlecht_name(art), TierDaten.SELTENHEIT_NAMEN[s], TierDaten.biom_name(art)])
 		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reihe.add_child(text)
@@ -1136,6 +1020,8 @@ func _baue_info() -> void:
 func zeige_gehege_info(nummer: int) -> void:
 	var welt = spiel.welt
 	var tiere: Array = welt.gehege[nummer]["tiere"]
+	info_nummer = nummer
+	_info_stand = _info_zustand()
 	for kind in info_liste.get_children().slice(1):
 		kind.queue_free()
 	info_titel.text = "Gehege: %d von %d Plätzen belegt" % [tiere.size(), welt.GEHEGE_PLAETZE]
@@ -1143,6 +1029,36 @@ func zeige_gehege_info(nummer: int) -> void:
 		var warnung := _label("Kein Weg führt hierher! Baue einen Weg bis an den Zaun,\ndamit Gäste die Tiere sehen können.", 20)
 		warnung.add_theme_color_override("font_color", Color(1, 0.5, 0.4))
 		info_liste.add_child(warnung)
+	# Brut-Anbau
+	var brut_reihe := HBoxContainer.new()
+	brut_reihe.add_theme_constant_override("separation", 12)
+	info_liste.add_child(brut_reihe)
+	if welt.gehege[nummer]["brut"]:
+		var brut_spalte := VBoxContainer.new()
+		brut_spalte.add_theme_constant_override("separation", 4)
+		brut_reihe.add_child(brut_spalte)
+		var kopf := _label("Brut-Anbau", 20)
+		kopf.add_theme_color_override("font_color", Color(1.0, 0.6, 0.75))
+		brut_spalte.add_child(kopf)
+		info_brut_text = _label("", 18)
+		info_brut_text.custom_minimum_size.x = 700
+		info_brut_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		brut_spalte.add_child(info_brut_text)
+		info_brut_balken = ProgressBar.new()
+		info_brut_balken.custom_minimum_size = Vector2(700, 16)
+		info_brut_balken.show_percentage = false
+		info_brut_balken.max_value = 1.0
+		brut_spalte.add_child(info_brut_balken)
+		_gehege_info_aktualisieren()
+	else:
+		var bau := TierDaten.bau_daten("brut")
+		var anbauen := _knopf("Brut-Anbau\n%d $" % bau["preis"], func():
+			spiel.brut_anbau_bauen(nummer)
+			zeige_gehege_info(nummer))
+		anbauen.custom_minimum_size = Vector2(190, 60)
+		anbauen.disabled = spiel.geld < int(bau["preis"]) or spiel.level < int(bau["level"])
+		brut_reihe.add_child(anbauen)
+		brut_reihe.add_child(_label("Mit einem Brut-Anbau bekommen Männchen und\nWeibchen derselben Art hier Babys.", 17))
 	if tiere.is_empty():
 		info_liste.add_child(_label("Noch leer. Setze Tiere aus der Kiste hier ein."))
 	else:
@@ -1189,20 +1105,29 @@ func zeige_gehege_info(nummer: int) -> void:
 		reihe.add_theme_constant_override("separation", 10)
 		reihe.add_child(_tier_bild(tier["art"], Vector2(80, 60), 1.4))
 		var s := TierDaten.seltenheit_von(tier["art"])
-		var text := _label("%s\n%s, lockt +%d" % [TierDaten.name_von(tier["art"]), TierDaten.SELTENHEIT_NAMEN[s], TierDaten.SELTENHEIT_WERT[s]], 20)
-		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
-		text.custom_minimum_size = Vector2(250, 0)
+		var zweite := "%s, lockt +%d" % [TierDaten.SELTENHEIT_NAMEN[s], TierDaten.wert_von(tier["art"])]
+		match tier["phase"]:
+			"schwanger":
+				zweite = "Ist schwanger!"
+			"aufzucht":
+				zweite = "Zieht %d %s groß" % [tier["babys"].size(), "Junges" if tier["babys"].size() == 1 else "Junge"]
+		var text := _label("%s, %s\n%s" % [TierDaten.name_von(tier["art"]), TierDaten.geschlecht_name(tier["art"]), zweite], 20)
+		text.add_theme_color_override("font_color", Color(1.0, 0.6, 0.75) if tier["phase"] != "" else TierDaten.SELTENHEIT_FARBEN[s])
+		text.custom_minimum_size = Vector2(300, 0)
 		reihe.add_child(text)
 		var index: int = i
+		var beschaeftigt: bool = tier["phase"] != ""
 		var raus := _knopf("In die Kiste", func():
 			spiel.tier_aus_gehege(nummer, index, false)
 			zeige_gehege_info(nummer))
 		raus.custom_minimum_size = Vector2(170, 56)
+		raus.disabled = beschaeftigt
 		reihe.add_child(raus)
 		var weg := _knopf("Verkaufen\n%d $" % TierDaten.preis_von(tier["art"]), func():
 			spiel.tier_aus_gehege(nummer, index, true)
 			zeige_gehege_info(nummer))
 		weg.custom_minimum_size = Vector2(150, 56)
+		weg.disabled = beschaeftigt
 		reihe.add_child(weg)
 		info_liste.add_child(reihe)
 	_oeffne(info_fenster)
@@ -1219,7 +1144,7 @@ func _baue_hilfe() -> void:
 		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
 		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
-		"7.  Im \"Markt\" verkaufst du Tiere. Baue eine Brutstation, dort bekommen Tierpaare Babys.\n" +
+		"7.  Im \"Markt\" verkaufst du Tiere. Baue einen Brut-Anbau ans Gehege: Dort bekommen Paare Babys.\n" +
 		"8.  Füttere deine Tiere (Gehege antippen). Spielzeug und Deko machen sie glücklicher.\n" +
 		"9.  Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n" +
 		"10. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
@@ -1246,14 +1171,6 @@ func _neu_gedrueckt() -> void:
 	neu_knopf.text = "Neues Spiel"
 	hilfe_fenster.visible = false
 	spiel.neues_spiel()
-
-
-## Die Brutstation öffnet sich nur, wenn sie im Zoo gebaut ist.
-func zeige_brut() -> void:
-	if not spiel.hat_brutstation():
-		meldung("Baue zuerst eine Brutstation. Du findest sie im Baumenü (500 $).")
-		return
-	_oeffne(brut_fenster)
 
 
 func zeige_hilfe() -> void:
@@ -1405,7 +1322,7 @@ func _ziel_getroffen() -> void:
 	var ergebnis: Dictionary = spiel.tier_gefangen(fang_art, fang_kontext)
 	var s := TierDaten.seltenheit_von(fang_art)
 	fang_titel.text = "Gefangen!"
-	var text := "Du hast gefangen: %s  –  %s" % [TierDaten.name_von(fang_art), TierDaten.SELTENHEIT_NAMEN[s]]
+	var text := "Du hast gefangen: %s (%s)  –  %s" % [TierDaten.name_von(fang_art), TierDaten.geschlecht_name(fang_art), TierDaten.SELTENHEIT_NAMEN[s]]
 	if TierDaten.variante(fang_art) == "s":
 		text += "\nEs schimmert! Lockt 4x so viele Gäste an."
 	if ergebnis["neu"]:
@@ -1452,11 +1369,8 @@ func _process(delta: float) -> void:
 		meldung_zeit -= delta
 		if meldung_zeit <= 0.0:
 			meldung_box.visible = false
-	if brut_fenster and brut_fenster.visible:
-		if _brut_zustand() != _brut_stand:
-			brut_neu_fuellen()
-		else:
-			_brut_anzeigen_aktualisieren()
+	if info_fenster.visible:
+		_gehege_info_aktualisieren()
 	_fenster_einpassen()
 	_leisten_anordnen()
 	if angel_phase != "":
@@ -1510,6 +1424,8 @@ func aktualisieren() -> void:
 			b.disabled = gesperrt
 			var groesse: int = daten["groesse"]
 			b.get_meta("info").text = ("ab Level %d" % bau_level[id]) if gesperrt else ("%d $  ·  %dx%d" % [daten["preis"], groesse, groesse])
+			if id == "brut" and not gesperrt:
+				b.get_meta("info").text = "%d $  ·  am Gehege" % daten["preis"]
 			b.get_meta("bild").queue_redraw()
 	if auftraege_fenster.visible and _auftraege_zustand() != _auftraege_stand:
 		auftraege_neu_fuellen()
@@ -1551,8 +1467,6 @@ func _oeffne(f: Control) -> void:
 		auftraege_neu_fuellen()
 	elif f == markt_fenster:
 		markt_neu_fuellen()
-	elif f == brut_fenster:
-		brut_neu_fuellen()
 	elif f == karten_fenster:
 		karten_neu_fuellen()
 	elif f == album_fenster:
@@ -1612,7 +1526,7 @@ func modus_anzeigen(modus: String) -> void:
 		"blumen", "bank", "brunnen", "statue":
 			hinweis_label.text = "Tippe neben ein Gehege. Nochmal tippen zum Bauen. Deko macht die Tiere glücklicher."
 		"brut":
-			hinweis_label.text = "Tippe auf eine freie Wiese (3x3). Nochmal tippen zum Bauen."
+			hinweis_label.text = "Tippe auf ein Gehege, um den Brut-Anbau anzubauen."
 		"aquariat":
 			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg (3x3). Nochmal tippen zum Bauen."
 		"ansehen":
@@ -2030,6 +1944,34 @@ func _zeichne_angeln() -> void:
 
 
 # ---------------------------------------------------------------- Aquariat
+
+## Merkt sich, was im Gehege los ist. Ändert sich etwas, wird das Fenster neu gebaut.
+func _info_zustand() -> String:
+	var welt = spiel.welt
+	if not welt.gehege.has(info_nummer):
+		return ""
+	var g: Dictionary = welt.gehege[info_nummer]
+	var teile: Array = [g["brut"], g["tiere"].size()]
+	for tier in g["tiere"]:
+		teile.append(tier["phase"])
+		teile.append(tier["babys"].size())
+	return JSON.stringify(teile)
+
+
+func _gehege_info_aktualisieren() -> void:
+	var welt = spiel.welt
+	if not welt.gehege.has(info_nummer):
+		info_fenster.visible = false
+		return
+	if _info_zustand() != _info_stand:
+		zeige_gehege_info(info_nummer)
+		return
+	if welt.gehege[info_nummer]["brut"] and is_instance_valid(info_brut_text):
+		var status: Dictionary = welt.brut_status(info_nummer)
+		info_brut_text.text = status["text"]
+		info_brut_balken.value = status["anteil"]
+		info_brut_balken.visible = status["anteil"] > 0.0
+
 
 ## Die Innenansicht: Man "betritt" das Aquariat und sieht alle Becken.
 func _baue_aquariat() -> void:

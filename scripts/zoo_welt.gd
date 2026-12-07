@@ -30,6 +30,7 @@ var biom := 0 # welche Karte (siehe TierDaten.KARTEN)
 var tore := {} # Vector2i -> Nummer der Nachbarkarte
 var freigeschaltet: Array = [true, false, false, false] # wird vom Hauptspiel gesetzt
 var regen := false # regnet (oder schneit) es gerade? Dann haben Gäste Schirme
+var entfernte_brutstationen := 0 # alte Brutstationen, die beim Laden entfernt wurden
 var _laternen: Array = [] # [Position, Richtung] der Laternen am Wegrand
 
 # Vorschau beim Gehegebau
@@ -318,7 +319,7 @@ func gehege_bauen(r: Rect2i) -> int:
 		return -1
 	var nummer := naechste_gehege_nummer
 	naechste_gehege_nummer += 1
-	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false}
+	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false, "brut": false, "paarung": 0.0}
 	_flaeche_setzen(r, GEHEGE, nummer)
 	queue_redraw()
 	return nummer
@@ -352,6 +353,7 @@ func abreissen(p: Vector2i) -> Dictionary:
 		var arten: Array = []
 		for tier in daten["tiere"]:
 			arten.append(tier["art"])
+			arten.append_array(tier["babys"]) # Babys aus dem Brut-Anbau kommen mit in die Kiste
 		gehege.erase(nummer)
 		queue_redraw()
 		return {"was": "gehege", "tiere": arten}
@@ -379,20 +381,41 @@ func freie_plaetze(nummer: int) -> int:
 func tier_einsetzen(nummer: int, art: String) -> bool:
 	if not gehege.has(nummer) or freie_plaetze(nummer) <= 0 or TierDaten.biom_von(art) != biom:
 		return false
-	var r: Rect2i = gehege[nummer]["rect"]
-	var pos := _zufallspunkt_in(r)
-	gehege[nummer]["tiere"].append({"art": art, "pos": pos, "ziel": pos, "warte": randf() * 2.0, "links": false})
+	var pos := _zufallspunkt_fuer(nummer)
+	gehege[nummer]["tiere"].append({"art": art, "pos": pos, "ziel": pos, "warte": randf() * 2.0, "links": false,
+		"phase": "", "rest": 0.0, "babys": []})
 	return true
+
+
+## Ist das Tier gerade schwanger oder zieht es Junge groß? Dann bleibt es im Brut-Anbau.
+func tier_beschaeftigt(nummer: int, index: int) -> bool:
+	var tiere: Array = gehege[nummer]["tiere"]
+	return index >= 0 and index < tiere.size() and tiere[index]["phase"] != ""
 
 
 ## Nimmt ein Tier aus dem Gehege und gibt seine Art zurück.
 func tier_entfernen(nummer: int, index: int) -> String:
 	var tiere: Array = gehege[nummer]["tiere"]
-	if index < 0 or index >= tiere.size():
+	if index < 0 or index >= tiere.size() or tiere[index]["phase"] != "":
 		return ""
 	var art: String = tiere[index]["art"]
 	tiere.remove_at(index)
 	return art
+
+
+## Ein Platz im Gehege, aber nicht im Brut-Anbau (dort ist nur die Mama).
+func _zufallspunkt_fuer(nummer: int) -> Vector2:
+	var r: Rect2i = gehege[nummer]["rect"]
+	var p := _zufallspunkt_in(r)
+	if gehege[nummer]["brut"]:
+		var ecke := brut_rect(nummer).grow(14)
+		for versuch in 8:
+			if not ecke.has_point(p):
+				break
+			p = _zufallspunkt_in(r)
+		if ecke.has_point(p):
+			p.x = ecke.end.x + 10.0
+	return p
 
 
 func _zufallspunkt_in(r: Rect2i) -> Vector2:
@@ -477,6 +500,126 @@ func aquariat_punkte() -> int:
 	return punkte + arten.size() * 3
 
 
+# ---------------------------------------------------------------- Brut-Anbau
+
+## Die Ecke des Geheges (in Pixeln), in der der Brut-Anbau steht.
+func brut_rect(nummer: int) -> Rect2:
+	var r: Rect2i = gehege[nummer]["rect"]
+	return Rect2(Vector2(r.position) * KACHEL + Vector2(8, 8), Vector2(118, 110))
+
+
+## Wo die Mama im Brut-Anbau herumläuft (etwas Platz für die Babys lassen).
+func _mama_platz(nummer: int) -> Rect2:
+	var b := brut_rect(nummer)
+	return Rect2(b.position + Vector2(34, 46), Vector2(b.size.x - 68, b.size.y - 76))
+
+
+## Welches Tier ist gerade im Brut-Anbau (schwanger oder mit Jungen)? -1 = keins.
+func brut_mutter(nummer: int) -> int:
+	var tiere: Array = gehege[nummer]["tiere"]
+	for i in tiere.size():
+		if tiere[i]["phase"] != "":
+			return i
+	return -1
+
+
+## Ein Weibchen, das ein Männchen derselben Art im Gehege hat. -1 = kein Paar.
+func brut_paar(nummer: int) -> int:
+	var tiere: Array = gehege[nummer]["tiere"]
+	for i in tiere.size():
+		if TierDaten.geschlecht(tiere[i]["art"]) != "w":
+			continue
+		for k in tiere.size():
+			if TierDaten.geschlecht(tiere[k]["art"]) == "m" and TierDaten.gleiche_art(tiere[i]["art"], tiere[k]["art"]):
+				return i
+	return -1
+
+
+func _baby_von(mutter: String) -> String:
+	var baby := TierDaten.basis(mutter)
+	# Schimmernde Mamas bekommen manchmal auch schimmernde Babys
+	if TierDaten.variante(mutter) != "" and randi() % 4 == 0:
+		baby += "*s"
+	return TierDaten.mit_geschlecht(baby)
+
+
+## Läuft jede Sekunde-Bruchteil: Paarung, Schwangerschaft und Aufzucht.
+## Gibt zurück, was passiert ist, z.B. [{"typ": "geboren", "art": ..., "anzahl": 2}].
+func brut_schritt(nummer: int, delta: float) -> Array:
+	var g: Dictionary = gehege[nummer]
+	var ereignisse: Array = []
+	if not g["brut"]:
+		return ereignisse
+	var m := brut_mutter(nummer)
+	if m >= 0:
+		var mama: Dictionary = g["tiere"][m]
+		mama["rest"] -= delta
+		if mama["rest"] <= 0.0:
+			if mama["phase"] == "schwanger":
+				var babys: Array = []
+				for i in TierDaten.wurf_groesse():
+					babys.append(_baby_von(mama["art"]))
+				mama["babys"] = babys
+				mama["phase"] = "aufzucht"
+				mama["rest"] = TierDaten.aufzucht_zeit(mama["art"])
+				ereignisse.append({"typ": "geboren", "art": mama["art"], "anzahl": babys.size()})
+			else:
+				ereignisse.append({"typ": "gross", "art": mama["art"], "babys": mama["babys"]})
+				mama["phase"] = ""
+				mama["babys"] = []
+				mama["rest"] = 0.0
+				mama["ziel"] = _zufallspunkt_fuer(nummer)
+		return ereignisse
+	var w := brut_paar(nummer)
+	if w < 0:
+		g["paarung"] = 0.0
+		return ereignisse
+	var gl := glueck(nummer)
+	if gl < TierDaten.BRUT_GLUECK:
+		return ereignisse
+	# Je glücklicher, desto schneller (1,2- bis 1,5-mal)
+	g["paarung"] += delta * (0.5 + gl / 100.0)
+	var weibchen: Dictionary = g["tiere"][w]
+	if g["paarung"] >= TierDaten.paarung_zeit(weibchen["art"]):
+		g["paarung"] = 0.0
+		weibchen["phase"] = "schwanger"
+		weibchen["rest"] = TierDaten.trag_zeit(weibchen["art"])
+		weibchen["warte"] = 0.0
+		var innen := _mama_platz(nummer)
+		weibchen["ziel"] = innen.get_center()
+		ereignisse.append({"typ": "schwanger", "art": weibchen["art"]})
+	return ereignisse
+
+
+## Was gerade im Brut-Anbau passiert, als Text und Fortschritt (0 bis 1).
+func brut_status(nummer: int) -> Dictionary:
+	var g: Dictionary = gehege[nummer]
+	if not g["brut"]:
+		return {"text": "", "anteil": 0.0}
+	var m := brut_mutter(nummer)
+	if m >= 0:
+		var mama: Dictionary = g["tiere"][m]
+		var name := TierDaten.name_von(mama["art"])
+		if mama["phase"] == "schwanger":
+			var gesamt := TierDaten.trag_zeit(mama["art"])
+			return {"text": "%s ist schwanger! Die Babys kommen in %d Sekunden." % [name, ceili(mama["rest"])],
+				"anteil": 1.0 - mama["rest"] / gesamt}
+		var gesamt := TierDaten.aufzucht_zeit(mama["art"])
+		var wie: String = ["ihr Baby", "ihre Zwillinge", "ihre Drillinge"][clampi(mama["babys"].size() - 1, 0, 2)]
+		return {"text": "%s zieht %s groß. Noch %d Sekunden, dann kommen sie in die Kiste." % [name, wie, ceili(mama["rest"])],
+			"anteil": 1.0 - mama["rest"] / gesamt}
+	var w := brut_paar(nummer)
+	if w < 0:
+		return {"text": "Wartet auf ein Paar: ein Männchen und ein Weibchen derselben Art.", "anteil": 0.0}
+	var gl := glueck(nummer)
+	if gl < TierDaten.BRUT_GLUECK:
+		return {"text": "Die Tiere sind nicht glücklich genug: %d %% von mindestens %d %%.\nFüttern, Spielzeug und Deko helfen." % [gl, TierDaten.BRUT_GLUECK],
+			"anteil": 0.0}
+	var gesamt := TierDaten.paarung_zeit(g["tiere"][w]["art"])
+	return {"text": "Ein %s-Paar hat sich verliebt. Bald gibt es Nachwuchs!" % TierDaten.TIERE[TierDaten.basis(g["tiere"][w]["art"])]["name"],
+		"anteil": g["paarung"] / gesamt}
+
+
 func anzahl_fische(nummer: int) -> int:
 	var n := 0
 	for becken in staende[nummer].get("becken", []):
@@ -554,7 +697,6 @@ func _process(delta: float) -> void:
 
 func _tiere_bewegen(delta: float) -> void:
 	for nummer in gehege:
-		var r: Rect2i = gehege[nummer]["rect"]
 		# Futter wird langsam aufgegessen
 		if not gehege[nummer]["tiere"].is_empty():
 			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta / TierDaten.FUTTER_DAUER)
@@ -565,8 +707,14 @@ func _tiere_bewegen(delta: float) -> void:
 			var pos: Vector2 = tier["pos"]
 			var ziel: Vector2 = tier["ziel"]
 			if pos.distance_to(ziel) < 2.0:
-				tier["ziel"] = _zufallspunkt_in(r)
-				tier["warte"] = randf_range(1.0, 4.0)
+				if tier["phase"] != "":
+					# Die Mama bleibt im Brut-Anbau
+					var innen := _mama_platz(nummer)
+					tier["ziel"] = innen.position + Vector2(randf() * innen.size.x, randf() * innen.size.y)
+					tier["warte"] = randf_range(2.0, 5.0)
+				else:
+					tier["ziel"] = _zufallspunkt_fuer(nummer)
+					tier["warte"] = randf_range(1.0, 4.0)
 				continue
 			tier["links"] = ziel.x < pos.x
 			tier["pos"] = pos.move_toward(ziel, 28.0 * delta)
@@ -633,7 +781,7 @@ func lichter() -> Array:
 		match stand["art"]:
 			"aquariat":
 				liste.append([m, 230.0, Color(0.3, 0.7, 1.0)])
-			"essen", "merch", "brut":
+			"essen", "merch":
 				liste.append([m, 120.0, Color(1.0, 0.7, 0.35)])
 			"brunnen":
 				liste.append([m, 90.0, Color(0.5, 0.8, 1.0)])
@@ -789,9 +937,6 @@ func _zeichne_stand(nummer: int) -> void:
 	if daten.has("deko"):
 		_zeichne_deko(stand["art"], pr)
 		return
-	if stand["art"] == "brut":
-		_zeichne_brutstation(pr)
-		return
 	if stand["art"] == "aquariat":
 		_zeichne_aquariat(pr, nummer)
 		return
@@ -810,41 +955,6 @@ func _zeichne_stand(nummer: int) -> void:
 	if not rect_am_weg(r):
 		draw_rect(Rect2(pr.position + Vector2(0, -26), Vector2(pr.size.x, 22)), Color(0.8, 0.1, 0.1, 0.9))
 		draw_string(_schrift, pr.position + Vector2(0, -9), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color.WHITE)
-
-
-## Ein kleines Stallhaus mit Herz-Schild und einem Nest voller Eier.
-func _zeichne_brutstation(pr: Rect2) -> void:
-	var w := pr.size.x
-	var h := pr.size.y
-	var o := pr.position
-	draw_rect(Rect2(o + Vector2(8, 10), pr.size), Color(0, 0, 0, 0.2))
-	# Wände und Dach
-	var wand := Rect2(o + Vector2(w * 0.08, h * 0.38), Vector2(w * 0.84, h * 0.58))
-	draw_rect(wand.grow(2), Color(0.35, 0.2, 0.12))
-	draw_rect(wand, Color(0.98, 0.9, 0.75))
-	for i in 4:
-		draw_line(wand.position + Vector2(0, wand.size.y * (0.25 + i * 0.22)), wand.position + Vector2(wand.size.x, wand.size.y * (0.25 + i * 0.22)), Color(0.88, 0.78, 0.62), 2)
-	var dach := PackedVector2Array([o + Vector2(0, h * 0.42), o + Vector2(w * 0.5, h * 0.02), o + Vector2(w, h * 0.42)])
-	draw_colored_polygon(PackedVector2Array([dach[0] + Vector2(-3, 3), dach[1] + Vector2(0, -4), dach[2] + Vector2(3, 3)]), Color(0.35, 0.12, 0.1))
-	draw_colored_polygon(dach, Color(0.85, 0.3, 0.3))
-	# Herz im Giebel
-	var herz := o + Vector2(w * 0.5, h * 0.24)
-	var r := w * 0.06
-	draw_circle(herz + Vector2(-r * 0.7, 0), r, Color(1.0, 0.85, 0.9))
-	draw_circle(herz + Vector2(r * 0.7, 0), r, Color(1.0, 0.85, 0.9))
-	draw_colored_polygon(PackedVector2Array([herz + Vector2(-r * 1.6, r * 0.3), herz + Vector2(r * 1.6, r * 0.3), herz + Vector2(0, r * 2.0)]), Color(1.0, 0.85, 0.9))
-	# Tür
-	var tuer := Rect2(o + Vector2(w * 0.4, h * 0.62), Vector2(w * 0.2, h * 0.34))
-	draw_rect(tuer.grow(2), Color(0.35, 0.2, 0.12))
-	draw_rect(tuer, Color(0.6, 0.38, 0.2))
-	draw_circle(tuer.position + Vector2(tuer.size.x * 0.8, tuer.size.y * 0.55), 3, Color(1.0, 0.85, 0.3))
-	# Nest mit Eiern vor dem Haus
-	var nest := o + Vector2(w * 0.22, h * 0.86)
-	draw_circle(nest, w * 0.11, Color(0.6, 0.42, 0.2))
-	draw_circle(nest + Vector2(0, -2), w * 0.08, Color(0.75, 0.55, 0.3))
-	for k in 3:
-		draw_circle(nest + Vector2((k - 1) * w * 0.045, -w * 0.04 - (k % 2) * 3), w * 0.035, Color(1.0, 0.97, 0.9))
-	draw_string(_schrift, o + Vector2(w * 0.55, h * 0.58), "BRUT", HORIZONTAL_ALIGNMENT_CENTER, w * 0.4, 14, Color(0.45, 0.2, 0.1))
 
 
 ## Ein blaues Haus mit einer großen Glaskuppel voller Wasser und Fische.
@@ -937,6 +1047,32 @@ func _zeichne_deko(art: String, pr: Rect2) -> void:
 			TierDaten.zeichne_tier(self, "loewe*g", m + Vector2(0, -e * 0.1), e / 34.0, false)
 
 
+## Der Brut-Anbau: eine kleine Ecke mit Stroh, Stall-Dach und eigenem Zaun.
+## "vorne" = Zaun und Dach, die über den Tieren liegen.
+func _zeichne_brut_anbau(nummer: int, vorne: bool) -> void:
+	var b := brut_rect(nummer)
+	var holz := Color(0.55, 0.35, 0.18)
+	if not vorne:
+		draw_rect(b, Color(0.93, 0.8, 0.45))
+		for i in 14:
+			var a := b.position + Vector2(fmod(i * 37.0, b.size.x - 16) + 8, fmod(i * 23.0, b.size.y - 16) + 8)
+			draw_line(a, a + Vector2(9, (i % 3) - 1.0) , Color(0.8, 0.62, 0.28), 2)
+		# Rückwand mit Herz
+		draw_rect(Rect2(b.position, Vector2(b.size.x, 24)), Color(0.85, 0.3, 0.3))
+		var herz := b.position + Vector2(b.size.x / 2, 11)
+		draw_circle(herz + Vector2(-3.5, 0), 4.5, Color(1.0, 0.85, 0.9))
+		draw_circle(herz + Vector2(3.5, 0), 4.5, Color(1.0, 0.85, 0.9))
+		draw_colored_polygon(PackedVector2Array([herz + Vector2(-8, 1.5), herz + Vector2(8, 1.5), herz + Vector2(0, 10)]), Color(1.0, 0.85, 0.9))
+		return
+	# Kleiner Zaun rechts und unten, mit einer Lücke als Eingang
+	draw_line(b.position + Vector2(b.size.x, 20), b.end - Vector2(0, 46), holz, 5)
+	draw_line(b.position + Vector2(0, b.size.y), b.end - Vector2(46, 0), holz, 5)
+	for p in [b.position + Vector2(b.size.x, 20), b.end - Vector2(0, 46), b.position + Vector2(0, b.size.y), b.end - Vector2(46, 0)]:
+		draw_circle(p, 5, holz.darkened(0.2))
+	# Dach-Kante oben
+	draw_rect(Rect2(b.position + Vector2(-4, -4), Vector2(b.size.x + 8, 8)), Color(0.6, 0.2, 0.2))
+
+
 func _zeichne_gehege(nummer: int) -> void:
 	var daten: Dictionary = gehege[nummer]
 	var r: Rect2i = daten["rect"]
@@ -946,11 +1082,29 @@ func _zeichne_gehege(nummer: int) -> void:
 	draw_rect(pr, boden)
 	# kleiner Teich
 	draw_circle(pr.position + Vector2(pr.size.x - 46, 44), 22, Color(0.3, 0.6, 0.9))
+	if daten["brut"]:
+		_zeichne_brut_anbau(nummer, false)
 	# Tiere (nach y sortiert, damit vordere Tiere vorne sind)
 	var sortiert := tiere.duplicate()
 	sortiert.sort_custom(func(a, b): return a["pos"].y < b["pos"].y)
+	var zeit := Time.get_ticks_msec() / 1000.0
 	for tier in sortiert:
 		TierDaten.zeichne_tier(self, tier["art"], tier["pos"], 1.0, tier["links"])
+		if tier["phase"] == "schwanger":
+			# Ein Herz über der werdenden Mama
+			var h: Vector2 = tier["pos"] + Vector2(0, -34 - sin(zeit * 3.0) * 3)
+			draw_circle(h + Vector2(-3.5, 0), 4.5, Color(1.0, 0.35, 0.5))
+			draw_circle(h + Vector2(3.5, 0), 4.5, Color(1.0, 0.35, 0.5))
+			draw_colored_polygon(PackedVector2Array([h + Vector2(-8, 1.5), h + Vector2(8, 1.5), h + Vector2(0, 10)]), Color(1.0, 0.35, 0.5))
+		elif tier["phase"] == "aufzucht":
+			# Die Babys kuscheln sich an die Mama und werden langsam größer
+			var wachsen: float = 1.0 - tier["rest"] / TierDaten.aufzucht_zeit(tier["art"])
+			var plaetze := [Vector2(-20, 5), Vector2(20, 5), Vector2(0, 12)]
+			for i in tier["babys"].size():
+				var bp: Vector2 = tier["pos"] + plaetze[i % 3] + Vector2(0, sin(zeit * 4.0 + i) * 1.5)
+				TierDaten.zeichne_tier(self, tier["babys"][i], bp, 0.45 + 0.3 * wachsen, tier["links"], false)
+	if daten["brut"]:
+		_zeichne_brut_anbau(nummer, true)
 	# Zaun
 	var zaun := Color(0.5, 0.33, 0.18)
 	draw_rect(pr.grow(-3), zaun, false, 6.0)
@@ -973,7 +1127,7 @@ func _zeichne_gehege(nummer: int) -> void:
 		draw_rect(Rect2(napf + Vector2(-10, -40), Vector2(20, 30)), Color(0.6, 0.6, 0.65))
 		draw_rect(Rect2(napf + Vector2(-6, -36), Vector2(12, 12)), Color(0.85, 0.7, 0.25))
 	if daten["spielzeug"]:
-		var ball := pr.position + Vector2(40, 50)
+		var ball := pr.position + (Vector2(pr.size.x * 0.55, 50) if daten["brut"] else Vector2(40, 50))
 		draw_circle(ball, 11, Color(0.9, 0.2, 0.2))
 		draw_circle(ball, 11, Color.WHITE, false, 3.0)
 		draw_line(ball - Vector2(11, 0), ball + Vector2(11, 0), Color(0.2, 0.4, 0.9), 3)
@@ -1009,8 +1163,12 @@ func als_daten() -> Dictionary:
 		var arten := []
 		for tier in gehege[nummer]["tiere"]:
 			arten.append(tier["art"])
+		var zustand := []
+		for tier in gehege[nummer]["tiere"]:
+			zustand.append({"phase": tier["phase"], "rest": tier["rest"], "babys": tier["babys"]})
 		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten, "futter": gehege[nummer]["futter"],
-			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"]})
+			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"],
+			"brut": gehege[nummer]["brut"], "paarung": gehege[nummer]["paarung"], "zustand": zustand})
 	var wege := []
 	for i in kacheln.size():
 		if kacheln[i] == WEG:
@@ -1044,11 +1202,32 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 			gehege[nummer]["futter"] = float(g.get("futter", 1.0))
 			gehege[nummer]["spielzeug"] = bool(g.get("spielzeug", false))
 			gehege[nummer]["automat"] = bool(g.get("automat", false))
-			for art in g["tiere"]:
-				if TierDaten.gueltig(art) and not tier_einsetzen(nummer, art):
+			gehege[nummer]["brut"] = bool(g.get("brut", false))
+			gehege[nummer]["paarung"] = float(g.get("paarung", 0.0))
+			var zustand: Array = g.get("zustand", [])
+			for k in g["tiere"].size():
+				var art: String = TierDaten.mit_geschlecht(str(g["tiere"][k]))
+				if not TierDaten.gueltig(art):
+					continue
+				if not tier_einsetzen(nummer, art):
 					abgelehnt.append(art)
+				elif k < zustand.size() and zustand[k] is Dictionary and gehege[nummer]["brut"]:
+					var tier: Dictionary = gehege[nummer]["tiere"].back()
+					var phase := str(zustand[k].get("phase", ""))
+					if phase in ["schwanger", "aufzucht"] and brut_mutter(nummer) < 0:
+						tier["phase"] = phase
+						tier["rest"] = float(zustand[k].get("rest", 10.0))
+						for baby in zustand[k].get("babys", []):
+							if TierDaten.gueltig(str(baby)):
+								tier["babys"].append(TierDaten.mit_geschlecht(str(baby)))
+						tier["pos"] = brut_rect(nummer).get_center()
+						tier["ziel"] = tier["pos"]
+	entfernte_brutstationen = 0
 	for st in d.get("staende", []):
 		var art: String = str(st.get("art", ""))
+		if art == "brut":
+			entfernte_brutstationen += 1 # die alte Brutstation gibt es nicht mehr
+			continue
 		if TierDaten.bau_daten(art).is_empty():
 			continue
 		var groesse: int = TierDaten.bau_daten(art)["groesse"]
