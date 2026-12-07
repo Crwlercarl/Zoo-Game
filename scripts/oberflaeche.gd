@@ -21,6 +21,9 @@ var auftraege_fenster: Control
 var auftraege_liste: VBoxContainer
 var _auftraege_stand := ""
 var bau_level := {} # Bau-Id -> benötigtes Level
+var _bau_gewischt := false
+var _wisch_start := 0.0
+var _wisch_scroll := 0
 var markt_fenster: Control
 var markt_liste: VBoxContainer
 var brut_fenster: Control
@@ -317,7 +320,13 @@ func _baue_bau_leiste() -> void:
 	eintraege.append(["abriss", "Abreißen", "½ zurück"])
 	for e in eintraege:
 		var modus: String = e[0]
-		var b := _knopf(e[1] + ("\n" + e[2] if e[2] != "" else ""), func(): spiel.modus_setzen(modus))
+		var b := _knopf(e[1] + ("\n" + e[2] if e[2] != "" else ""), func():
+			if _bau_gewischt:
+				# Es wurde nur gewischt, nicht getippt: Auswahl bleibt wie sie war
+				modus_anzeigen(spiel.modus)
+				return
+			spiel.modus_setzen(modus))
+		_wischbar(b, scroll)
 		b.toggle_mode = true
 		b.button_group = gruppe
 		b.custom_minimum_size = Vector2(124, 70)
@@ -325,9 +334,27 @@ func _baue_bau_leiste() -> void:
 		b.set_meta("text", b.text)
 		reihe.add_child(b)
 		bau_knoepfe[modus] = b
-	var fertig := _knopf("Fertig", func(): spiel.modus_setzen("ansehen"))
+	var fertig := _knopf("Fertig", func():
+		if not _bau_gewischt:
+			spiel.modus_setzen("ansehen"))
+	_wischbar(fertig, scroll)
 	fertig.custom_minimum_size = Vector2(100, 70)
 	reihe.add_child(fertig)
+
+
+## Mit dem Finger über die Knöpfe wischen schiebt die Leiste zur Seite.
+func _wischbar(b: Button, scroll: ScrollContainer) -> void:
+	b.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+			_wisch_start = ev.global_position.x
+			_wisch_scroll = scroll.scroll_horizontal
+			_bau_gewischt = false
+		elif ev is InputEventMouseMotion and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			var dx: float = ev.global_position.x - _wisch_start
+			if abs(dx) > 12.0:
+				_bau_gewischt = true
+			if _bau_gewischt:
+				scroll.scroll_horizontal = int(_wisch_scroll - dx))
 
 
 func _baue_meldung() -> void:
