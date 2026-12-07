@@ -203,8 +203,10 @@ func _zeit_und_wetter(delta: float) -> void:
 	wetter_rest -= delta
 	if wetter_rest <= 0.0:
 		_neues_wetter()
+	var schlafenszeit := dunkelheit() > 0.6
 	for w in welten:
 		w.regen = regnet()
+		w.nacht = schlafenszeit
 
 
 func _neues_wetter() -> void:
@@ -481,6 +483,7 @@ func xp_bekommen(menge: int) -> void:
 		if not neu.is_empty():
 			text += "\nNeu: " + ", ".join(neu)
 		ui.meldung(text, 6.0)
+		ui.konfetti()
 
 
 # ---------------------------------------------------------------- Aufträge
@@ -596,6 +599,8 @@ func brut_anbau_bauen(nummer: int) -> void:
 		return
 	geld -= int(bau["preis"])
 	welt.gehege[nummer]["brut"] = true
+	var br: Rect2 = welt.brut_rect(nummer)
+	welt.effekt_staub(Rect2i(Vector2i(br.position / welt.KACHEL), Vector2i(2, 2)))
 	# Tiere, die in der Ecke stehen, machen Platz
 	for tier in welt.gehege[nummer]["tiere"]:
 		if welt.brut_rect(nummer).grow(14).has_point(tier["pos"]):
@@ -767,6 +772,7 @@ func modus_setzen(neuer_modus: String) -> void:
 	if modus != "bauen":
 		welt.auswahl = {}
 	welt.markiere_gehege = modus == "einsetzen"
+	welt.markiere_art = kiste[einsetz_index] if modus == "einsetzen" and einsetz_index >= 0 and einsetz_index < kiste.size() else ""
 	ui.modus_anzeigen(modus)
 
 
@@ -1047,12 +1053,18 @@ func _einsetzen(p: Vector2i) -> void:
 	if TierDaten.biom_von(art) != welt.biom:
 		ui.meldung("%s kann nur in %s leben." % [TierDaten.name_von(art), TierDaten.biom_name(art)])
 		return
+	if not welt.passt_ins_gehege(nummer, art):
+		ui.meldung("In jedem Gehege lebt nur eine Tierart. Hier wohnen schon: %s.\nBaue ein neues Gehege für dein Tier." % TierDaten.TIERE[welt.gehege_art(nummer)]["name"], 4.5)
+		return
+	var erstes: bool = welt.gehege[nummer]["tiere"].is_empty()
 	kiste.remove_at(einsetz_index)
 	welt.tier_einsetzen(nummer, art)
 	auftrag_ereignis("einsetzen", 1)
 	einsetz_index = -1
 	if not karte_verbunden(aktive_karte):
 		ui.meldung("%s ist eingezogen. Diese Karte ist noch nicht verbunden: Baue einen Weg bis zum Tor!" % TierDaten.name_von(art), 5.0)
+	elif erstes:
+		ui.meldung("%s ist eingezogen! Das Gehege wird zum Lebensraum \"%s\"." % [TierDaten.name_von(art), Lebensraum.name_von(welt.lebensraum(nummer))], 4.0)
 	elif welt.gehege_sichtbar(nummer):
 		ui.meldung("%s ist eingezogen! Gäste kommen jetzt öfter." % TierDaten.name_von(art))
 	else:
@@ -1275,6 +1287,9 @@ func laden() -> bool:
 			kiste.append(paar + "|w")
 	geld += erstattung
 	_brut_erstattung = ""
+	var getrennt := 0
+	for w in welten:
+		getrennt += w.getrennte_tiere
 	var hatte_paare := false
 	for n in alte_nester:
 		if n is Dictionary and str(n.get("art", "")) != "":
@@ -1283,6 +1298,9 @@ func laden() -> bool:
 		_brut_erstattung = "Neu: Die Brutstation ist jetzt ein Brut-Anbau am Gehege! Du bekommst %d $ zurück.\nTiere aus den Nestern sind in der Kiste." % erstattung
 	elif not alte_nester.is_empty():
 		_brut_erstattung = "Neu: Männchen und Weibchen! Baue einen Brut-Anbau an ein Gehege,\ndann bekommen Paare dort Babys."
+	if getrennt > 0:
+		var text := "Neu: In jedem Gehege lebt jetzt nur eine Tierart, und das Gehege sieht aus wie ihr Lebensraum.\n%d %s aus gemischten Gehegen %s jetzt in der Kiste." % [getrennt, "Tier" if getrennt == 1 else "Tiere", "wartet" if getrennt == 1 else "warten"]
+		_brut_erstattung = text if _brut_erstattung == "" else _brut_erstattung + "\n" + text
 	if alter_spielstand:
 		# Erfahrung für bisherige Erfolge nachträglich gutschreiben
 		var start_xp: int = gaeste_gesamt + entdeckt.size() * 50

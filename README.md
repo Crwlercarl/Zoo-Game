@@ -10,7 +10,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 1. Tippe auf **Bauen**. Im Baumenü siehst du alles, was du bauen kannst: Wege, Gehege, Essensstände und Merchstände. Baue ein Gehege direkt neben einen Weg (einmal tippen = Vorschau, nochmal tippen = bauen).
    Mit **Verschieben** tippst du etwas Gebautes an und tippst dann dorthin, wo es hin soll. Du kannst es auch mit dem Finger dorthin ziehen.
    Stände bringen Geld: Jeder neue Gast kauft an jedem Stand am Weg etwas. Ein zweiter Stand derselben Art bringt nur noch die Hälfte.
-2. Öffne die **Kiste** und setze deine Tiere ins Gehege.
+2. Öffne die **Kiste** und setze deine Tiere ins Gehege. In jedem Gehege lebt nur **eine Tierart**. Sobald das erste Tier einzieht, verwandelt sich das Gehege in seinen **Lebensraum**: Weide mit Heuballen, Felsen, Teich mit Schilf, Wald, Sandbau, Steppe mit Akazie, Löwenfelsen, Wasserloch, Schneewald, Eisscholle, Bergfelsen, Dschungel mit Bach, Klettergarten oder Bambuswald.
 3. Gäste kommen durch den Eingang und zahlen Eintritt.
 4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast:
    - **Spuren lesen:** Du wählst eine von drei Fährten. Große Spuren führen zu seltenen Tieren, die aber schneller sind. Glitzert es im Gebüsch, wartet dort ein schimmerndes Tier.
@@ -26,12 +26,13 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 8. Jedes Tier ist ein **Männchen** (blaues Zeichen ♂) oder ein **Weibchen** (rosa Zeichen ♀). Baue einen **Brut-Anbau** (500 $) an ein Gehege: im Baumenü auswählen und auf das Gehege tippen, oder im Gehege-Fenster auf "Brut-Anbau". Leben dort ein Männchen und ein Weibchen derselben Art und sind die Tiere mindestens 70 % glücklich, wird das Weibchen schwanger. Es geht in den Anbau, bekommt Babys (manchmal Zwillinge, selten Drillinge) und zieht sie groß. Danach kommen die Jungen in deine Kiste.
 
 9. **Tierglück:** Tippe auf ein Gehege. Dort fütterst du deine Tiere (5 $ pro Tier), kaufst Spielzeug (ab Level 2) oder einen Futterautomaten (ab Level 4), der automatisch füttert. Deko im Baumenü (Blumenbeet, Parkbank, Brunnen, Tier-Statue) macht Tiere in Gehegen daneben glücklicher. Glückliche Tiere locken mehr Gäste an und bekommen schneller Babys. Die Sterne oben zeigen, wie glücklich dein Zoo ist.
-10. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko, Nester und Biome (Savanne ab Level 4, Eiswelt ab Level 7, Dschungel ab Level 10).
+10. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko und Biome (Savanne ab Level 4, Eiswelt ab Level 7, Dschungel ab Level 10).
 11. **Aufträge:** Es gibt immer 3 Aufträge, z. B. "Fange 3 Tiere" oder "Habe 20 Gäste gleichzeitig im Zoo". Ist einer fertig, holst du dir die Belohnung ab und ein neuer kommt.
 12. **Tag und Nacht:** Ein ganzer Tag dauert 10 Minuten (etwa 7 Minuten Tag, 3 Minuten Nacht). Nachts wird es dunkel, die Laternen leuchten und draußen kommen kaum Gäste.
 13. **Wetter:** Sonne bringt mehr Gäste. Bei Regen (in der Eiswelt: Schnee) und Gewitter kommen weniger, dafür haben die Gäste Regenschirme und Essensstände verdienen mehr. Oben links siehst du Uhrzeit und Wetter. Tippe darauf, dann siehst du, wie viele Gäste gerade kommen.
 14. **Angeln** (ab Level 3, unter **Expedition**, 150 $): Warte, bis der Schwimmer untertaucht, und tippe dann schnell. Danach hältst du gedrückt, um den Fisch einzuholen. Wird die Schnur rot oder zieht der Fisch stark, lässt du kurz los, sonst reißt sie. Bei Regen beißen Fische schneller, nachts beißen seltene Fische öfter. Es gibt 10 Meerestiere, vom Clownfisch bis zum Hai.
 15. **Aquariat** (Baumenü, Reiter "Spezial", 1500 $, ab Level 3): Du kannst mehrere bauen. Tippe ein Aquariat an, um hineinzugehen. Am Anfang hat es 2 Becken mit je 4 Plätzen. Bis zu 6 Becken kannst du anbauen. Tippe auf ein Becken, um Fische aus dem Eimer einzusetzen. Das Aquariat ist drinnen: Regen und Nacht machen ihm nichts aus, bei Regen kommen sogar mehr Gäste.
+16. **Leben im Zoo:** Die Tiere hoppeln, watscheln, fressen am Napf, spielen mit dem Ball und schlafen nachts (mit „Zzz“). Gäste sind kleine Menschen, manche mit Eis, Ballon oder Hut. Vor Gehegen bleiben sie stehen und staunen. Stände zeigen fliegende Münzen, glückliche Tiere Herzchen, beim Bauen staubt es und beim Level-Aufstieg regnet Konfetti.
 
 Ziel: Sammle alle 37 Arten im **Album** (27 Tiere und 10 Meerestiere). Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $. Für alle Meerestiere gibt es ebenfalls 1000 $.
 

@@ -120,6 +120,13 @@ var aq_raster: GridContainer
 
 # Hochformat: Leisten brechen in mehrere Reihen um, Fenster werden passend verkleinert
 var hochformat := false
+var titel_bildschirm: Control
+var _wartende_meldung: Array = []
+var _geld_anzeige := -1.0 # zählt sichtbar zum echten Geld hoch
+var _geld_puls := 0.0
+var konfetti_ebene: Control
+var _konfetti: Array = []
+var leisten_symbole: Array[Control] = []
 var album_spalten := 5
 var album_scroll: ScrollContainer
 var hilfe_text: Label
@@ -150,6 +157,8 @@ func _ready() -> void:
 	_baue_aquariat()
 	_baue_becken_popup()
 	_baue_wetter_anzeige()
+	_baue_konfetti()
+	_baue_titel()
 	get_tree().root.size_changed.connect(_bildschirm_geaendert)
 	_bildschirm_geaendert()
 
@@ -160,15 +169,26 @@ func _baue_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 22
 	var knopf := StyleBoxFlat.new()
-	knopf.bg_color = Color(0.25, 0.45, 0.3)
-	knopf.set_corner_radius_all(12)
+	knopf.bg_color = Color(0.27, 0.5, 0.33)
+	knopf.set_corner_radius_all(14)
 	knopf.set_content_margin_all(10)
+	# Dunkle Unterkante und weicher Schatten: Knöpfe sehen aus wie zum Drücken
+	knopf.border_color = Color(0.16, 0.32, 0.2)
+	knopf.border_width_bottom = 5
+	knopf.shadow_color = Color(0, 0, 0, 0.3)
+	knopf.shadow_size = 4
+	knopf.shadow_offset = Vector2(0, 3)
 	var knopf_hover := knopf.duplicate()
-	knopf_hover.bg_color = Color(0.3, 0.55, 0.35)
+	knopf_hover.bg_color = Color(0.32, 0.58, 0.38)
 	var knopf_gedrueckt := knopf.duplicate()
-	knopf_gedrueckt.bg_color = Color(0.95, 0.7, 0.2)
+	knopf_gedrueckt.bg_color = Color(0.98, 0.74, 0.22)
+	knopf_gedrueckt.border_color = Color(0.75, 0.5, 0.1)
+	knopf_gedrueckt.border_width_bottom = 2
+	knopf_gedrueckt.border_width_top = 3
+	knopf_gedrueckt.shadow_offset = Vector2(0, 1)
 	var knopf_aus := knopf.duplicate()
-	knopf_aus.bg_color = Color(0.3, 0.3, 0.3)
+	knopf_aus.bg_color = Color(0.32, 0.32, 0.32)
+	knopf_aus.border_color = Color(0.22, 0.22, 0.22)
 	t.set_stylebox("normal", "Button", knopf)
 	t.set_stylebox("hover", "Button", knopf_hover)
 	t.set_stylebox("pressed", "Button", knopf_gedrueckt)
@@ -183,6 +203,9 @@ func _baue_theme() -> Theme:
 	panel.set_content_margin_all(18)
 	panel.border_color = Color(0.95, 0.7, 0.2)
 	panel.set_border_width_all(3)
+	panel.shadow_color = Color(0, 0, 0, 0.35)
+	panel.shadow_size = 10
+	panel.shadow_offset = Vector2(0, 5)
 	t.set_stylebox("panel", "PanelContainer", panel)
 	return t
 
@@ -193,6 +216,38 @@ func _knopf(text: String, aktion: Callable) -> Button:
 	b.custom_minimum_size = Vector2(110, 70)
 	b.pressed.connect(aktion)
 	return b
+
+
+## Gibt einem Knopf der unteren Leiste ein gemaltes Symbol über dem Text
+## (und einen roten Punkt mit Zahl, z.B. für die Kiste).
+func _symbol_knopf(b: Button, symbol: String) -> void:
+	b.custom_minimum_size.y = 84
+	for zustand in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var stil: StyleBoxFlat = wurzel.theme.get_stylebox(zustand, "Button").duplicate()
+		stil.content_margin_top = 38
+		stil.content_margin_bottom = 4
+		b.add_theme_stylebox_override(zustand, stil)
+	var bild := Control.new()
+	bild.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bild.set_meta("symbol", symbol)
+	bild.set_meta("zahl", 0)
+	bild.draw.connect(func():
+		var m := Vector2(bild.size.x / 2.0, 25 + (2.0 if b.button_pressed else 0.0))
+		var farbe := Color(0.2, 0.12, 0.0) if b.button_pressed else Color(1, 1, 1)
+		Symbole.zeichne(bild, symbol, m, 1.0, farbe)
+		var zahl: int = bild.get_meta("zahl")
+		if zahl != 0:
+			var p := Vector2(bild.size.x - 16, 14)
+			bild.draw_circle(p + Vector2(0, 1), 12, Color(0, 0, 0, 0.3))
+			bild.draw_circle(p, 12, Color(0.9, 0.2, 0.2))
+			bild.draw_arc(p, 12, 0, TAU, 20, Color(1, 1, 1), 2)
+			var text := "!" if zahl < 0 else str(zahl)
+			bild.draw_string(ThemeDB.fallback_font, p + Vector2(-14, 6), text, HORIZONTAL_ALIGNMENT_CENTER, 28, 16, Color.WHITE))
+	b.add_child(bild)
+	b.toggled.connect(func(_an): bild.queue_redraw())
+	b.set_meta("symbol_bild", bild)
+	leisten_symbole.append(bild)
 
 
 func _label(text: String, groesse := 22) -> Label:
@@ -340,6 +395,12 @@ func _baue_untere_leiste() -> void:
 			if kind.custom_minimum_size.x > 100:
 				kind.custom_minimum_size.x = 100
 	reihe.add_child(hilfe)
+	# Symbole über den Texten
+	var symbole := {"Ansehen": "auge", "Bauen": "hammer", "Karten": "karte", "Expedition": "kompass",
+		"Kiste": "kiste", "Markt": "markt", "Aufträge": "auftrag", "Album": "album"}
+	for kind in reihe.get_children():
+		if kind is Button and symbole.has(kind.text):
+			_symbol_knopf(kind, symbole[kind.text])
 	_baue_bau_leiste()
 
 	hinweis_label = _label("", 20)
@@ -1024,7 +1085,10 @@ func zeige_gehege_info(nummer: int) -> void:
 	_info_stand = _info_zustand()
 	for kind in info_liste.get_children().slice(1):
 		kind.queue_free()
-	info_titel.text = "Gehege: %d von %d Plätzen belegt" % [tiere.size(), welt.GEHEGE_PLAETZE]
+	if tiere.is_empty():
+		info_titel.text = "Leeres Gehege  (0/%d)" % welt.GEHEGE_PLAETZE
+	else:
+		info_titel.text = "%s  ·  %s  (%d/%d)" % [TierDaten.TIERE[welt.gehege_art(nummer)]["name"], Lebensraum.name_von(welt.lebensraum(nummer)), tiere.size(), welt.GEHEGE_PLAETZE]
 	if not welt.gehege_sichtbar(nummer):
 		var warnung := _label("Kein Weg führt hierher! Baue einen Weg bis an den Zaun,\ndamit Gäste die Tiere sehen können.", 20)
 		warnung.add_theme_color_override("font_color", Color(1, 0.5, 0.4))
@@ -1060,7 +1124,7 @@ func zeige_gehege_info(nummer: int) -> void:
 		brut_reihe.add_child(anbauen)
 		brut_reihe.add_child(_label("Mit einem Brut-Anbau bekommen Männchen und\nWeibchen derselben Art hier Babys.", 17))
 	if tiere.is_empty():
-		info_liste.add_child(_label("Noch leer. Setze Tiere aus der Kiste hier ein."))
+		info_liste.add_child(_label("Noch leer. Setze ein Tier aus der Kiste ein: Das Gehege verwandelt\nsich dann in seinen Lebensraum. Hier wohnt immer nur eine Tierart."))
 	else:
 		# Tierglück und Pflege
 		var g: Dictionary = welt.gehege[nummer]
@@ -1139,7 +1203,7 @@ func _baue_hilfe() -> void:
 	var inhalt: VBoxContainer = teile[1]
 	var text := _label(
 		"1.  Tippe auf \"Bauen\" und baue ein Gehege direkt neben einen Weg.\n" +
-		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege.\n" +
+		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege. Pro Gehege nur eine Tierart!\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
 		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
@@ -1365,6 +1429,10 @@ func _fang_verpasst() -> void:
 # ---------------------------------------------------------------- Laufend
 
 func _process(delta: float) -> void:
+	_geld_zaehlen(delta)
+	_konfetti_bewegen(delta)
+	if titel_bildschirm and titel_bildschirm.visible:
+		titel_bildschirm.queue_redraw()
 	if meldung_zeit > 0.0:
 		meldung_zeit -= delta
 		if meldung_zeit <= 0.0:
@@ -1400,7 +1468,8 @@ func _process(delta: float) -> void:
 
 func aktualisieren() -> void:
 	var welt = spiel.welt
-	geld_label.text = "Geld: %d $" % spiel.geld
+	if _geld_anzeige < 0.0:
+		_geld_anzeige = spiel.geld
 	var anzahl := 0
 	var gaeste_jetzt := 0
 	for w in spiel.welten:
@@ -1415,7 +1484,10 @@ func aktualisieren() -> void:
 	level_label.text = "Level %d  (%d %%)" % [spiel.level, floori(100.0 * spiel.xp / TierDaten.xp_fuer_level(spiel.level))]
 	sterne_bild.queue_redraw()
 	var fertig: int = spiel.auftraege_fertig()
-	auftraege_knopf.text = "Aufträge\n(%d fertig!)" % fertig if fertig > 0 else "Aufträge"
+	var auftrag_bild: Control = auftraege_knopf.get_meta("symbol_bild")
+	if auftrag_bild.get_meta("zahl") != fertig:
+		auftrag_bild.set_meta("zahl", fertig)
+		auftrag_bild.queue_redraw()
 	for id in bau_level:
 		var b: Button = bau_knoepfe[id]
 		var gesperrt: bool = spiel.level < bau_level[id]
@@ -1435,7 +1507,10 @@ func aktualisieren() -> void:
 		karte_label.add_theme_color_override("font_color", Color(1.0, 0.5, 0.4))
 	else:
 		karte_label.add_theme_color_override("font_color", Color(0.7, 1.0, 0.6))
-	kiste_knopf.text = "Kiste\n(%d)" % spiel.kiste.size()
+	var kiste_bild: Control = kiste_knopf.get_meta("symbol_bild")
+	if kiste_bild.get_meta("zahl") != spiel.kiste.size():
+		kiste_bild.set_meta("zahl", spiel.kiste.size())
+		kiste_bild.queue_redraw()
 	for i in expedition_knoepfe.size():
 		var kosten: int = TierDaten.GEBIETE[i]["kosten"]
 		var offen: bool = spiel.freigeschaltet[i]
@@ -1498,6 +1573,9 @@ func schliesse_fenster() -> void:
 
 
 func meldung(text: String, dauer := 3.0) -> void:
+	if titel_bildschirm and titel_bildschirm.visible:
+		_wartende_meldung = [text, dauer] # erst nach dem Startbildschirm zeigen
+		return
 	# Zu lange Zeilen umbrechen, damit die Meldung auf den Bildschirm passt
 	meldung_label.text = _umbrechen(text, wurzel.size.x - 90.0, 24)
 	meldung_box.reset_size()
@@ -2329,3 +2407,157 @@ func _fenster_einpassen() -> void:
 		var skala: float = min(1.0, min(platz.x / g.x, platz.y / g.y))
 		inhalt.pivot_offset = g / 2.0
 		inhalt.scale = Vector2(skala, skala)
+
+
+# ---------------------------------------------------------------- Geld, Konfetti, Startbildschirm
+
+## Das Geld zählt sichtbar hoch (oder runter) und leuchtet kurz auf.
+func _geld_zaehlen(delta: float) -> void:
+	if _geld_anzeige < 0.0:
+		return
+	var ziel := float(spiel.geld)
+	if absf(ziel - _geld_anzeige) > 0.5:
+		if ziel > _geld_anzeige + 0.5:
+			_geld_puls = 1.0
+		_geld_anzeige = move_toward(_geld_anzeige, ziel, max(1.0, absf(ziel - _geld_anzeige) * 6.0 * delta))
+		if absf(ziel - _geld_anzeige) < 1.0:
+			_geld_anzeige = ziel
+	_geld_puls = max(0.0, _geld_puls - delta * 2.5)
+	geld_label.text = "Geld: %d $" % roundi(_geld_anzeige)
+	geld_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3).lerp(Color(0.6, 1.0, 0.5), _geld_puls))
+
+
+func _baue_konfetti() -> void:
+	konfetti_ebene = Control.new()
+	konfetti_ebene.set_anchors_preset(Control.PRESET_FULL_RECT)
+	konfetti_ebene.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	konfetti_ebene.draw.connect(func():
+		for k in _konfetti:
+			var a: float = clamp(k["t"] / k["dauer"], 0.0, 1.0)
+			var farbe: Color = k["farbe"]
+			farbe.a = 1.0 if a < 0.7 else (1.0 - a) / 0.3
+			var breite := absf(cos(k["dreh"])) * 10.0 + 2.0
+			konfetti_ebene.draw_set_transform(k["pos"], k["winkel"], Vector2.ONE)
+			konfetti_ebene.draw_rect(Rect2(Vector2(-breite / 2, -4), Vector2(breite, 8)), farbe)
+		konfetti_ebene.draw_set_transform(Vector2.ZERO))
+	wurzel.add_child(konfetti_ebene)
+
+
+## Konfetti regnet von oben, z.B. beim Level-Aufstieg.
+func konfetti() -> void:
+	var breite: float = wurzel.size.x
+	for i in 160:
+		_konfetti.append({
+			"pos": Vector2(randf() * breite, randf_range(-300, -10)),
+			"tempo": Vector2(randf_range(-60, 60), randf_range(180, 360)),
+			"farbe": Color.from_hsv(randf(), 0.75, 1.0), "winkel": randf() * TAU, "dreh": randf() * TAU,
+			"t": 0.0, "dauer": randf_range(2.5, 4.0),
+		})
+
+
+func _konfetti_bewegen(delta: float) -> void:
+	if _konfetti.is_empty():
+		return
+	var bleiben: Array = []
+	for k in _konfetti:
+		k["t"] += delta
+		k["pos"] += k["tempo"] * delta
+		k["pos"].x += sin(k["t"] * 3.0 + k["dreh"]) * 40.0 * delta
+		k["winkel"] += delta * 2.0
+		k["dreh"] += delta * 8.0
+		if k["t"] < k["dauer"]:
+			bleiben.append(k)
+	_konfetti = bleiben
+	konfetti_ebene.queue_redraw()
+
+
+## Der Startbildschirm mit Logo, Tieren und dem Spielen-Knopf.
+func _baue_titel() -> void:
+	titel_bildschirm = Control.new()
+	titel_bildschirm.set_anchors_preset(Control.PRESET_FULL_RECT)
+	titel_bildschirm.mouse_filter = Control.MOUSE_FILTER_STOP
+	titel_bildschirm.draw.connect(_zeichne_titel)
+	wurzel.add_child(titel_bildschirm)
+	var knopf := _knopf("Spielen!", func():
+		titel_bildschirm.visible = false
+		if not _wartende_meldung.is_empty():
+			meldung(_wartende_meldung[0], _wartende_meldung[1])
+			_wartende_meldung = [])
+	knopf.add_theme_font_size_override("font_size", 34)
+	knopf.custom_minimum_size = Vector2(280, 90)
+	knopf.set_anchors_preset(Control.PRESET_CENTER)
+	knopf.offset_left = -140
+	knopf.offset_right = 140
+	knopf.offset_top = -20
+	knopf.offset_bottom = 70
+	titel_bildschirm.add_child(knopf)
+
+
+func _zeichne_titel() -> void:
+	var z := titel_bildschirm
+	var g: Vector2 = z.size
+	var zeit := Time.get_ticks_msec() / 1000.0
+	var schrift := ThemeDB.fallback_font
+	# Himmel mit Verlauf
+	var streifen := 24
+	for i in streifen:
+		var t := i / float(streifen)
+		z.draw_rect(Rect2(0, g.y * t, g.x, g.y / streifen + 1), Color(0.45, 0.75, 1.0).lerp(Color(0.85, 0.95, 1.0), t))
+	# Sonne mit Strahlen
+	var sonne := Vector2(g.x * 0.82, g.y * 0.16)
+	for i in 12:
+		var w := TAU * i / 12.0 + zeit * 0.2
+		z.draw_line(sonne + Vector2.from_angle(w) * 60, sonne + Vector2.from_angle(w) * 85, Color(1.0, 0.85, 0.3, 0.8), 6)
+	z.draw_circle(sonne, 50, Color(1.0, 0.86, 0.3))
+	# Wolken ziehen vorbei
+	for i in 3:
+		var x := fposmod(zeit * (14 + i * 6) + i * 420.0, g.x + 300) - 150
+		var y := g.y * (0.1 + i * 0.09)
+		for k in 4:
+			z.draw_circle(Vector2(x + k * 32, y + (8 if k % 3 == 0 else 0)), 30 - (k % 2) * 6, Color(1, 1, 1, 0.9))
+	# Hügel
+	var huegel := PackedVector2Array()
+	huegel.append(Vector2(0, g.y))
+	for i in 25:
+		var x := g.x * i / 24.0
+		huegel.append(Vector2(x, g.y * 0.62 + sin(i * 0.7) * 30))
+	huegel.append(Vector2(g.x, g.y))
+	z.draw_colored_polygon(huegel, Color(0.45, 0.72, 0.35))
+	z.draw_rect(Rect2(0, g.y * 0.72, g.x, g.y * 0.28), Color(0.4, 0.66, 0.3))
+	# Zaun
+	var fy := g.y * 0.7
+	z.draw_line(Vector2(0, fy - 22), Vector2(g.x, fy - 22), Color(0.55, 0.35, 0.18), 6)
+	z.draw_line(Vector2(0, fy - 8), Vector2(g.x, fy - 8), Color(0.55, 0.35, 0.18), 6)
+	var x := 20.0
+	while x < g.x:
+		z.draw_rect(Rect2(x - 5, fy - 36, 10, 40), Color(0.5, 0.32, 0.16))
+		x += 70.0
+	# Tiere hüpfen vor dem Zaun
+	var tiere := ["kaninchen", "loewe", "pinguin", "elefant", "panda", "giraffe", "flamingo", "affe"]
+	var anzahl := 5 if g.x < g.y else 8
+	for i in anzahl:
+		var art: String = tiere[i]
+		var px := g.x * (i + 0.5) / anzahl
+		var hops := absf(sin(zeit * 3.0 + i * 0.9)) * 18.0
+		var skala := 2.6 if g.x < g.y else 2.4
+		TierDaten.zeichne_tier(z, art, Vector2(px, fy + 50 - hops), skala, i % 2 == 0, false)
+	# Logo
+	var titel := "Wildpark Wunderland"
+	var groesse := 92 if g.x > g.y else 64
+	var wackeln := sin(zeit * 1.5) * 4.0
+	var oben := g.y * (0.3 if g.x > g.y else 0.26)
+	if g.x < g.y:
+		for k in 2:
+			var zeile: String = ["Wildpark", "Wunderland"][k]
+			var y := oben + k * 80 + wackeln
+			z.draw_string_outline(schrift, Vector2(0, y + 6), zeile, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 18, Color(0.3, 0.15, 0.05, 0.5))
+			z.draw_string_outline(schrift, Vector2(0, y), zeile, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 16, Color(0.45, 0.22, 0.08))
+			z.draw_string(schrift, Vector2(0, y), zeile, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, Color(1.0, 0.82, 0.25) if k == 0 else Color(0.55, 0.9, 0.4))
+	else:
+		var y := oben + wackeln
+		z.draw_string_outline(schrift, Vector2(0, y + 6), titel, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 20, Color(0.3, 0.15, 0.05, 0.5))
+		z.draw_string_outline(schrift, Vector2(0, y), titel, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 18, Color(0.45, 0.22, 0.08))
+		z.draw_string(schrift, Vector2(0, y), titel, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, Color(1.0, 0.82, 0.25))
+	var unter := oben + (190 if g.x < g.y else 70)
+	z.draw_string_outline(schrift, Vector2(0, unter), "Baue deinen eigenen Zoo!", HORIZONTAL_ALIGNMENT_CENTER, g.x, 30, 8, Color(0.1, 0.25, 0.45))
+	z.draw_string(schrift, Vector2(0, unter), "Baue deinen eigenen Zoo!", HORIZONTAL_ALIGNMENT_CENTER, g.x, 30, Color.WHITE)
