@@ -25,6 +25,7 @@ var gefangen: Array = []
 var koeder_stufe := -1
 var netz := false
 var netz_benutzt := false
+var taeglich := false # tägliche Expedition: nur sehr seltene und legendäre Tiere
 var luft := 0.0
 var fallen := 0.0
 var lasso := {} # {"t", "von", "nach", "treffer"}
@@ -69,8 +70,9 @@ func _ready() -> void:
 
 
 ## Startet einen neuen Ritt.
-func starten(neues_gebiet: int, zoo_tier: String, koeder: int, mit_netz: bool) -> void:
+func starten(neues_gebiet: int, zoo_tier: String, koeder: int, mit_netz: bool, ist_taeglich := false) -> void:
 	gebiet = neues_gebiet
+	taeglich = ist_taeglich
 	reittier = zoo_tier
 	koeder_stufe = koeder
 	netz = mit_netz
@@ -310,7 +312,7 @@ func _weiter(delta: float) -> void:
 
 func _tier_gefangen() -> void:
 	var art: String = tier["art"]
-	var ergebnis: Dictionary = spiel.tier_gefangen(art, {})
+	var ergebnis: Dictionary = spiel.tier_gefangen(art, {"taeglich": taeglich})
 	gefangen.append(art)
 	tier["wild"] = false
 	tier["gefangen"] = true
@@ -380,6 +382,8 @@ func _tier_setzen() -> void:
 		var w: float = float(TierDaten.SELTENHEIT_GEWICHT[i]) * pow(bonus, i)
 		if i == koeder_stufe:
 			w *= 4.0 # Köder: diese Seltenheit taucht viel öfter auf
+		if taeglich and i < 2:
+			w = 0.0
 		gewichte.append(w)
 		summe += w
 	var wurf := randf() * summe
@@ -393,6 +397,10 @@ func _tier_setzen() -> void:
 	for art in liste:
 		if TierDaten.seltenheit_von(art) == stufe:
 			passend.append(art)
+	if passend.is_empty() and taeglich:
+		for art in liste:
+			if TierDaten.seltenheit_von(art) >= 2:
+				passend.append(art)
 	if passend.is_empty():
 		passend = liste
 	var art: String = passend[randi() % passend.size()]
@@ -769,7 +777,8 @@ func _zeichne_ergebnis() -> void:
 	_text(Vector2(0, y + 100), "Strecke: %d m   ·   Gefangen: %d" % [roundi(strecke), gefangen.size()], 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	var n := gefangen.size()
 	if n == 0:
-		_text(Vector2(0, y + 200), "Diesmal kein Tier. Versuch es gleich nochmal!", 24, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		var nochmal := "Die tägliche Expedition kannst du heute nochmal versuchen." if taeglich else "Diesmal kein Tier. Versuch es gleich nochmal!"
+		_text(Vector2(0, y + 200), nochmal, 24, Color(0.85, 0.85, 0.85), HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		return
 	var spalten: int = min(n, 4)
 	var breite: float = min(150.0, (size.x - 40) / spalten)

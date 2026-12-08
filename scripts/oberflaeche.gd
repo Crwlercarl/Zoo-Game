@@ -80,6 +80,7 @@ var reittier_fenster: Control
 var reittier_titel: Label
 var reittier_liste: GridContainer
 var reittier_gebiet := 0
+var reittier_taeglich := false
 var ritt: Control # der Lasso-Ritt (ritt.gd)
 var taeglich_knopf: Button
 var fang_rest := 0.0
@@ -739,7 +740,7 @@ func _baue_expedition() -> void:
 	var taeglich := HBoxContainer.new()
 	taeglich.add_theme_constant_override("separation", 16)
 	inhalt.add_child(taeglich)
-	var t_text := _label("Tägliche Expedition: gratis, garantiert sehr selten oder legendär!", 20)
+	var t_text := _label("Täglicher Lasso-Ritt: gratis, nur sehr seltene und legendäre Tiere! Fängst du keins, darfst du es heute nochmal versuchen.", 20)
 	t_text.add_theme_color_override("font_color", Color(0.8, 0.6, 1.0))
 	t_text.custom_minimum_size = Vector2(640, 0)
 	t_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1730,9 +1731,13 @@ func _baue_reittier_wahl() -> void:
 	scroll.add_child(reittier_liste)
 
 
-func zeige_reittier_wahl(gebiet: int) -> void:
+func zeige_reittier_wahl(gebiet: int, taeglich := false) -> void:
 	reittier_gebiet = gebiet
-	reittier_titel.text = "Reittier für: %s  (%d $)" % [TierDaten.GEBIETE[gebiet]["name"], TierDaten.GEBIETE[gebiet]["kosten"]]
+	reittier_taeglich = taeglich
+	if taeglich:
+		reittier_titel.text = "Tägliche Expedition: %s  (gratis)" % TierDaten.GEBIETE[gebiet]["name"]
+	else:
+		reittier_titel.text = "Reittier für: %s  (%d $)" % [TierDaten.GEBIETE[gebiet]["name"], TierDaten.GEBIETE[gebiet]["kosten"]]
 	for kind in reittier_liste.get_children():
 		reittier_liste.remove_child(kind)
 		kind.queue_free()
@@ -1747,7 +1752,7 @@ func zeige_reittier_wahl(gebiet: int) -> void:
 		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		feld.add_child(name)
 		var a: String = art
-		var los := _knopf("Reiten!", func(): spiel.ritt_starten(reittier_gebiet, a))
+		var los := _knopf("Reiten!", func(): spiel.ritt_starten(reittier_gebiet, a, reittier_taeglich))
 		los.custom_minimum_size = Vector2(150, 54)
 		feld.add_child(los)
 	_oeffne(reittier_fenster)

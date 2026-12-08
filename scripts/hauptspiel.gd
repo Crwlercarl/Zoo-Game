@@ -841,21 +841,25 @@ func expedition_starten(gebiet: int) -> void:
 	ui.zeige_reittier_wahl(gebiet)
 
 
-func ritt_starten(gebiet: int, reittier: String) -> void:
-	var kosten: int = TierDaten.GEBIETE[gebiet]["kosten"]
+func ritt_starten(gebiet: int, reittier: String, taeglich := false) -> void:
+	var kosten: int = 0 if taeglich else TierDaten.GEBIETE[gebiet]["kosten"]
+	if taeglich and not taegliche_verfuegbar():
+		ui.meldung("Die tägliche Expedition gibt es morgen wieder.")
+		return
 	if geld < kosten:
 		ui.meldung("Nicht genug Geld!")
 		return
 	geld -= kosten
 	var stufe := -1
-	if koeder_wahl >= 0 and tier_koeder[koeder_wahl] > 0:
+	# Bei der täglichen Expedition sind sowieso nur sehr seltene Tiere unterwegs
+	if not taeglich and koeder_wahl >= 0 and tier_koeder[koeder_wahl] > 0:
 		stufe = koeder_wahl
 		tier_koeder[stufe] -= 1
 		if tier_koeder[stufe] <= 0:
 			koeder_wahl = -1
 	var mit_netz := netz_an and netze > 0
 	ui.schliesse_fenster()
-	ui.ritt.starten(gebiet, reittier, stufe, mit_netz)
+	ui.ritt.starten(gebiet, reittier, stufe, mit_netz, taeglich)
 	speichern()
 
 
@@ -918,8 +922,10 @@ func taegliche_starten() -> void:
 		if freigeschaltet[i]:
 			offene.append(i)
 	var gebiet: int = offene[randi() % offene.size()]
-	var art := TierDaten.zufallstier(gebiet, 1.0, 2)
-	ui.starte_fangen(art, TierDaten.GEBIETE[gebiet]["name"], {"netz": true, "koeder": false, "taeglich": true})
+	if reittiere().is_empty():
+		ui.meldung("Du brauchst ein Tier in einem Gehege, auf dem du reiten kannst.\nTiere in der Kiste können nicht mit.", 4.5)
+		return
+	ui.zeige_reittier_wahl(gebiet, true)
 
 
 ## Wird aufgerufen, wenn das Tier im Minispiel angetippt wurde.

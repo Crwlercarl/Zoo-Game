@@ -23,7 +23,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
    - **Tier-Köder** gibt es für jede Seltenheit (Häufig 40 $, Selten 120 $, Sehr selten 350 $, Legendär 900 $). Ein Köder lässt Tiere dieser Seltenheit viel öfter auftauchen.
    - Das **Netz** (800 $) rettet dich einmal pro Ritt und ist danach verbraucht.
    - **Schimmernde Tiere** sind sehr selten und locken 4-mal so viele Gäste an.
-   - **Tägliche Expedition:** Einmal am Tag gratis, mit garantiert sehr seltenem oder legendärem Tier.
+   - **Tägliche Expedition:** Einmal am Tag ein Lasso-Ritt gratis, auf dem nur sehr seltene und legendäre Tiere unterwegs sind. Fängst du keins, darfst du es am selben Tag nochmal versuchen.
 5. Seltene Tiere (blau, lila, gold) locken viel mehr Gäste an.
 
 6. Unter **Karten** schaltest du neue Biome frei: Savanne, Eiswelt und Dschungel. Jede Karte ist gleich groß und hat ihre eigenen Tiere. Baue einen Weg bis zum Tor, um sie mit deinem Park zu verbinden. Nur dann kommen dort Gäste hin.
