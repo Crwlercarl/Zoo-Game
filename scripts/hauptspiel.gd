@@ -8,7 +8,10 @@ const NETZ_PREIS := 800 # das Netz rettet einmal pro Lasso-Ritt
 const TIER_KOEDER_PREIS := [40, 120, 350, 900] # Tier-Köder je Seltenheit
 const ALBUM_BELOHNUNG := 1000
 var BAU_MODI := ["bauen", "abriss"] # dazu kommen alle Bauten aus TierDaten.BAUTEN
-const EINTRITT := 8
+const STANDARD_PREISE := {"eintritt": 8, "essen": 4, "merch": 8}
+const PREIS_GRENZEN := {"eintritt": [0, 60], "essen": [1, 15], "merch": [2, 30]}
+const KONTEN := ["eintritt", "imbiss", "souvenir", "futter", "loehne", "unterhalt"]
+const KONTO_NAMEN := {"eintritt": "Eintritt", "imbiss": "Imbiss", "souvenir": "Souvenirs", "futter": "Futter", "loehne": "Löhne", "unterhalt": "Unterhalt"}
 const START_GELD := 1000
 const SPEICHER_PFAD := "user://spielstand.json"
 const ZOOM_MIN := 0.35
@@ -46,8 +49,11 @@ var _zustand_timer := 0.0
 var modus := "ansehen"
 var einsetz_index := -1
 var _speicher_timer := 0.0
-var einnahmen_heute := 0 # für die Tages-Abrechnung am Morgen
-var futter_heute := 0
+var preise := STANDARD_PREISE.duplicate()
+var buchung_heute := {} # Konto -> Betrag (Einnahmen positiv, Kosten negativ)
+var buchung_gestern := {}
+var _stunden_timer := 0.0
+var _pleite_gemeldet := false
 # Fische und Aquariat
 var fisch_eimer: Array = [] # gefangene Fische, die noch in kein Becken gesetzt wurden
 var fische_entdeckt := {}
@@ -85,6 +91,7 @@ func _ready() -> void:
 		w.biom = i
 		w.freigeschaltet = freigeschaltet
 		w.visible = false
+		w.spiel = self
 		add_child(w)
 		welten.append(w)
 	welt = welten[0]
@@ -115,8 +122,9 @@ func _neu_anlegen() -> void:
 	kiste = ["kaninchen|m", "kaninchen|w"]
 	entdeckt = {"kaninchen": true}
 	gaeste_gesamt = 0
-	einnahmen_heute = 0
-	futter_heute = 0
+	buchung_heute = {}
+	buchung_gestern = {}
+	preise = STANDARD_PREISE.duplicate()
 	serie = 0
 	koeder = 0
 	netze = 0
@@ -161,17 +169,17 @@ func _process(delta: float) -> void:
 		if beliebtheit <= 0.0:
 			continue
 		_gast_timer_je_karte[i] += delta
-		var abstand: float = max(0.3, 40.0 / beliebtheit)
+		# Zufriedene Gäste erzählen es weiter, ein teurer Eintritt schreckt ab
+		beliebtheit *= (0.5 + welten[i].zufriedenheit / 100.0) * eintritt_faktor()
+		var abstand: float = max(0.3, 40.0 / max(beliebtheit, 0.01))
 		while _gast_timer_je_karte[i] >= abstand:
 			_gast_timer_je_karte[i] -= abstand
 			if welten[i].gast_spawnen():
-				var einnahmen: int = welten[i].stand_einnahmen(1.5 if regnet() else 1.0)
-				geld += EINTRITT + einnahmen
-				einnahmen_heute += EINTRITT + einnahmen
+				buchen("eintritt", preise["eintritt"])
 				gaeste_gesamt += 1
 				xp_bekommen(1)
-				if einnahmen > 0:
-					auftrag_ereignis("stand", einnahmen)
+				if preis_verhaeltnis("eintritt") > 1.4 and randf() < 0.5:
+					welten[i].beschwerden["eintritt"] = welten[i].beschwerden.get("eintritt", 0.0) + 1.0
 	# Einmal pro Sekunde: Futterautomaten und Aufträge mit Zielwerten prüfen
 	_zustand_timer += delta
 	if _zustand_timer >= 1.0:
@@ -184,11 +192,25 @@ func _process(delta: float) -> void:
 				if g["automat"] and g["futter"] < 0.5 and not g["tiere"].is_empty():
 					var kosten: int = w.fuetter_kosten(nummer)
 					if geld >= kosten:
-						geld -= kosten
-						futter_heute += kosten
+						buchen("futter", -kosten)
 						w.fuettern(nummer)
 		auftrag_zustand("gaeste", gaeste_jetzt)
 		auftrag_zustand("beliebt", beliebtheit_gesamt())
+	# Jede Spielstunde: Löhne und Unterhalt bezahlen
+	_stunden_timer += delta
+	if _stunden_timer >= TAG_DAUER / 24.0:
+		_stunden_timer -= TAG_DAUER / 24.0
+		var lohn := loehne_pro_tag()
+		var unterhalt := unterhalt_pro_tag()
+		if lohn > 0:
+			buchen("loehne", -roundi(lohn / 24.0))
+		if unterhalt > 0:
+			buchen("unterhalt", -roundi(unterhalt / 24.0))
+		if geld < 0 and not _pleite_gemeldet:
+			_pleite_gemeldet = true
+			ui.meldung("Dein Zoo hat Schulden! Prüfe unter \"Zoo\" die Finanzen:\nPreise anpassen oder Personal entlassen.", 6.0)
+		elif geld >= 0:
+			_pleite_gemeldet = false
 	# Brut-Anbau: Paare bekommen Babys, die Mama zieht sie groß
 	for i in welten.size():
 		for nummer in welten[i].gehege:
@@ -313,7 +335,7 @@ func wetter_erklaerung() -> String:
 	var text := "%s, %s Uhr.\n" % [wetter_name(), uhrzeit()]
 	text += "Gäste draußen: %d %%   ·   Gäste im Aquariat: %d %%" % [roundi(draussen_faktor() * 100.0), roundi(drinnen_faktor() * 100.0)]
 	if regnet():
-		text += "\nBei Regen bringen Essensstände mehr Geld und Fische beißen schneller."
+		text += "\nBei Regen beißen Fische schneller."
 	if ist_nacht():
 		text += "\nNachts beißen seltene Fische öfter an."
 	return text
@@ -435,11 +457,18 @@ func gehege_fuettern(nummer: int) -> void:
 	if geld < kosten:
 		ui.meldung("Futter kostet %d $." % kosten)
 		return
-	geld -= kosten
-	futter_heute += kosten
+	buchen("futter", -kosten)
 	welt.fuettern(nummer)
 	auftrag_ereignis("fuettern", 1)
 	ui.meldung("Mmh, lecker! Die Tiere sind satt.")
+
+
+func gehege_ausmisten(nummer: int) -> void:
+	if welt.gehege[nummer]["mist"] <= 0.05:
+		return
+	welt.ausmisten(nummer)
+	xp_bekommen(2)
+	ui.meldung("Schön sauber! Die Tiere freuen sich.", 1.5)
 
 
 func gehege_spielzeug(nummer: int) -> void:
@@ -464,12 +493,19 @@ func gehege_automat(nummer: int) -> void:
 	welt.gehege[nummer]["automat"] = true
 
 
-## Am Morgen: Wie viel hat der Zoo gestern verdient, und was hat das Futter gekostet?
+## Am Morgen: Wie viel hat der Zoo gestern verdient, und was hat er ausgegeben?
 func _tages_abrechnung() -> void:
 	var text := "Guten Morgen! Ein neuer Tag beginnt im Zoo."
-	if einnahmen_heute > 0 or futter_heute > 0:
-		var gewinn := einnahmen_heute - futter_heute
-		text += "\nGestern: Einnahmen +%d $, Futter -%d $  =  %s%d $" % [einnahmen_heute, futter_heute, "+" if gewinn >= 0 else "", gewinn]
+	if not buchung_heute.is_empty():
+		var rein := 0
+		var raus := 0
+		for k in buchung_heute:
+			if buchung_heute[k] >= 0:
+				rein += buchung_heute[k]
+			else:
+				raus -= buchung_heute[k]
+		var gewinn := rein - raus
+		text += "\nGestern: Einnahmen +%d $, Ausgaben -%d $  =  %s%d $" % [rein, raus, "+" if gewinn >= 0 else "", gewinn]
 		var hungrig := 0
 		for w in welten:
 			for nummer in w.gehege:
@@ -477,9 +513,123 @@ func _tages_abrechnung() -> void:
 					hungrig += 1
 		if hungrig > 0:
 			text += "\n%d Gehege %s Hunger! Hungrige Tiere locken kaum Gäste an." % [hungrig, "hat" if hungrig == 1 else "haben"]
-	einnahmen_heute = 0
-	futter_heute = 0
+		text += "\nGenaueres siehst du unter \"Zoo\"."
+	buchung_gestern = buchung_heute
+	buchung_heute = {}
 	ui.meldung(text, 6.0)
+
+
+# ---------------------------------------------------------------- Geld, Preise und Personal
+
+func buchen(konto: String, betrag: int) -> void:
+	geld += betrag
+	buchung_heute[konto] = buchung_heute.get(konto, 0) + betrag
+	if betrag > 0 and konto in ["imbiss", "souvenir"]:
+		auftrag_ereignis("stand", betrag)
+
+
+func preis(art: String) -> int:
+	return int(preise.get(art, STANDARD_PREISE.get(art, 0)))
+
+
+func preis_setzen(art: String, wert: int) -> void:
+	var grenzen: Array = PREIS_GRENZEN[art]
+	preise[art] = clampi(wert, grenzen[0], grenzen[1])
+
+
+## Was Gäste für fair halten. Der Eintritt darf mit tollen Tieren und vielen Arten steigen.
+func fairer_preis(art: String) -> float:
+	if art != "eintritt":
+		return float(STANDARD_PREISE[art])
+	var arten := {}
+	for i in welten.size():
+		if not karte_verbunden(i):
+			continue
+		for nummer in welten[i].gehege:
+			var a: String = welten[i].gehege_art(nummer)
+			if a != "":
+				arten[a] = true
+	return 5.0 + sterne() * 2.0 + min(15.0, arten.size() * 1.0) + (5.0 if hat_aquariat() else 0.0)
+
+
+func preis_verhaeltnis(art: String) -> float:
+	return preis(art) / max(1.0, fairer_preis(art))
+
+
+## Wie viele Gäste trotz des Eintrittspreises kommen (1,5 = gratis, 0,9 = fair, 0,1 = viel zu teuer).
+func eintritt_faktor() -> float:
+	return clampf(1.5 - 0.6 * preis_verhaeltnis("eintritt"), 0.1, 1.5)
+
+
+func preis_meinung(art: String) -> String:
+	var r := preis_verhaeltnis(art)
+	if r < 0.6:
+		return "sehr günstig"
+	if r < 0.9:
+		return "günstig"
+	if r <= 1.15:
+		return "fair"
+	if r <= 1.5:
+		return "teuer"
+	return "viel zu teuer"
+
+
+func gast_start_laune() -> float:
+	var r := preis_verhaeltnis("eintritt")
+	return clampf(0.8 - max(0.0, r - 1.0) * 0.4 + (0.08 if r < 0.7 else 0.0), 0.3, 0.9)
+
+
+## Wie wahrscheinlich kauft ein Gast etwas? Hängt vom Preis ab.
+func kauf_chance(art: String) -> float:
+	var r := preis_verhaeltnis(art)
+	if art == "essen":
+		return clampf(1.4 - 0.45 * r, 0.03, 1.0)
+	return clampf(0.9 - 0.4 * r, 0.02, 0.8)
+
+
+func gast_zahlt(betrag: int, konto: String) -> void:
+	buchen(konto, betrag)
+
+
+## Ein Tierpfleger füttert: Das Futter kostet trotzdem Geld.
+func pfleger_fuettert(w, nummer: int) -> bool:
+	var kosten: int = w.fuetter_kosten(nummer)
+	if kosten <= 0:
+		return false
+	if geld < kosten:
+		return false
+	buchen("futter", -kosten)
+	return true
+
+
+func loehne_pro_tag() -> int:
+	var summe := 0
+	for w in welten:
+		for f in w.personal:
+			summe += int(w.PERSONAL[f["typ"]]["lohn"])
+	return summe
+
+
+func unterhalt_pro_tag() -> int:
+	var summe := 0
+	for w in welten:
+		for nummer in w.staende:
+			summe += int(TierDaten.bau_daten(w.staende[nummer]["art"]).get("unterhalt", 0))
+	return summe
+
+
+func personal_einstellen(typ: String) -> void:
+	if welt.anzahl_personal(typ) >= 6:
+		ui.meldung("Mehr passen auf dieser Karte nicht.")
+		return
+	if not welt.personal_einstellen(typ):
+		ui.meldung("Baue zuerst einen Weg am Eingang.")
+		return
+	ui.meldung("%s eingestellt! Lohn: %d $ pro Tag." % [welt.PERSONAL[typ]["name"], welt.PERSONAL[typ]["lohn"]], 2.5)
+
+
+func personal_entlassen(typ: String) -> void:
+	welt.personal_entlassen(typ)
 
 
 ## Futterkosten aller Tiere im Zoo für einen Tag.
@@ -1185,7 +1335,15 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 				if stand["art"] == "aquariat":
 					ui.zeige_aquariat(welt.stand_bei(p))
 				elif bau.has("einnahme"):
-					ui.meldung("%s: +%d $ pro Gast, bisher %d $ verdient." % [bau["name"], bau["einnahme"], stand["verdient"]])
+					var am_weg: bool = welt.rect_am_weg(stand["rect"])
+					ui.meldung("%s: Preis %d $ (%s), bisher %d $ verdient.%s" % [bau["name"], preis(stand["art"]), preis_meinung(stand["art"]), stand["verdient"],
+						"" if am_weg else "\nEs fehlt noch ein Weg daneben!"])
+				elif stand["art"] == "toilette":
+					ui.meldung("Toilette: Gäste, die mal müssen, gehen hierhin.%s" % ("" if welt.rect_am_weg(stand["rect"]) else "\nEs fehlt noch ein Weg daneben!"))
+				elif stand["art"] == "muelleimer":
+					ui.meldung("Mülleimer: Gäste in der Nähe werfen ihren Müll hier hinein.")
+				elif stand["art"] == "bank":
+					ui.meldung("Parkbank: Müde Gäste ruhen sich hier aus. Tiere daneben sind %d Punkte glücklicher." % bau["deko"])
 				else:
 					ui.meldung("%s: macht Tiere in Gehegen daneben %d Punkte glücklicher." % [bau["name"], bau["deko"]])
 			elif welt.tore.has(p):
@@ -1258,7 +1416,7 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 		elif bau_id == "gehege":
 			ui.meldung("Gehege gebaut! Setze jetzt Tiere aus der Kiste ein.")
 		else:
-			ui.meldung("%s gebaut! Jeder neue Gast kauft hier etwas." % bau["name"])
+			ui.meldung("%s gebaut! %s" % [bau["name"], bau["text"].get_slice(".", 0) + "."])
 		return
 	welt.vorschau_rect = welt.rect_bei(p, bau["groesse"])
 	welt.vorschau_ok = welt.kann_platzieren(welt.vorschau_rect, {})
@@ -1482,8 +1640,9 @@ func speichern() -> void:
 		"tier_koeder": tier_koeder,
 		"koeder_wahl": koeder_wahl,
 		"netz_an": netz_an,
-		"einnahmen_heute": einnahmen_heute,
-		"futter_heute": futter_heute,
+		"preise": preise,
+		"buchung_heute": buchung_heute,
+		"buchung_gestern": buchung_gestern,
 		"taeglich_datum": taeglich_datum,
 		"album_belohnt": album_belohnt,
 		"xp": xp,
@@ -1540,8 +1699,20 @@ func laden() -> bool:
 		tier_koeder[i] = max(0, int(gespeicherte_koeder[i]))
 	koeder_wahl = clampi(int(daten.get("koeder_wahl", -1)), -1, 3)
 	netz_an = bool(daten.get("netz_an", true))
-	einnahmen_heute = int(daten.get("einnahmen_heute", 0))
-	futter_heute = int(daten.get("futter_heute", 0))
+	preise = STANDARD_PREISE.duplicate()
+	var p_daten = daten.get("preise", {})
+	if p_daten is Dictionary:
+		for k in p_daten:
+			if STANDARD_PREISE.has(str(k)):
+				preis_setzen(str(k), int(p_daten[k]))
+	buchung_heute = {}
+	buchung_gestern = {}
+	for paar in [["buchung_heute", buchung_heute], ["buchung_gestern", buchung_gestern]]:
+		var b = daten.get(paar[0], {})
+		if b is Dictionary:
+			for k in b:
+				if str(k) in KONTEN:
+					paar[1][str(k)] = int(b[k])
 	taeglich_datum = str(daten.get("taeglich_datum", ""))
 	album_belohnt = [false, false, false, false]
 	var belohnt: Array = daten.get("album_belohnt", [])

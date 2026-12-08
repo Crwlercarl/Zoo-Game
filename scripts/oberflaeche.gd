@@ -18,6 +18,11 @@ var level_label: Label
 var sterne_bild: Control
 var auftraege_knopf: Button
 var auftraege_fenster: Control
+var zoo_fenster: Control
+var zoo_inhalt: VBoxContainer
+var zoo_reiter := {}
+var zoo_tab := "finanzen"
+var _zoo_stand := ""
 var auftraege_liste: VBoxContainer
 var _auftraege_stand := ""
 var bau_level := {} # Bau-Id -> benötigtes Level
@@ -165,6 +170,7 @@ func _ready() -> void:
 	_baue_karten()
 	_baue_markt()
 	_baue_auftraege()
+	_baue_zoo_fenster()
 	_baue_kiste()
 	_baue_album()
 	_baue_info()
@@ -409,6 +415,7 @@ func _baue_untere_leiste() -> void:
 	auftraege_knopf = _knopf("Aufträge", func(): _oeffne(auftraege_fenster))
 	reihe.add_child(auftraege_knopf)
 	reihe.add_child(_knopf("Album", func(): _oeffne(album_fenster)))
+	reihe.add_child(_knopf("Zoo", func(): _oeffne(zoo_fenster)))
 	var hilfe := _knopf("?", func(): _oeffne(hilfe_fenster))
 	hilfe.custom_minimum_size = Vector2(60, 76)
 	for kind in reihe.get_children():
@@ -419,7 +426,7 @@ func _baue_untere_leiste() -> void:
 	reihe.add_child(hilfe)
 	# Symbole über den Texten
 	var symbole := {"Ansehen": "auge", "Bauen": "hammer", "Karten": "karte", "Expedition": "kompass",
-		"Kiste": "kiste", "Markt": "markt", "Aufträge": "auftrag", "Album": "album"}
+		"Kiste": "kiste", "Markt": "markt", "Aufträge": "auftrag", "Album": "album", "Zoo": "zoo"}
 	for kind in reihe.get_children():
 		if kind is Button and symbole.has(kind.text):
 			_symbol_knopf(kind, symbole[kind.text])
@@ -865,6 +872,15 @@ func _bau_vorschau(c: Control, id: String) -> void:
 			for i in 4:
 				c.draw_rect(Rect2(m + Vector2(-28 + i * 14, -22), Vector2(14, 20)), farbe if i % 2 == 0 else Color.WHITE)
 			c.draw_string(ThemeDB.fallback_font, m + Vector2(-30, 16), daten["schild"], HORIZONTAL_ALIGNMENT_CENTER, 60, 11, Color(0.25, 0.12, 0.05))
+		"toilette":
+			c.draw_rect(Rect2(m + Vector2(-20, -20), Vector2(40, 40)), Color(0.92, 0.9, 0.84))
+			c.draw_rect(Rect2(m + Vector2(-24, -26), Vector2(48, 8)), Color(0.25, 0.42, 0.7))
+			c.draw_rect(Rect2(m + Vector2(-8, -6), Vector2(16, 26)), Color(0.2, 0.45, 0.8))
+			c.draw_string(ThemeDB.fallback_font, m + Vector2(-20, -8), "WC", HORIZONTAL_ALIGNMENT_CENTER, 40, 12, Color(0.2, 0.4, 0.75))
+		"muelleimer":
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-12, 20), m + Vector2(12, 20), m + Vector2(14, -16), m + Vector2(-14, -16)]), Color(0.2, 0.5, 0.3))
+			c.draw_rect(Rect2(m + Vector2(-16, -22), Vector2(32, 6)), Color(0.15, 0.38, 0.22))
+			c.draw_line(m + Vector2(-5, -10), m + Vector2(-4, 14), Color(0.3, 0.62, 0.4), 3)
 		"blumen":
 			c.draw_circle(m, 20, Color(0.45, 0.3, 0.18))
 			var farben := [Color(1, 0.4, 0.5), Color(1, 0.85, 0.2), Color(0.7, 0.4, 1), Color(1, 1, 1)]
@@ -1130,6 +1146,296 @@ func karten_neu_fuellen() -> void:
 
 func zeige_karten() -> void:
 	_oeffne(karten_fenster)
+
+
+# ---------------------------------------------------------------- Zoo-Verwaltung
+
+func _baue_zoo_fenster() -> void:
+	var teile := _fenster("Dein Zoo")
+	zoo_fenster = teile[0]
+	var inhalt: VBoxContainer = teile[1]
+	var reiter := HBoxContainer.new()
+	reiter.add_theme_constant_override("separation", 8)
+	inhalt.add_child(reiter)
+	for k in [["finanzen", "Finanzen"], ["personal", "Personal"], ["gaeste", "Gäste"]]:
+		var id: String = k[0]
+		var r := _knopf(k[1], func():
+			zoo_tab = id
+			zoo_neu_fuellen())
+		r.toggle_mode = true
+		r.custom_minimum_size = Vector2(170, 52)
+		reiter.add_child(r)
+		zoo_reiter[id] = r
+	zoo_inhalt = VBoxContainer.new()
+	zoo_inhalt.add_theme_constant_override("separation", 8)
+	zoo_inhalt.custom_minimum_size = Vector2(820, 0)
+	inhalt.add_child(zoo_inhalt)
+
+
+func _zoo_zustand() -> String:
+	var w = spiel.welt
+	var teile: Array = [zoo_tab, spiel.preise, spiel.aktive_karte, spiel.geld / 50, spiel.buchung_heute.hash() if zoo_tab == "finanzen" else 0]
+	if zoo_tab == "personal":
+		teile.append(w.personal.size())
+	elif zoo_tab == "gaeste":
+		teile.append(roundi(w.zufriedenheit / 2.0))
+		teile.append(w.gaeste.size() / 3)
+		teile.append(w.beschwerden.keys())
+	return JSON.stringify(teile)
+
+
+func _zoo_zeile(links: String, rechts: String, farbe := Color.WHITE, groesse := 19) -> HBoxContainer:
+	var z := HBoxContainer.new()
+	var a := _label(links, groesse)
+	a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	z.add_child(a)
+	var b := _label(rechts, groesse)
+	b.add_theme_color_override("font_color", farbe)
+	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	z.add_child(b)
+	return z
+
+
+func _zoo_ueberschrift(text: String) -> Label:
+	var l := _label(text, 22)
+	l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	return l
+
+
+func zoo_neu_fuellen() -> void:
+	_zoo_stand = _zoo_zustand()
+	for id in zoo_reiter:
+		zoo_reiter[id].set_pressed_no_signal(id == zoo_tab)
+	for kind in zoo_inhalt.get_children():
+		zoo_inhalt.remove_child(kind)
+		kind.queue_free()
+	match zoo_tab:
+		"finanzen":
+			_zoo_finanzen()
+		"personal":
+			_zoo_personal()
+		"gaeste":
+			_zoo_gaeste()
+
+
+func _geld_text(betrag: int) -> String:
+	return ("+%d $" % betrag) if betrag > 0 else ("%d $" % betrag)
+
+
+func _zoo_finanzen() -> void:
+	var farbe := Color(0.5, 1.0, 0.5) if spiel.geld >= 0 else Color(1.0, 0.45, 0.4)
+	zoo_inhalt.add_child(_zoo_zeile("Kontostand", "%d $" % spiel.geld, farbe, 24))
+	zoo_inhalt.add_child(_zoo_ueberschrift("Preise"))
+	var namen := {"eintritt": "Eintritt", "essen": "Snack am Imbiss", "merch": "Souvenir"}
+	for art in ["eintritt", "essen", "merch"]:
+		var z := HBoxContainer.new()
+		z.add_theme_constant_override("separation", 8)
+		zoo_inhalt.add_child(z)
+		var n := _label(namen[art], 20)
+		n.custom_minimum_size.x = 190
+		z.add_child(n)
+		var schritte: Array = [-5, -1, 1, 5] if art == "eintritt" else [-1, 1]
+		for st in schritte:
+			if st == schritte[schritte.size() / 2]:
+				var wert := _label("%d $" % spiel.preis(art), 22)
+				wert.custom_minimum_size.x = 80
+				wert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				z.add_child(wert)
+			var schritt: int = st
+			var b := _knopf(("+%d" % schritt) if schritt > 0 else str(schritt), func():
+				spiel.preis_setzen(art, spiel.preis(art) + schritt)
+				zoo_neu_fuellen())
+			b.custom_minimum_size = Vector2(60, 46)
+			z.add_child(b)
+		var meinung: String = spiel.preis_meinung(art)
+		var m_farbe := {"sehr günstig": Color(0.5, 0.9, 1.0), "günstig": Color(0.6, 1.0, 0.6), "fair": Color(0.85, 1.0, 0.5),
+			"teuer": Color(1.0, 0.75, 0.3), "viel zu teuer": Color(1.0, 0.4, 0.35)}
+		var ml := _label("Gäste finden das: %s" % meinung, 18)
+		ml.add_theme_color_override("font_color", m_farbe[meinung])
+		z.add_child(ml)
+	var tipp := _label("Fairer Eintritt im Moment: etwa %d $. Er steigt mit glücklichen Tieren, vielen Arten und einem Aquariat.\nTeurer Eintritt = mehr Geld pro Gast, aber weniger Gäste und schlechtere Laune." % roundi(spiel.fairer_preis("eintritt")), 17)
+	tipp.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	zoo_inhalt.add_child(tipp)
+	zoo_inhalt.add_child(_zoo_ueberschrift("Einnahmen und Ausgaben"))
+	var kopf := _zoo_zeile("", "heute          gestern", Color(0.8, 0.8, 0.8), 17)
+	zoo_inhalt.add_child(kopf)
+	var summe_h := 0
+	var summe_g := 0
+	for k in spiel.KONTEN:
+		var h: int = spiel.buchung_heute.get(k, 0)
+		var g: int = spiel.buchung_gestern.get(k, 0)
+		summe_h += h
+		summe_g += g
+		var z := HBoxContainer.new()
+		zoo_inhalt.add_child(z)
+		var n := _label(spiel.KONTO_NAMEN[k], 19)
+		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		z.add_child(n)
+		for betrag in [h, g]:
+			var l := _label(_geld_text(betrag), 19)
+			l.custom_minimum_size.x = 130
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if betrag > 0 else (Color(1.0, 0.6, 0.5) if betrag < 0 else Color(0.7, 0.7, 0.7)))
+			z.add_child(l)
+	var sz := HBoxContainer.new()
+	zoo_inhalt.add_child(sz)
+	var sn := _label("Gewinn", 21)
+	sn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sz.add_child(sn)
+	for betrag in [summe_h, summe_g]:
+		var l := _label(_geld_text(betrag), 21)
+		l.custom_minimum_size.x = 130
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		l.add_theme_color_override("font_color", Color(0.5, 1.0, 0.5) if betrag >= 0 else Color(1.0, 0.45, 0.4))
+		sz.add_child(l)
+	zoo_inhalt.add_child(_zoo_ueberschrift("Laufende Kosten pro Tag"))
+	var futter: int = spiel.futter_pro_tag_gesamt()
+	var lohn: int = spiel.loehne_pro_tag()
+	var unterhalt: int = spiel.unterhalt_pro_tag()
+	zoo_inhalt.add_child(_zoo_zeile("Futter für alle Tiere (wenn immer satt)", "%d $" % futter, Color(1.0, 0.75, 0.6)))
+	zoo_inhalt.add_child(_zoo_zeile("Löhne für das Personal", "%d $" % lohn, Color(1.0, 0.75, 0.6)))
+	zoo_inhalt.add_child(_zoo_zeile("Unterhalt für Stände, Toiletten und Aquariat", "%d $" % unterhalt, Color(1.0, 0.75, 0.6)))
+	zoo_inhalt.add_child(_zoo_zeile("Zusammen", "%d $" % (futter + lohn + unterhalt), Color(1.0, 0.6, 0.5), 21))
+
+
+func _zoo_personal() -> void:
+	var w = spiel.welt
+	var kopf := _label("Personal auf der Karte \"%s\". Jede Karte braucht ihr eigenes Personal." % TierDaten.KARTEN[spiel.aktive_karte]["name"], 18)
+	kopf.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	zoo_inhalt.add_child(kopf)
+	for typ in ["pfleger", "wartung", "fuehrer"]:
+		var d: Dictionary = w.PERSONAL[typ]
+		var reihe := HBoxContainer.new()
+		reihe.add_theme_constant_override("separation", 12)
+		zoo_inhalt.add_child(reihe)
+		var bild := Control.new()
+		bild.custom_minimum_size = Vector2(60, 70)
+		var t: String = typ
+		bild.draw.connect(func():
+			var hemd: Color = w.PERSONAL[t]["hemd"]
+			var hose: Color = w.PERSONAL[t]["hose"]
+			var m := bild.size / 2 + Vector2(0, 26)
+			bild.draw_line(m + Vector2(-5, -16), m + Vector2(-5, 0), hose, 6)
+			bild.draw_line(m + Vector2(5, -16), m + Vector2(5, 0), hose, 6)
+			bild.draw_rect(Rect2(m + Vector2(-10, -36), Vector2(20, 22)), hemd)
+			bild.draw_circle(m + Vector2(0, -44), 9, Color(1.0, 0.85, 0.7))
+			if t == "pfleger":
+				bild.draw_rect(Rect2(m + Vector2(-12, -54), Vector2(24, 4)), hose.darkened(0.3))
+				bild.draw_rect(Rect2(m + Vector2(-7, -60), Vector2(14, 7)), hose.darkened(0.3))
+			elif t == "fuehrer":
+				bild.draw_line(m + Vector2(14, -20), m + Vector2(14, -62), Color(0.3, 0.3, 0.3), 2)
+				bild.draw_colored_polygon(PackedVector2Array([m + Vector2(14, -62), m + Vector2(30, -57), m + Vector2(14, -52)]), Color(1, 0.85, 0.15))
+			else:
+				bild.draw_line(m + Vector2(-16, -30), m + Vector2(-22, 0), Color(0.6, 0.42, 0.22), 3)
+				bild.draw_rect(Rect2(m + Vector2(-28, -4), Vector2(12, 6)), Color(0.9, 0.75, 0.35)))
+		reihe.add_child(bild)
+		var spalte := VBoxContainer.new()
+		spalte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		reihe.add_child(spalte)
+		var anzahl: int = w.anzahl_personal(typ)
+		var titel := _label("%s   ·   %d angestellt   ·   %d $ pro Tag" % [d["name"], anzahl, d["lohn"]], 20)
+		titel.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
+		spalte.add_child(titel)
+		var text := _label(d["text"], 17)
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.custom_minimum_size.x = 440
+		spalte.add_child(text)
+		var plus := _knopf("Einstellen", func():
+			spiel.personal_einstellen(t)
+			zoo_neu_fuellen())
+		plus.custom_minimum_size = Vector2(130, 56)
+		reihe.add_child(plus)
+		var minus := _knopf("Entlassen", func():
+			spiel.personal_entlassen(t)
+			zoo_neu_fuellen())
+		minus.custom_minimum_size = Vector2(130, 56)
+		minus.disabled = anzahl == 0
+		reihe.add_child(minus)
+	# Hinweise, was gerade gebraucht wird
+	var tipps: Array = []
+	var hungrig := 0
+	for nummer in w.gehege:
+		var g: Dictionary = w.gehege[nummer]
+		if not g["tiere"].is_empty() and (g["futter"] < 0.3 or g["mist"] > 0.5):
+			hungrig += 1
+	if hungrig > 0 and w.anzahl_personal("pfleger") == 0:
+		tipps.append("%d Gehege brauchen Pflege. Ein Tierpfleger kümmert sich darum." % hungrig)
+	var stuecke := 0
+	for q in w.muell:
+		stuecke += w.muell[q]
+	if stuecke > 4:
+		tipps.append("Auf den Wegen liegen %d Stück Müll. Wartungsarbeiter und Mülleimer helfen." % stuecke)
+	if not tipps.is_empty():
+		var l := _label("\n".join(tipps), 18)
+		l.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+		zoo_inhalt.add_child(l)
+	zoo_inhalt.add_child(_zoo_zeile("Löhne im ganzen Zoo", "%d $ pro Tag" % spiel.loehne_pro_tag(), Color(1.0, 0.7, 0.55), 20))
+
+
+func _zoo_gaeste() -> void:
+	var w = spiel.welt
+	var z: float = w.zufriedenheit
+	var zeile := HBoxContainer.new()
+	zeile.add_theme_constant_override("separation", 12)
+	zoo_inhalt.add_child(zeile)
+	zeile.add_child(_label("Zufriedenheit der Gäste:", 22))
+	var balken := ProgressBar.new()
+	balken.custom_minimum_size = Vector2(260, 24)
+	balken.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	balken.max_value = 100
+	balken.value = z
+	balken.show_percentage = false
+	var fuell := StyleBoxFlat.new()
+	fuell.bg_color = Color(0.9, 0.3, 0.2) if z < 40 else (Color(0.95, 0.75, 0.2) if z < 70 else Color(0.35, 0.8, 0.35))
+	fuell.set_corner_radius_all(5)
+	balken.add_theme_stylebox_override("fill", fuell)
+	zeile.add_child(balken)
+	zeile.add_child(_label("%d %%" % roundi(z), 22))
+	var erkl := _label("Zufriedene Gäste erzählen es weiter: Dann kommen mehr Besucher. Gäste brauchen Imbiss, Toiletten,\nBänke zum Ausruhen und saubere Wege. Glückliche Tiere, Deko und Zooführer machen gute Laune.", 17)
+	erkl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	zoo_inhalt.add_child(erkl)
+	var n: int = w.gaeste.size()
+	if n > 0:
+		var hunger := 0
+		var klo := 0
+		var muede := 0
+		var laune := 0.0
+		for g in w.gaeste:
+			hunger += int(g["hunger"] > 0.7)
+			klo += int(g["klo"] > 0.7)
+			muede += int(g["muede"] > 0.7)
+			laune += g["laune"]
+		zoo_inhalt.add_child(_zoo_zeile("Gäste gerade auf dieser Karte", "%d" % n))
+		zoo_inhalt.add_child(_zoo_zeile("Gute Laune", "%d %%" % roundi(laune / n * 100.0)))
+		zoo_inhalt.add_child(_zoo_zeile("Haben Hunger  /  müssen mal  /  sind müde", "%d  /  %d  /  %d" % [hunger, klo, muede]))
+	zoo_inhalt.add_child(_zoo_ueberschrift("Was die Gäste sagen"))
+	var tipps := {"hunger": "Baue einen Imbiss an den Weg, bei langen Wegen auch einen zweiten.", "klo": "Baue eine Toilette (Baumenü, Stände), bei langen Wegen auch eine zweite.",
+		"muede": "Stelle Parkbänke an die Wege.", "muell": "Stelle Mülleimer auf und stelle Wartungsarbeiter ein.",
+		"teuer": "Senke die Preise am Imbiss oder Souvenirstand (Finanzen).", "traurig": "Kümmere dich um unglückliche Tiere.",
+		"eintritt": "Senke den Eintritt (Finanzen)."}
+	var liste: Array = []
+	for k in w.beschwerden:
+		if w.beschwerden[k] >= 0.8:
+			liste.append([k, w.beschwerden[k]])
+	liste.sort_custom(func(a, b): return a[1] > b[1])
+	if liste.is_empty():
+		var l := _label("Niemand beschwert sich. Die Gäste fühlen sich wohl!", 19)
+		l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
+		zoo_inhalt.add_child(l)
+	for e in liste.slice(0, 4):
+		var k: String = e[0]
+		var reihe := HBoxContainer.new()
+		reihe.add_theme_constant_override("separation", 10)
+		zoo_inhalt.add_child(reihe)
+		var bild := Control.new()
+		bild.custom_minimum_size = Vector2(36, 36)
+		var symbol: String = {"hunger": "hunger", "klo": "toilette", "muede": "muede", "muell": "muell", "teuer": "teuer", "traurig": "traurig", "eintritt": "teuer"}[k]
+		bild.draw.connect(func(): Symbole.beduerfnis(bild, symbol, bild.size / 2, 1.1))
+		reihe.add_child(bild)
+		var l := _label("„%s“  %s" % [w.BESCHWERDE_TEXT[k], tipps[k]], 18)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 740
+		reihe.add_child(l)
 
 
 func _baue_auftraege() -> void:
@@ -1463,14 +1769,52 @@ func zeige_gehege_info(nummer: int) -> void:
 		var gl_reihe := HBoxContainer.new()
 		gl_reihe.add_theme_constant_override("separation", 12)
 		info_liste.add_child(gl_reihe)
-		var gl_text := _label("Glück: %d %%   (Futter %d %%, Spielzeug %s, Deko +%d)  ·" % [gl, roundi(g["futter"] * 100),
-			"ja" if g["spielzeug"] else "nein", welt.deko_bei(nummer)], 20)
+		var gl_text := _label("Glück: %d %%%s" % [gl, ("   (Deko +%d)" % roundi(welt.deko_bei(nummer) / 3.0)) if welt.deko_bei(nummer) > 0 else ""], 22)
 		gl_text.add_theme_color_override("font_color", Color(1.0 - gl / 100.0, 0.9, 0.3))
 		gl_reihe.add_child(gl_text)
-		var lr: int = welt.lebensraum_wert(nummer)
-		var lr_text := _label("Lebensraum passt: %d %%" % lr, 20)
-		lr_text.add_theme_color_override("font_color", Color(1.0 - lr / 100.0, 0.55 + lr / 250.0, 0.3))
-		gl_reihe.add_child(lr_text)
+		var art_name: String = TierDaten.TIERE[welt.gehege_art(nummer)]["name"]
+		var gruppe_text: String = "lebt lieber allein" if welt.einzelgaenger(welt.gehege_art(nummer)) else "lebt gern in der Gruppe (3 oder mehr)"
+		var hinweis_gruppe := _label("%s %s" % [art_name, gruppe_text], 17)
+		hinweis_gruppe.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+		gl_reihe.add_child(hinweis_gruppe)
+		# Bedürfnisse als Balken
+		var b: Dictionary = welt.beduerfnisse(nummer)
+		var raster := GridContainer.new()
+		raster.columns = 6
+		raster.add_theme_constant_override("h_separation", 10)
+		raster.add_theme_constant_override("v_separation", 4)
+		info_liste.add_child(raster)
+		for k in welt.BEDUERFNIS_GEWICHT:
+			var wert: float = b[k]
+			var name_l := _label(welt.BEDUERFNIS_NAMEN[k], 18)
+			name_l.custom_minimum_size.x = 120
+			raster.add_child(name_l)
+			var balken := ProgressBar.new()
+			balken.custom_minimum_size = Vector2(110, 18)
+			balken.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			balken.max_value = 1.0
+			balken.value = wert
+			balken.show_percentage = false
+			var fuell := StyleBoxFlat.new()
+			fuell.bg_color = Color(0.9, 0.3, 0.2) if wert < 0.4 else (Color(0.95, 0.75, 0.2) if wert < 0.75 else Color(0.35, 0.8, 0.35))
+			fuell.set_corner_radius_all(4)
+			balken.add_theme_stylebox_override("fill", fuell)
+			raster.add_child(balken)
+		var problem: String = welt.groesstes_problem(nummer)
+		if problem != "":
+			var tipps := {
+				"futter": "Die Tiere haben Hunger: Füttern, oder einen Tierpfleger einstellen (Zoo > Personal).",
+				"lebensraum": "Das Gehege passt nicht gut: Tippe auf \"Gehege gestalten\" und erfülle die Wünsche.",
+				"platz": "Zu eng! Stelle weniger Dinge ins Gehege oder setze ein Tier um.",
+				"artgenossen": "Zu allein! Setze weitere Tiere dieser Art ein." if not welt.einzelgaenger(welt.gehege_art(nummer)) else "Zu viele Tiere: Diese Art lebt lieber allein.",
+				"beschaeftigung": "Langeweile! Kaufe Spielzeug oder stelle Klettergerüst, Baumstamm, Felsen oder eine Höhle auf.",
+				"sauberkeit": "Schmutzig! Miste aus, oder stelle einen Tierpfleger ein.",
+			}
+			var tipp := _label("Tipp: " + tipps[problem], 18)
+			tipp.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+			tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			tipp.custom_minimum_size.x = 760
+			info_liste.add_child(tipp)
 		var pflege := HBoxContainer.new()
 		pflege.add_theme_constant_override("separation", 10)
 		info_liste.add_child(pflege)
@@ -1484,6 +1828,13 @@ func zeige_gehege_info(nummer: int) -> void:
 			zeige_gehege_info(nummer))
 		futter.custom_minimum_size = Vector2(150, 60)
 		pflege.add_child(futter)
+		var mist: float = g["mist"]
+		var misten := _knopf("Ausmisten" if mist > 0.05 else "Sauber", func():
+			spiel.gehege_ausmisten(nummer)
+			zeige_gehege_info(nummer))
+		misten.custom_minimum_size = Vector2(150, 60)
+		misten.disabled = mist <= 0.05
+		pflege.add_child(misten)
 		if not g["spielzeug"]:
 			var spiel_knopf := _knopf("Spielzeug\n%d $" % TierDaten.SPIELZEUG_PREIS, func():
 				spiel.gehege_spielzeug(nummer)
@@ -1502,7 +1853,6 @@ func zeige_gehege_info(nummer: int) -> void:
 				automat.text = "Futterautomat\nab Level %d" % TierDaten.AUTOMAT_LEVEL
 				automat.disabled = true
 			pflege.add_child(automat)
-		pflege.add_child(_label("Glückliche Tiere locken\nmehr Gäste an.", 17))
 	for i in tiere.size():
 		var tier: Dictionary = tiere[i]
 		var reihe := HBoxContainer.new()
@@ -1550,10 +1900,11 @@ func _baue_hilfe() -> void:
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
 		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
 		"7.  Im \"Markt\" verkaufst du Tiere. Baue einen Brut-Anbau ans Gehege: Dort bekommen Paare Babys.\n" +
-		"8.  Füttere deine Tiere (Gehege antippen). Futter kostet jeden Tag Geld, seltene Tiere fressen mehr.\n     Hungrige Tiere locken kaum Gäste an. Spielzeug und Deko machen sie glücklicher.\n" +
-		"9.  Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n" +
-		"10. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
-		"11. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n\n" +
+		"8.  Tiere brauchen Futter, Platz, Artgenossen, Beschäftigung und ein sauberes Gehege (Gehege antippen).\n     Fehlt etwas, zeigen sie es in einer Gedankenblase. Futter kostet jeden Tag Geld.\n" +
+		"9.  Gäste brauchen Imbiss, Toiletten, Bänke und Mülleimer. Unter \"Zoo\" stellst du Preise ein,\n     stellst Tierpfleger, Wartungsarbeiter und Zooführer ein und siehst Einnahmen und Ausgaben.\n" +
+		"10. Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n" +
+		"11. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
+		"12. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
 		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 20)
 	hilfe_text = text
@@ -1844,6 +2195,8 @@ func aktualisieren() -> void:
 			b.get_meta("bild").queue_redraw()
 	if auftraege_fenster.visible and _auftraege_zustand() != _auftraege_stand:
 		auftraege_neu_fuellen()
+	if zoo_fenster.visible and _zoo_zustand() != _zoo_stand:
+		zoo_neu_fuellen()
 	karte_label.text = TierDaten.KARTEN[spiel.aktive_karte]["name"]
 	if not spiel.karte_verbunden(spiel.aktive_karte):
 		karte_label.text += " (nicht verbunden!)"
@@ -1897,6 +2250,8 @@ func _oeffne(f: Control) -> void:
 		karten_neu_fuellen()
 	elif f == album_fenster:
 		album_neu_fuellen()
+	elif f == zoo_fenster:
+		zoo_neu_fuellen()
 	elif f == expedition_fenster:
 		for i in expedition_tierlisten.size():
 			var namen := []
@@ -1950,7 +2305,7 @@ func modus_anzeigen(modus: String) -> void:
 	match modus:
 		"bauen":
 			hinweis_label.text = "Baumenü: Tippe auf Gebautes, um es auszuwählen. Dann tippe dorthin, wo es hin soll, oder ziehe es."
-		"essen", "merch":
+		"essen", "merch", "toilette", "muelleimer":
 			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg. Nochmal tippen zum Bauen."
 		"blumen", "bank", "brunnen", "statue":
 			hinweis_label.text = "Tippe neben ein Gehege. Nochmal tippen zum Bauen. Deko macht die Tiere glücklicher."
@@ -2444,7 +2799,7 @@ func _info_zustand() -> String:
 	if not welt.gehege.has(info_nummer):
 		return ""
 	var g: Dictionary = welt.gehege[info_nummer]
-	var teile: Array = [g["brut"], g["tiere"].size()]
+	var teile: Array = [g["brut"], g["tiere"].size(), welt.glueck(info_nummer) / 5, welt.groesstes_problem(info_nummer), g["mist"] > 0.05, welt.fuetter_kosten(info_nummer) > 0]
 	for tier in g["tiere"]:
 		teile.append(tier["phase"])
 		teile.append(tier["babys"].size())

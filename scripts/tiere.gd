@@ -97,7 +97,7 @@ const KARTEN := [
 
 
 # Alles, was man im Baumenü bauen kann. Neue Bauten einfach hier ergänzen.
-# "groesse" = Kacheln pro Seite, "einnahme" = Geld pro neuem Gast (nur Stände),
+# "groesse" = Kacheln pro Seite, "einnahme" = fairer Preis (nur Stände), "unterhalt" = Kosten pro Tag,
 # "deko" = so viel glücklicher werden Tiere in Gehegen in der Nähe,
 # "level" = ab welchem Zoo-Level man es bauen kann.
 const BAUTEN := [
@@ -107,18 +107,22 @@ const BAUTEN := [
 		"text": "Platz für 4 Tiere. Muss an einem Weg liegen."},
 	{"id": "brut", "kategorie": "spezial", "name": "Brut-Anbau", "preis": 500, "groesse": 1, "level": 1,
 		"text": "Wird an ein Gehege angebaut. Dort bekommen Tierpaare Babys und ziehen sie groß."},
-	{"id": "aquariat", "kategorie": "spezial", "name": "Aquariat", "preis": 1500, "groesse": 3, "level": 3,
+	{"id": "aquariat", "kategorie": "spezial", "name": "Aquariat", "preis": 1500, "groesse": 3, "level": 3, "unterhalt": 150,
 		"text": "Ein Haus voller Aquarien für deine Fische. Antippen zum Hineingehen. Muss an einem Weg liegen."},
 	{"id": "blumen", "kategorie": "deko", "name": "Blumenbeet", "preis": 50, "groesse": 1, "level": 1, "deko": 5,
 		"text": "Deko: Tiere in Gehegen daneben werden glücklicher."},
-	{"id": "essen", "kategorie": "staende", "name": "Essensstand", "preis": 400, "groesse": 2, "level": 1, "einnahme": 3,
+	{"id": "essen", "kategorie": "staende", "name": "Imbiss", "preis": 400, "groesse": 2, "level": 1, "einnahme": 4, "unterhalt": 50,
 		"farbe": Color(0.85, 0.2, 0.15), "schild": "SNACKS",
-		"text": "Gäste kaufen Snacks: +3 $ pro Gast. Muss an einem Weg liegen."},
+		"text": "Hungrige Gäste kaufen hier Snacks. Den Preis stellst du unter Zoo > Finanzen ein. Muss an einem Weg liegen."},
+	{"id": "toilette", "kategorie": "staende", "name": "Toilette", "preis": 300, "groesse": 1, "level": 1, "unterhalt": 30,
+		"text": "Gäste müssen mal! Ohne Toilette werden sie schnell schlecht gelaunt. Muss an einem Weg stehen."},
+	{"id": "muelleimer", "kategorie": "staende", "name": "Mülleimer", "preis": 40, "groesse": 1, "level": 1,
+		"text": "Gäste werfen ihren Müll hier hinein statt auf den Weg. Muss an einem Weg stehen."},
 	{"id": "bank", "kategorie": "deko", "name": "Parkbank", "preis": 80, "groesse": 1, "level": 2, "deko": 5,
-		"text": "Deko: Tiere in Gehegen daneben werden glücklicher."},
-	{"id": "merch", "kategorie": "staende", "name": "Merchstand", "preis": 600, "groesse": 2, "level": 2, "einnahme": 5,
+		"text": "Müde Gäste ruhen sich hier aus (muss an einem Weg stehen). Tiere daneben werden glücklicher."},
+	{"id": "merch", "kategorie": "staende", "name": "Merchstand", "preis": 600, "groesse": 2, "level": 2, "einnahme": 8, "unterhalt": 50,
 		"farbe": Color(0.2, 0.4, 0.85), "schild": "SOUVENIRS",
-		"text": "Gäste kaufen Souvenirs: +5 $ pro Gast. Muss an einem Weg liegen."},
+		"text": "Gut gelaunte Gäste kaufen Souvenirs. Den Preis stellst du unter Zoo > Finanzen ein. Muss an einem Weg liegen."},
 	{"id": "brunnen", "kategorie": "deko", "name": "Brunnen", "preis": 500, "groesse": 2, "level": 4, "deko": 15,
 		"text": "Große Deko: Tiere in Gehegen daneben werden viel glücklicher."},
 	{"id": "statue", "kategorie": "deko", "name": "Tier-Statue", "preis": 1000, "groesse": 2, "level": 6, "deko": 25,

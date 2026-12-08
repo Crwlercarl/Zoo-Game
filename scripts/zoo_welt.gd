@@ -53,6 +53,15 @@ var zieh_ok := false
 # Gehege, das gerade gestaltet wird (-1 = keins)
 var gestalten_gehege := -1
 
+# Besucher und Personal
+var spiel # das Hauptspiel (für Geld und Preise)
+var muell := {} # Vector2i -> Anzahl Müllstücke auf dem Weg
+var zufriedenheit := 70.0 # wie zufrieden die Gäste beim Gehen waren (0 bis 100)
+var beschwerden := {} # Grund -> wie oft sich Gäste zuletzt beschwert haben
+var personal: Array = [] # Tierpfleger, Wartungsarbeiter und Zooführer auf dieser Karte
+var _felder := {} # Art -> Schritte bis zum nächsten Stand dieser Art (über Wege)
+var _felder_alt := true
+
 var _schrift: Font
 var _boden: Node2D # eigene Ebene für Gras und Wege, wird nur bei Änderungen neu gemalt
 var _boden_stand := -1
@@ -74,6 +83,11 @@ func neue_karte(neues_biom: int = biom) -> void:
 	biom = neues_biom
 	var karte: Dictionary = TierDaten.KARTEN[biom]
 	eingang = karte["eingang"]
+	muell.clear()
+	personal.clear()
+	zufriedenheit = 70.0
+	beschwerden.clear()
+	_felder_alt = true
 	tore = karte["tore"].duplicate()
 	var anzahl := BREITE * HOEHE
 	kacheln.resize(anzahl)
@@ -148,6 +162,9 @@ func kachel(p: Vector2i) -> int:
 
 func _setze(p: Vector2i, art: int) -> void:
 	kacheln[idx(p)] = art
+	_felder_alt = true
+	if art != WEG:
+		muell.erase(p)
 
 
 ## Welche Kachel liegt an dieser Stelle auf dem (schrägen) Bild?
@@ -281,26 +298,110 @@ func rect_am_weg(r: Rect2i) -> bool:
 	return false
 
 
-## Jeder neue Gast kauft an jedem Stand am Weg etwas. Gibt das Geld zurück.
-## Jeder Gast kauft an den Ständen ein. Mehrere Stände derselben Art lohnen sich
-## immer weniger: der zweite bringt die Hälfte, der dritte ein Viertel und so weiter.
-func stand_einnahmen(essen_faktor := 1.0) -> int:
-	var summe := 0
-	var schon := {} # Art -> wie viele Stände dieser Art schon gezählt wurden
+# ---------------------------------------------------------------- Wege zu Ständen
+
+## Wie viele Schritte über Wege sind es bis zum nächsten Stand der Art? (-1 = keiner erreichbar)
+## Arten: "essen", "merch", "toilette", "bank", "muelleimer", "deko".
+func feld(art: String) -> PackedInt32Array:
+	if _felder_alt:
+		_felder_berechnen()
+	return _felder.get(art, PackedInt32Array())
+
+
+func feld_wert(art: String, p: Vector2i) -> int:
+	var f := feld(art)
+	if f.is_empty() or not in_karte(p):
+		return -1
+	return f[idx(p)]
+
+
+func _felder_berechnen() -> void:
+	_felder_alt = false
+	_felder.clear()
+	var quellen := {}
 	for nummer in staende:
-		var stand: Dictionary = staende[nummer]
-		var daten := TierDaten.bau_daten(stand["art"])
-		if daten.has("einnahme") and rect_am_weg(stand["rect"]):
-			var n: int = schon.get(stand["art"], 0)
-			schon[stand["art"]] = n + 1
-			var betrag: int = roundi(float(daten["einnahme"]) / pow(2.0, n) * (essen_faktor if stand["art"] == "essen" else 1.0))
-			stand["verdient"] += betrag
-			summe += betrag
-			if betrag > 0 and _muenz_pause.get(nummer, 0.0) <= 0.0:
-				_muenz_pause[nummer] = 1.6
-				var r: Rect2i = stand["rect"]
-				effekt_muenze((Vector2(r.position) + Vector2(r.size.x / 2.0, 0.2)) * KACHEL, "+%d $" % betrag)
-	return summe
+		var art: String = staende[nummer]["art"]
+		var arten: Array = [art]
+		if art in ["blumen", "brunnen", "statue", "bank"]:
+			arten.append("deko")
+		var r: Rect2i = staende[nummer]["rect"]
+		for x in range(r.position.x - 1, r.end.x + 1):
+			for y in range(r.position.y - 1, r.end.y + 1):
+				var q := Vector2i(x, y)
+				var ecke := (x < r.position.x or x >= r.end.x) and (y < r.position.y or y >= r.end.y)
+				if ecke or r.has_point(q) or kachel(q) != WEG:
+					continue
+				for a in arten:
+					if not quellen.has(a):
+						quellen[a] = []
+					quellen[a].append(q)
+	for art in quellen:
+		var f := PackedInt32Array()
+		f.resize(BREITE * HOEHE)
+		f.fill(-1)
+		var schlange: Array = quellen[art].duplicate()
+		for q in schlange:
+			f[idx(q)] = 0
+		var kopf := 0
+		while kopf < schlange.size():
+			var q: Vector2i = schlange[kopf]
+			kopf += 1
+			for n in _nachbarn(q):
+				if kachel(n) == WEG and f[idx(n)] == -1:
+					f[idx(n)] = f[idx(q)] + 1
+					schlange.append(n)
+		_felder[art] = f
+
+
+## Kürzester Weg über Wegkacheln von "start" zu einer der Zielkacheln (ohne Start).
+func pfad_zu(start: Vector2i, ziele: Array) -> Array:
+	if ziele.is_empty() or kachel(start) != WEG:
+		return []
+	var ziel_menge := {}
+	for z in ziele:
+		ziel_menge[z] = true
+	if ziel_menge.has(start):
+		return []
+	var vorher := {start: start}
+	var schlange: Array = [start]
+	var kopf := 0
+	while kopf < schlange.size():
+		var q: Vector2i = schlange[kopf]
+		kopf += 1
+		for n in _nachbarn(q):
+			if kachel(n) == WEG and not vorher.has(n):
+				vorher[n] = q
+				if ziel_menge.has(n):
+					var pfad: Array = [n]
+					var z: Vector2i = q
+					while z != start:
+						pfad.push_front(z)
+						z = vorher[z]
+					return pfad
+				schlange.append(n)
+	return []
+
+
+## Wegkacheln direkt am Zaun eines Geheges.
+func wege_am_gehege(nummer: int) -> Array:
+	var r: Rect2i = gehege[nummer]["rect"]
+	var liste: Array = []
+	for x in range(r.position.x, r.end.x):
+		for q in [Vector2i(x, r.position.y - 1), Vector2i(x, r.end.y)]:
+			if kachel(q) == WEG:
+				liste.append(q)
+	for y in range(r.position.y, r.end.y):
+		for q in [Vector2i(r.position.x - 1, y), Vector2i(r.end.x, y)]:
+			if kachel(q) == WEG:
+				liste.append(q)
+	return liste
+
+
+func _stand_an(art: String, p: Vector2i) -> int:
+	for nummer in staende:
+		if staende[nummer]["art"] == art and staende[nummer]["rect"].grow(1).has_point(p):
+			return nummer
+	return -1
 
 
 func _flaeche_setzen(r: Rect2i, art: int, nummer: int) -> void:
@@ -311,6 +412,7 @@ func _flaeche_setzen(r: Rect2i, art: int, nummer: int) -> void:
 			gehege_karte[idx(p)] = nummer if art == GEHEGE else -1
 			stand_karte[idx(p)] = nummer if art == STAND else -1
 			baeume.erase(p)
+	_felder_alt = true
 	_laternen_setzen()
 
 
@@ -376,7 +478,7 @@ func gehege_bauen(r: Rect2i) -> int:
 	boden.resize(GEHEGE_GROESSE * GEHEGE_GROESSE)
 	boden.fill(Gestaltung.standard_boden(biom))
 	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false, "brut": false, "paarung": 0.0,
-		"boden": boden, "objekte": {}}
+		"boden": boden, "objekte": {}, "mist": 0.0}
 	_flaeche_setzen(r, GEHEGE, nummer)
 	if not _laedt:
 		effekt_staub(r)
@@ -772,13 +874,75 @@ func anzahl_fische(nummer: int) -> int:
 ## Wie glücklich sind die Tiere im Gehege? 0 bis 100.
 ## Futter bringt bis 40, ein passend gestaltetes Gehege bis 40, Spielzeug 10, Deko in der Nähe bis 10.
 func glueck(nummer: int) -> int:
-	var g: Dictionary = gehege[nummer]
-	var punkte := float(g["futter"]) * 40.0
-	punkte += lebensraum_wert(nummer) * 0.4
-	if g["spielzeug"]:
-		punkte += 10.0
+	var b := beduerfnisse(nummer)
+	var punkte := 0.0
+	for k in BEDUERFNIS_GEWICHT:
+		punkte += float(b[k]) * BEDUERFNIS_GEWICHT[k]
 	punkte += deko_bei(nummer) / 3.0
 	return clampi(roundi(punkte), 0, 100)
+
+
+## Was Tiere brauchen und wie viele Glückspunkte es höchstens gibt (zusammen 100, dazu Deko bis +10).
+const BEDUERFNIS_GEWICHT := {"futter": 30.0, "lebensraum": 20.0, "platz": 15.0, "artgenossen": 15.0, "beschaeftigung": 10.0, "sauberkeit": 10.0}
+const BEDUERFNIS_NAMEN := {"futter": "Futter", "lebensraum": "Lebensraum", "platz": "Platz", "artgenossen": "Artgenossen", "beschaeftigung": "Beschäftigung", "sauberkeit": "Sauberkeit"}
+const BEDUERFNIS_PROBLEM := {"futter": "Hunger!", "lebensraum": "Falscher Lebensraum", "platz": "Zu eng!", "artgenossen": "Einsam!", "beschaeftigung": "Langeweile!", "sauberkeit": "Schmutzig!"}
+## Diese Tiere leben lieber allein, alle anderen gern in der Gruppe
+const EINZELGAENGER := ["tiger", "schneeleopard", "eisbaer", "faultier", "nashorn"]
+const PLATZ_PRO_TIER := 2.5 # freie Kacheln, die ein Tier zum Laufen braucht
+const MIST_DAUER := 1800.0 # so lange braucht ein Tier, bis das Gehege allein durch seinen Mist ganz schmutzig ist
+## Dinge, mit denen sich Tiere beschäftigen
+const BESCHAEFTIGUNG_DINGE := ["kletterbaum", "baumstamm", "hoehle", "felsen", "bambus"]
+
+
+static func einzelgaenger(art: String) -> bool:
+	return EINZELGAENGER.has(TierDaten.basis(art))
+
+
+## Wie gut ist jedes Bedürfnis erfüllt? Werte von 0 bis 1.
+func beduerfnisse(nummer: int) -> Dictionary:
+	var g: Dictionary = gehege[nummer]
+	var tiere: Array = g["tiere"]
+	var n := tiere.size()
+	var art := gehege_art(nummer)
+	var frei := 0
+	for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
+		if begehbar(nummer, i, art):
+			frei += 1
+	var platz := 1.0 if n == 0 else clampf(frei / (n * PLATZ_PRO_TIER), 0.0, 1.0)
+	var gruppe := 1.0
+	if einzelgaenger(art):
+		gruppe = [1.0, 1.0, 0.8, 0.5, 0.4][min(n, 4)]
+	elif n > 0:
+		gruppe = [0.0, 0.25, 0.75, 1.0, 1.0][min(n, 4)]
+	var spass := 0.2
+	if g["spielzeug"]:
+		spass += 0.5
+	var arten := {}
+	for i in g["objekte"]:
+		if BESCHAEFTIGUNG_DINGE.has(g["objekte"][i]):
+			arten[g["objekte"][i]] = true
+	spass += arten.size() * 0.15
+	if Gestaltung.kann_schwimmen(art) and g["boden"].has("wasser"):
+		spass += 0.15
+	return {"futter": float(g["futter"]), "lebensraum": lebensraum_wert(nummer) / 100.0, "platz": platz,
+		"artgenossen": gruppe, "beschaeftigung": clampf(spass, 0.0, 1.0), "sauberkeit": 1.0 - float(g["mist"])}
+
+
+## Das Bedürfnis, das am wenigsten erfüllt ist (gewichtet nach verlorenen Punkten).
+func groesstes_problem(nummer: int) -> String:
+	var b := beduerfnisse(nummer)
+	var schlimmstes := ""
+	var verlust := 0.0
+	for k in BEDUERFNIS_GEWICHT:
+		var v: float = (1.0 - float(b[k])) * BEDUERFNIS_GEWICHT[k]
+		if v > verlust:
+			verlust = v
+			schlimmstes = k
+	return schlimmstes if verlust >= 5.0 else ""
+
+
+func ausmisten(nummer: int) -> void:
+	gehege[nummer]["mist"] = 0.0
 
 
 ## Deko-Punkte rund um ein Gehege (bis zu 2 Kacheln Abstand).
@@ -827,7 +991,10 @@ func gast_spawnen() -> bool:
 	var wurf := randf()
 	gaeste.append({
 		"von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + aussen_richtung(eingang),
-		"rest": randf_range(25.0, 45.0), "geht": false, "farbe": farbe,
+		"rest": randf_range(40.0, 70.0), "geht": false, "farbe": farbe,
+		"hunger": randf_range(0.0, 0.5), "klo": randf_range(0.0, 0.4), "muede": randf_range(0.0, 0.3),
+		"laune": spiel.gast_start_laune() if spiel else 0.75, "will": "", "will_pause": 0.0, "nutzt": 0.0, "nutzt_art": "",
+		"zeigt": "", "merch": false, "muell": false, "beklagt": {},
 		"versatz": Vector2(randf_range(-14, 14), randf_range(-14, 14)),
 		"haut": haut[randi() % haut.size()], "haare": haare[randi() % haare.size()], "hose": hosen[randi() % hosen.size()],
 		"kind": randf() < 0.3, "extra": "eis" if wurf < 0.2 else ("ballon" if wurf < 0.35 else ("hut" if wurf < 0.5 else "")),
@@ -836,12 +1003,12 @@ func gast_spawnen() -> bool:
 	return true
 
 
-func _gehege_mit_tieren_neben(p: Vector2i) -> bool:
+func _gehege_mit_tieren_neben(p: Vector2i) -> int:
 	for n in _nachbarn(p):
 		var g := gehege_bei(n)
 		if g >= 0 and not gehege[g]["tiere"].is_empty():
-			return true
-	return false
+			return g
+	return -1
 
 
 func _naechstes_ziel(gast: Dictionary) -> Variant:
@@ -854,6 +1021,13 @@ func _naechstes_ziel(gast: Dictionary) -> Variant:
 			if erreichbar(n) and distanz[idx(n)] < d:
 				return n
 		return null
+	if gast["will"] != "":
+		# Zum nächsten Imbiss, Klo oder zur Bank: immer dorthin, wo es näher wird
+		var f := feld(gast["will"])
+		if not f.is_empty() and f[idx(hier)] > 0:
+			for n in _nachbarn(hier):
+				if in_karte(n) and kachel(n) == WEG and f[idx(n)] >= 0 and f[idx(n)] < f[idx(hier)]:
+					return n
 	var moeglich: Array[Vector2i] = []
 	for n in _nachbarn(hier):
 		if kachel(n) == WEG and n != gast["vorher"]:
@@ -869,6 +1043,13 @@ func _naechstes_ziel(gast: Dictionary) -> Variant:
 func _process(delta: float) -> void:
 	_tiere_bewegen(delta)
 	_gaeste_bewegen(delta)
+	_personal_bewegen(delta)
+	# Ab und zu weht der Wind ein Stück Müll weg
+	if not muell.is_empty() and randf() < delta * 0.4:
+		var q: Vector2i = muell.keys()[randi() % muell.size()]
+		muell[q] -= 1
+		if muell[q] <= 0:
+			muell.erase(q)
 	_effekte_bewegen(delta)
 	# Boden nur neu malen, wenn sich Wege oder die Karte geändert haben
 	var stand := hash([kacheln, distanz, biom, tore.keys()])
@@ -883,6 +1064,7 @@ func _tiere_bewegen(delta: float) -> void:
 		# Futter wird langsam aufgegessen
 		if not gehege[nummer]["tiere"].is_empty():
 			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta / TierDaten.FUTTER_DAUER)
+			gehege[nummer]["mist"] = min(1.0, gehege[nummer]["mist"] + gehege[nummer]["tiere"].size() * delta / MIST_DAUER)
 		# Glückliche Tiere zeigen ab und zu ein Herzchen
 		var tiere: Array = gehege[nummer]["tiere"]
 		if not tiere.is_empty() and not nacht and randf() < delta * 0.25 and glueck(nummer) >= 75:
@@ -928,12 +1110,50 @@ func _tiere_bewegen(delta: float) -> void:
 			tier["pos"] = pos.move_toward(ziel, 28.0 * delta)
 
 
+const BEDARF_TEMPO := {"hunger": 1.0 / 60.0, "klo": 1.0 / 60.0, "muede": 1.0 / 55.0}
+const BEDARF_ZIEL := {"hunger": "essen", "klo": "toilette", "muede": "bank"}
+const BEDARF_BILD := {"hunger": "hunger", "klo": "toilette", "muede": "muede"}
+const BESCHWERDE_TEXT := {"hunger": "Ich habe so einen Hunger!",
+	"klo": "Ich muss ganz dringend! Wo ist ein Klo?", "muede": "Meine Füße tun weh, wo kann ich mich setzen?",
+	"muell": "Hier liegt so viel Müll herum.", "teuer": "Das ist mir zu teuer!",
+	"traurig": "Die Tiere sehen unglücklich aus.", "eintritt": "Der Eintritt ist viel zu teuer!"}
+
+
+func _beschweren(gast: Dictionary, grund: String) -> void:
+	if gast["beklagt"].has(grund):
+		return
+	gast["beklagt"][grund] = true
+	beschwerden[grund] = beschwerden.get(grund, 0.0) + 1.0
+
+
 func _gaeste_bewegen(delta: float) -> void:
 	var bleiben: Array = []
 	for gast in gaeste:
 		gast["rest"] -= delta
 		if gast["rest"] <= 0.0 and not gast["geht"]:
 			gast["geht"] = true
+		# Bedürfnisse wachsen
+		var zeigt := ""
+		for k in BEDARF_TEMPO:
+			gast[k] = min(1.0, gast[k] + BEDARF_TEMPO[k] * delta)
+			if gast[k] > 0.85:
+				zeigt = BEDARF_BILD[k]
+				if gast[k] >= 1.0:
+					gast["laune"] -= 0.025 * delta
+					_beschweren(gast, k)
+		gast["will_pause"] = max(0.0, gast["will_pause"] - delta)
+		if gast["laune"] < 0.2:
+			zeigt = "traurig"
+			if not gast["geht"]:
+				gast["geht"] = true # verlässt den Zoo verärgert
+		gast["laune"] = clampf(gast["laune"], 0.0, 1.0)
+		if gast["nutzt"] > 0.0:
+			# Isst, sitzt auf der Bank oder ist auf dem Klo
+			gast["nutzt"] -= delta
+			gast["zeigt"] = ""
+			bleiben.append(gast)
+			continue
+		gast["zeigt"] = zeigt
 		if gast["staunen"] > 0.0:
 			# Bleibt kurz vor einem Gehege stehen und staunt
 			gast["staunen"] -= delta
@@ -950,17 +1170,279 @@ func _gaeste_bewegen(delta: float) -> void:
 			if kachel(gast["von"]) != WEG or (gast["geht"] and not erreichbar(gast["von"])):
 				weg_ok = false
 			else:
+				_gast_auf_kachel(gast)
 				var ziel = _naechstes_ziel(gast)
 				if ziel == null:
 					weg_ok = false
 				else:
 					gast["nach"] = ziel
-					if not gast["geht"] and randf() < 0.12 and _gehege_mit_tieren_neben(gast["von"]):
+					var g := _gehege_mit_tieren_neben(gast["von"])
+					if not gast["geht"] and gast["nutzt"] <= 0.0 and randf() < 0.12 and g >= 0:
 						gast["staunen"] = randf_range(1.5, 3.0)
-						gast["blase"] = ["!", "herz", "herz", "stern"][randi() % 4]
+						var gl := glueck(g)
+						if gl < 40:
+							gast["blase"] = "traurig"
+							gast["laune"] -= 0.06
+							_beschweren(gast, "traurig")
+						else:
+							gast["blase"] = ["!", "herz", "herz", "stern"][randi() % 4]
+							gast["laune"] += 0.04 + 0.06 * gl / 100.0
 		if weg_ok:
 			bleiben.append(gast)
+		else:
+			# Gast geht: Wie zufrieden war er?
+			zufriedenheit = lerpf(zufriedenheit, gast["laune"] * 100.0, 0.06)
+			for k in beschwerden:
+				beschwerden[k] *= 0.97
 	gaeste = bleiben
+
+
+## Ein Gast ist auf einer neuen Wegkachel angekommen: Müll, Deko, Stände, Personal.
+func _gast_auf_kachel(gast: Dictionary) -> void:
+	var p: Vector2i = gast["von"]
+	# Müll auf dem Weg ärgert, Deko freut
+	var m: int = muell.get(p, 0)
+	if m > 0:
+		gast["laune"] -= 0.004 * m
+		if m >= 3:
+			_beschweren(gast, "muell")
+	var d := feld_wert("deko", p)
+	if d >= 0 and d <= 1:
+		gast["laune"] += 0.01
+	for f in personal:
+		if f["typ"] == "fuehrer" and absi(f["von"].x - p.x) + absi(f["von"].y - p.y) <= 2:
+			gast["laune"] += 0.03
+			if randf() < 0.15:
+				gast["staunen"] = 1.2
+				gast["blase"] = "stern"
+	# Müll wegwerfen: in den Mülleimer oder (wenn keiner da ist) auf den Weg
+	var eimer := feld_wert("muelleimer", p)
+	if gast["muell"]:
+		if eimer >= 0 and eimer <= 2:
+			gast["muell"] = false
+		elif randf() < 0.3:
+			muell[p] = min(3, muell.get(p, 0) + 1)
+			gast["muell"] = false
+	elif randf() < 0.003 and (eimer < 0 or eimer > 3):
+		muell[p] = min(3, muell.get(p, 0) + 1)
+	gast["laune"] = clampf(gast["laune"], 0.0, 1.0)
+	if gast["geht"]:
+		return
+	# Souvenirs: Gute Laune macht Lust auf ein Andenken
+	if not gast["merch"] and feld_wert("merch", p) == 0 and gast["laune"] > 0.55:
+		gast["merch"] = true
+		if spiel and randf() < spiel.kauf_chance("merch"):
+			_kaufen(gast, "merch", p)
+			gast["nutzt"] = 1.2
+			gast["nutzt_art"] = "merch"
+			return
+	# Ist ein Wunsch erfüllbar? Dann dorthin gehen
+	if gast["will"] == "" and gast["will_pause"] <= 0.0:
+		var bester := ""
+		for k in BEDARF_TEMPO:
+			if gast[k] > 0.6 and feld_wert(BEDARF_ZIEL[k], p) >= 0 and (bester == "" or gast[k] > gast[bester]):
+				bester = k
+		if bester != "":
+			gast["will"] = BEDARF_ZIEL[bester]
+	if gast["will"] != "" and feld_wert(gast["will"], p) == 0:
+		var art: String = gast["will"]
+		gast["will"] = ""
+		gast["nutzt_art"] = art
+		match art:
+			"essen":
+				if spiel and randf() < spiel.kauf_chance("essen"):
+					_kaufen(gast, "essen", p)
+					gast["hunger"] = 0.0
+					gast["nutzt"] = 2.0
+					gast["muell"] = randf() < 0.6
+					if gast["extra"] == "" and randf() < 0.5:
+						gast["extra"] = "eis"
+				else:
+					gast["will_pause"] = 12.0
+					if spiel.preis_verhaeltnis("essen") > 1.1:
+						gast["laune"] -= 0.06
+						gast["staunen"] = 1.2
+						gast["blase"] = "teuer"
+						_beschweren(gast, "teuer")
+			"toilette":
+				gast["klo"] = 0.0
+				gast["nutzt"] = 2.5
+				gast["nutzt_art"] = "toilette"
+				gast["laune"] += 0.03
+			"bank":
+				gast["muede"] = 0.0
+				gast["nutzt"] = 4.0
+				gast["nutzt_art"] = "bank"
+				gast["laune"] += 0.03
+
+
+func _kaufen(gast: Dictionary, art: String, p: Vector2i) -> void:
+	var preis: int = spiel.preis(art)
+	spiel.gast_zahlt(preis, "imbiss" if art == "essen" else "souvenir")
+	gast["laune"] += 0.05
+	var nummer := _stand_an(art, p)
+	if nummer >= 0:
+		staende[nummer]["verdient"] += preis
+		if _muenz_pause.get(nummer, 0.0) <= 0.0:
+			_muenz_pause[nummer] = 1.0
+			var r: Rect2i = staende[nummer]["rect"]
+			effekt_muenze((Vector2(r.position) + Vector2(r.size.x / 2.0, 0.2)) * KACHEL, "+%d $" % preis)
+
+
+# ---------------------------------------------------------------- Personal
+
+const PERSONAL := {
+	"pfleger": {"name": "Tierpfleger", "lohn": 250, "hemd": Color(0.25, 0.5, 0.25), "hose": Color(0.6, 0.5, 0.32),
+		"text": "Füttert hungrige Tiere und mistet die Gehege aus. Das Futter bezahlst du weiter selbst."},
+	"wartung": {"name": "Wartungsarbeiter", "lohn": 150, "hemd": Color(0.95, 0.55, 0.15), "hose": Color(0.25, 0.3, 0.45),
+		"text": "Sammelt den Müll auf den Wegen ein."},
+	"fuehrer": {"name": "Zooführer", "lohn": 300, "hemd": Color(0.2, 0.4, 0.8), "hose": Color(0.22, 0.22, 0.28),
+		"text": "Erzählt Gästen spannende Dinge über die Tiere. Gäste in der Nähe bekommen gute Laune."},
+}
+const PERSONAL_TEMPO := 1.6
+
+
+func anzahl_personal(typ: String) -> int:
+	var n := 0
+	for f in personal:
+		if f["typ"] == typ:
+			n += 1
+	return n
+
+
+func personal_einstellen(typ: String) -> bool:
+	if kachel(eingang) != WEG:
+		return false
+	var d: Dictionary = PERSONAL[typ]
+	var haut := [Color(1.0, 0.86, 0.72), Color(0.93, 0.74, 0.58), Color(0.76, 0.55, 0.38), Color(0.5, 0.34, 0.22)]
+	var haare := [Color(0.2, 0.13, 0.08), Color(0.45, 0.28, 0.12), Color(0.95, 0.8, 0.4), Color(0.75, 0.3, 0.12)]
+	personal.append({"typ": typ, "von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + aussen_richtung(eingang),
+		"pfad": [], "auftrag": -1, "muell_ziel": Vector2i(-1, -1), "arbeit": 0.0,
+		"farbe": d["hemd"], "hose": d["hose"], "haut": haut[randi() % haut.size()], "haare": haare[randi() % haare.size()],
+		"kind": false, "extra": "hut" if typ == "pfleger" else "", "ballon": Color.WHITE, "staunen": 0.0, "blase": "",
+		"zeigt": "", "schritt": randf() * 10.0, "versatz": Vector2(randf_range(-10, 10), randf_range(-10, 10)), "nutzt": 0.0})
+	return true
+
+
+func personal_entlassen(typ: String) -> bool:
+	for i in range(personal.size() - 1, -1, -1):
+		if personal[i]["typ"] == typ:
+			personal.remove_at(i)
+			return true
+	return false
+
+
+func _personal_bewegen(delta: float) -> void:
+	for f in personal:
+		if kachel(f["von"]) != WEG:
+			# Der Weg wurde abgerissen: zurück zum Eingang
+			f["von"] = eingang
+			f["nach"] = eingang
+			f["t"] = 1.0
+			f["pfad"] = []
+		if f["arbeit"] > 0.0:
+			f["arbeit"] -= delta
+			if f["arbeit"] <= 0.0:
+				_arbeit_fertig(f)
+			continue
+		f["t"] += delta * (PERSONAL_TEMPO if f["typ"] != "fuehrer" else 1.0)
+		f["schritt"] += delta * 6.5
+		if f["t"] < 1.0:
+			continue
+		f["t"] = 0.0
+		if f["nach"] != f["von"]:
+			f["vorher"] = f["von"]
+		f["von"] = f["nach"]
+		var pfad: Array = f["pfad"]
+		if not pfad.is_empty():
+			var n: Vector2i = pfad.pop_front()
+			if kachel(n) == WEG:
+				f["nach"] = n
+				continue
+			pfad.clear()
+		# Am Ziel angekommen?
+		if f["auftrag"] >= 0 and gehege.has(f["auftrag"]):
+			f["arbeit"] = 3.0
+			continue
+		if f["muell_ziel"] != Vector2i(-1, -1):
+			if muell.has(f["muell_ziel"]) and f["von"] == f["muell_ziel"]:
+				f["arbeit"] = 1.2
+				continue
+			f["muell_ziel"] = Vector2i(-1, -1)
+		_neue_arbeit(f)
+		if f["pfad"].is_empty():
+			# Nichts zu tun: ein Stück spazieren gehen
+			var moeglich: Array = []
+			for n in _nachbarn(f["von"]):
+				if kachel(n) == WEG and n != f["vorher"]:
+					moeglich.append(n)
+			if moeglich.is_empty() and kachel(f["vorher"]) == WEG:
+				moeglich.append(f["vorher"])
+			if not moeglich.is_empty():
+				f["nach"] = moeglich[randi() % moeglich.size()]
+		else:
+			f["nach"] = f["pfad"].pop_front()
+
+
+func _neue_arbeit(f: Dictionary) -> void:
+	f["auftrag"] = -1
+	match f["typ"]:
+		"pfleger":
+			var vergeben := {}
+			for anderer in personal:
+				if anderer != f and anderer["typ"] == "pfleger" and anderer["auftrag"] >= 0:
+					vergeben[anderer["auftrag"]] = true
+			var bester := -1
+			var not_wert := 0.0
+			for nummer in gehege:
+				var g: Dictionary = gehege[nummer]
+				if g["tiere"].is_empty() or vergeben.has(nummer):
+					continue
+				var not_jetzt: float = max(0.55 - float(g["futter"]), 0.0) * 2.0 + max(float(g["mist"]) - 0.25, 0.0)
+				if not_jetzt > not_wert:
+					var ziele := wege_am_gehege(nummer)
+					if ziele.has(f["von"]) or not pfad_zu(f["von"], ziele).is_empty():
+						not_wert = not_jetzt
+						bester = nummer
+			if bester >= 0:
+				f["auftrag"] = bester
+				f["pfad"] = pfad_zu(f["von"], wege_am_gehege(bester))
+		"wartung":
+			var vergeben := {}
+			for anderer in personal:
+				if anderer != f and anderer["typ"] == "wartung":
+					vergeben[anderer["muell_ziel"]] = true
+			var ziele: Array = []
+			for q in muell:
+				if not vergeben.has(q) and kachel(q) == WEG:
+					ziele.append(q)
+			if ziele.has(f["von"]):
+				f["muell_ziel"] = f["von"]
+				f["arbeit"] = 1.2
+				return
+			var pfad := pfad_zu(f["von"], ziele)
+			if not pfad.is_empty():
+				f["muell_ziel"] = pfad.back()
+				f["pfad"] = pfad
+
+
+func _arbeit_fertig(f: Dictionary) -> void:
+	match f["typ"]:
+		"pfleger":
+			var nummer: int = f["auftrag"]
+			f["auftrag"] = -1
+			if not gehege.has(nummer):
+				return
+			var g: Dictionary = gehege[nummer]
+			if float(g["futter"]) < 0.9 and spiel:
+				if spiel.pfleger_fuettert(self, nummer):
+					fuettern(nummer)
+			g["mist"] = 0.0
+			if not g["tiere"].is_empty():
+				effekt_herz(g["tiere"][0]["pos"] + Vector2(0, -30))
+		"wartung":
+			muell.erase(f["muell_ziel"])
+			f["muell_ziel"] = Vector2i(-1, -1)
 
 
 # ---------------------------------------------------------------- Laternen & Licht
@@ -1021,6 +1503,7 @@ func _draw() -> void:
 		_zeichne_gehege_boden(nummer, zeit)
 	for nummer in staende:
 		_zeichne_stand_boden(nummer)
+	_zeichne_muell()
 	_zeichne_flache_markierungen()
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	# 2. Alles Aufrechte, von hinten nach vorne
@@ -1052,12 +1535,21 @@ func _draw() -> void:
 		liste.append([tiefe(mitte_von(tp)), func(): _zeichne_tor(tp, text, offen)])
 	# Gäste
 	for gast in gaeste:
+		if gast["nutzt"] > 0.0 and gast["nutzt_art"] == "toilette":
+			continue # ist gerade auf dem Klo
 		var a := mitte_von(gast["von"])
 		var b := mitte_von(gast["nach"])
 		var gp: Vector2 = a.lerp(b, gast["t"]) + gast["versatz"]
 		var gd: Dictionary = gast
 		var richtung := bild(b - a)
 		liste.append([tiefe(gp), func(): _zeichne_gast(gd, bild(gp), richtung)])
+	for f in personal:
+		var fa := mitte_von(f["von"])
+		var fb := mitte_von(f["nach"])
+		var fp: Vector2 = fa.lerp(fb, f["t"]) + f["versatz"]
+		var fd: Dictionary = f
+		var fr := bild(fb - fa) if f["arbeit"] <= 0.0 else Vector2.ZERO
+		liste.append([tiefe(fp), func(): _zeichne_personal(fd, bild(fp), fr)])
 	liste.sort_custom(func(x, y): return x[0] < y[0])
 	for eintrag in liste:
 		eintrag[1].call()
@@ -1165,6 +1657,17 @@ func _zeichne_gehege_boden(nummer: int, zeit: float) -> void:
 	# Weicher Schatten innen am hinteren Zaun
 	draw_rect(Rect2(pr.position, Vector2(pr.size.x, 10)), Color(0, 0, 0, 0.12))
 	draw_rect(Rect2(pr.position, Vector2(10, pr.size.y)), Color(0, 0, 0, 0.12))
+	# Mist: je schmutziger, desto mehr Häufchen
+	var haufen := floori(float(d["mist"]) * 9.0)
+	for h in haufen:
+		var i: int = int(Landschaft.h(nummer, h, 5) * 16.0) % 16
+		if d["objekte"].has(i) or d["boden"][i] == "wasser" or (d["brut"] and BRUT_KACHELN.has(i)):
+			continue
+		var k := kachel_im_gehege(nummer, i)
+		var m := (Vector2(k) + Vector2(0.25 + Landschaft.h(h, nummer, 6) * 0.5, 0.25 + Landschaft.h(nummer, h, 7) * 0.5)) * KACHEL
+		draw_circle(m, 7.0, Color(0.36, 0.24, 0.12))
+		draw_circle(m + Vector2(-2, -2), 4.5, Color(0.46, 0.31, 0.16))
+		draw_circle(m + Vector2(-3, -3), 1.5, Color(0.6, 0.45, 0.25))
 	if d["brut"]:
 		# Stroh im Brut-Anbau
 		var b := Rect2(pr.position, Vector2(KACHEL * 2, KACHEL * 2))
@@ -1203,6 +1706,13 @@ func _gehege_teile(nummer: int, liste: Array, zeit: float) -> void:
 	for tier in d["tiere"]:
 		var t: Dictionary = tier
 		liste.append([tiefe(t["pos"]), func(): _zeichne_tier_ganz(t, zeit)])
+	# Unglückliche Tiere zeigen in einer Gedankenblase, was ihnen fehlt
+	var tiere: Array = d["tiere"]
+	if not tiere.is_empty() and not nacht and fmod(zeit, 3.0) < 2.2:
+		var problem := groesstes_problem(nummer)
+		if problem != "" and glueck(nummer) < 50:
+			var t: Dictionary = tiere[int(zeit / 3.0) % tiere.size()]
+			liste.append([tiefe(t["pos"]) + 0.5, func(): _gedankenblase(bild(t["pos"]) + Vector2(16, -62), problem, zeit)])
 	# Futternapf, Automat und Ball
 	var napf := napf_pos(nummer)
 	liste.append([tiefe(napf), func(): _zeichne_napf(nummer, bild(napf))])
@@ -1275,9 +1785,11 @@ func _zeichne_gehege_schild(nummer: int) -> void:
 	var gl := glueck(nummer)
 	var schild := "%d/%d  ·  %d %%" % [tiere.size(), GEHEGE_PLAETZE, gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), GEHEGE_PLAETZE]
 	var schild_farbe := Color(0.2, 0.15, 0.1, 0.85)
-	if not tiere.is_empty() and daten["futter"] < 0.15:
-		schild = "Hunger!"
-		schild_farbe = Color(0.9, 0.45, 0.1, 0.92)
+	if not tiere.is_empty() and gl < 50:
+		var problem := groesstes_problem(nummer)
+		if problem != "":
+			schild = BEDUERFNIS_PROBLEM[problem]
+			schild_farbe = Color(0.85, 0.3, 0.12, 0.92) if gl < 35 else Color(0.85, 0.55, 0.1, 0.92)
 	if not gehege_sichtbar(nummer):
 		schild = "Kein Weg!"
 		schild_farbe = Color(0.8, 0.1, 0.1, 0.92)
@@ -1290,6 +1802,33 @@ func _zeichne_gehege_schild(nummer: int) -> void:
 		var bar := Rect2(box.position + Vector2(0, -6), Vector2(140, 5))
 		draw_rect(bar, Color(0, 0, 0, 0.4))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * gl / 100.0, bar.size.y)), Color(1.0 - gl / 100.0, 0.85, 0.2))
+
+
+## Müll auf den Wegen: Papier, Dosen und Becher (flach, schon schräg gedreht).
+func _zeichne_muell() -> void:
+	var farben := [Color(0.95, 0.95, 0.9), Color(0.85, 0.25, 0.2), Color(0.3, 0.55, 0.85), Color(0.95, 0.8, 0.25)]
+	for q in muell:
+		if kachel(q) != WEG:
+			continue
+		for k in muell[q] * 2:
+			var m := (Vector2(q) + Vector2(0.2 + Landschaft.h(q.x, q.y, k) * 0.6, 0.2 + Landschaft.h(q.y, q.x, k + 3) * 0.6)) * KACHEL
+			var f: Color = farben[(q.x + q.y + k) % farben.size()]
+			if k % 2 == 0:
+				draw_rect(Rect2(m - Vector2(5, 4), Vector2(10, 8)), f)
+				draw_line(m - Vector2(4, 1), m + Vector2(3, 1), f.darkened(0.3), 1.0)
+			else:
+				draw_circle(m, 4.0, f)
+				draw_circle(m, 2.0, f.darkened(0.35))
+
+
+## Gedankenblase über einem unglücklichen Tier mit einem Bild, was fehlt.
+func _gedankenblase(m: Vector2, problem: String, zeit: float) -> void:
+	m.y += sin(zeit * 2.5) * 2.0
+	draw_circle(m + Vector2(-14, 26), 3.0, Color(1, 1, 1, 0.92))
+	draw_circle(m + Vector2(-8, 18), 4.5, Color(1, 1, 1, 0.92))
+	draw_circle(m, 16.0, Color(1, 1, 1, 0.95))
+	draw_arc(m, 16.0, 0, TAU, 24, Color(0.85, 0.25, 0.2), 2.0)
+	Symbole.beduerfnis(self, problem, m, 1.0)
 
 
 ## Malt ein Tier samt Babys und Herzchen (für die Zeichenliste).
@@ -1378,6 +1917,12 @@ func _zeichne_gast(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 		draw_line(kopf + Vector2(4, -6) * k, kopf + Vector2(4, 10) * k, Color(0.3, 0.3, 0.3), 2)
 		draw_colored_polygon(schirm, hemd.lightened(0.25))
 		draw_polyline(schirm, hemd.darkened(0.3), 2)
+	# Was der Gast gerade braucht (Hunger, Klo, müde, schlechte Laune)
+	if gast["staunen"] <= 0.0 and gast.get("zeigt", "") != "":
+		var wb := kopf + Vector2(11, -17) * k
+		draw_colored_polygon(PackedVector2Array([wb + Vector2(-5, 5), wb + Vector2(-1, 7), wb + Vector2(-9, 12)]), Color(1, 1, 1, 0.95))
+		draw_circle(wb, 10, Color(1, 1, 1, 0.95))
+		Symbole.beduerfnis(self, gast["zeigt"], wb, 0.6)
 	# Sprechblase beim Staunen
 	if gast["staunen"] > 0.0:
 		var bl := kopf + Vector2(10, -16) * k
@@ -1388,8 +1933,42 @@ func _zeichne_gast(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 				_herz(bl + Vector2(0, -2), 0.45, Color(1.0, 0.3, 0.45))
 			"stern":
 				_stern(bl, 5.5, Color(1.0, 0.75, 0.1))
+			"traurig", "teuer":
+				Symbole.beduerfnis(self, gast["blase"], bl, 0.6)
 			_:
 				draw_string(_schrift, bl + Vector2(-8, 6), "!", HORIZONTAL_ALIGNMENT_CENTER, 16, 16, Color(0.9, 0.3, 0.1))
+
+
+## Personal sieht aus wie Gäste, aber mit Arbeitskleidung und Werkzeug.
+func _zeichne_personal(f: Dictionary, pos: Vector2, richtung: Vector2) -> void:
+	var war_regen := regen
+	regen = false # Personal arbeitet ohne Schirm
+	_zeichne_gast(f, pos, richtung)
+	regen = war_regen
+	var arbeitet: bool = f["arbeit"] > 0.0
+	var wackeln := sin(Time.get_ticks_msec() / 90.0) * 4.0 if arbeitet else 0.0
+	match f["typ"]:
+		"pfleger":
+			# Eimer mit Futter
+			var e := pos + Vector2(8, -9)
+			draw_colored_polygon(PackedVector2Array([e + Vector2(-4, -4), e + Vector2(4, -4), e + Vector2(3, 4), e + Vector2(-3, 4)]), Color(0.6, 0.62, 0.66))
+			draw_circle(e + Vector2(0, -4), 3.5, Color(0.85, 0.6, 0.25))
+			if arbeitet:
+				draw_line(pos + Vector2(-8, -12), pos + Vector2(-14 + wackeln, 0), Color(0.55, 0.4, 0.2), 2.5)
+				draw_line(pos + Vector2(-17 + wackeln, 0), pos + Vector2(-11 + wackeln, 0), Color(0.5, 0.5, 0.55), 3)
+		"wartung":
+			# Besen
+			var b := pos + Vector2(-9 + wackeln, 0)
+			draw_line(pos + Vector2(-5, -18), b, Color(0.6, 0.42, 0.22), 2.5)
+			draw_colored_polygon(PackedVector2Array([b + Vector2(-5, 0), b + Vector2(5, 0), b + Vector2(3, -6), b + Vector2(-3, -6)]), Color(0.9, 0.75, 0.35))
+			# Weste mit Streifen
+			draw_line(pos + Vector2(-5, -12), pos + Vector2(5, -12), Color(1, 1, 0.6), 1.5)
+		"fuehrer":
+			# Fähnchen, damit die Gruppe ihn findet
+			var stab := pos + Vector2(8, -42)
+			draw_line(pos + Vector2(6, -12), stab, Color(0.3, 0.3, 0.3), 1.8)
+			var flattern := sin(Time.get_ticks_msec() / 200.0) * 2.0
+			draw_colored_polygon(PackedVector2Array([stab, stab + Vector2(14, 3 + flattern), stab + Vector2(0, 8)]), Color(1.0, 0.85, 0.15))
 
 
 func _herz(m: Vector2, g: float, farbe: Color) -> void:
@@ -1523,7 +2102,7 @@ func _zeichne_stand_boden(nummer: int) -> void:
 		"blumen":
 			draw_rect(pr.grow(-6), Color(0.62, 0.5, 0.35))
 			draw_rect(pr.grow(-10), Color(0.42, 0.28, 0.16))
-		"bank":
+		"bank", "muelleimer":
 			pass
 		_:
 			draw_rect(pr.grow(-2), Color(0.72, 0.68, 0.6))
@@ -1542,8 +2121,45 @@ func _zeichne_stand(nummer: int, zeit: float) -> void:
 			_zeichne_aquariat(pr, nummer, zeit)
 		"blumen", "bank", "brunnen", "statue":
 			_zeichne_deko(stand["art"], pr, zeit)
+		"toilette":
+			_zeichne_toilette(pr)
+		"muelleimer":
+			_zeichne_muelleimer(pr)
 		_:
 			_zeichne_kiosk(pr, daten)
+
+
+## Kleines Toilettenhäuschen mit blauer Tür und WC-Schild.
+func _zeichne_toilette(pr: Rect2) -> void:
+	var innen := pr.grow(-10)
+	var wand := Color(0.92, 0.9, 0.84)
+	var deckel := _kasten(innen, 46, wand, wand.darkened(0.18), Color(0, 0, 0, 0))
+	# Dach
+	var dach := PackedVector2Array()
+	for p in deckel:
+		dach.append(p + (p - (deckel[0] + deckel[2]) * 0.5) * 0.15)
+	draw_colored_polygon(dach, Color(0.25, 0.42, 0.7))
+	draw_polyline(dach + PackedVector2Array([dach[0]]), Color(0.18, 0.3, 0.52), 2.0)
+	# Tür auf der linken Wand
+	var e := raute(innen)
+	var a: Vector2 = e[3].lerp(e[2], 0.3)
+	var b: Vector2 = e[3].lerp(e[2], 0.7)
+	draw_colored_polygon(PackedVector2Array([a, b, b + Vector2(0, -32), a + Vector2(0, -32)]), Color(0.2, 0.45, 0.8))
+	draw_circle(b.lerp(a, 0.2) + Vector2(0, -16), 1.5, Color(0.9, 0.85, 0.3))
+	# Schild
+	var schild := e[2] + Vector2(0, -40)
+	draw_rect(Rect2(schild - Vector2(13, 7), Vector2(26, 14)), Color(1, 1, 1))
+	draw_string(_schrift, schild + Vector2(-13, 5), "WC", HORIZONTAL_ALIGNMENT_CENTER, 26, 12, Color(0.2, 0.4, 0.75))
+
+
+func _zeichne_muelleimer(pr: Rect2) -> void:
+	var m := bild(pr.get_center())
+	Landschaft._ellipse(self, m + Vector2(3, 2), Vector2(10, 5), Color(0, 0, 0, 0.2))
+	var gruen := Color(0.2, 0.5, 0.3)
+	draw_colored_polygon(PackedVector2Array([m + Vector2(-8, 0), m + Vector2(8, 0), m + Vector2(9, -22), m + Vector2(-9, -22)]), gruen)
+	draw_line(m + Vector2(-3, -3), m + Vector2(-3, -19), gruen.lightened(0.2), 2)
+	draw_line(m + Vector2(3, -3), m + Vector2(3, -19), gruen.darkened(0.2), 2)
+	Landschaft._ellipse(self, m + Vector2(0, -22), Vector2(10, 4), gruen.darkened(0.3))
 
 
 ## Ein Verkaufsstand mit gestreiftem Dach und Theke.
@@ -1777,7 +2393,7 @@ func als_daten() -> Dictionary:
 		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten, "futter": gehege[nummer]["futter"],
 			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"],
 			"brut": gehege[nummer]["brut"], "paarung": gehege[nummer]["paarung"], "zustand": zustand,
-			"boden": gehege[nummer]["boden"], "objekte": _objekte_als_liste(nummer)})
+			"boden": gehege[nummer]["boden"], "objekte": _objekte_als_liste(nummer), "mist": gehege[nummer]["mist"]})
 	var wege := []
 	for i in kacheln.size():
 		if kacheln[i] == WEG:
@@ -1792,7 +2408,14 @@ func als_daten() -> Dictionary:
 		if staende[nummer].has("becken"):
 			eintrag["becken"] = staende[nummer]["becken"]
 		stand_liste.append(eintrag)
-	return {"wege": wege, "gehege": liste, "baeume": baum_liste, "staende": stand_liste}
+	var personal_liste := []
+	for f in personal:
+		personal_liste.append(f["typ"])
+	var muell_liste := []
+	for q in muell:
+		muell_liste.append([q.x, q.y, muell[q]])
+	return {"wege": wege, "gehege": liste, "baeume": baum_liste, "staende": stand_liste,
+		"personal": personal_liste, "muell": muell_liste, "zufriedenheit": zufriedenheit, "beschwerden": beschwerden}
 
 
 func _objekte_als_liste(nummer: int) -> Array:
@@ -1822,6 +2445,7 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 			gehege[nummer]["automat"] = bool(g.get("automat", false))
 			gehege[nummer]["brut"] = bool(g.get("brut", false))
 			gehege[nummer]["paarung"] = float(g.get("paarung", 0.0))
+			gehege[nummer]["mist"] = clampf(float(g.get("mist", 0.0)), 0.0, 1.0)
 			var boden: Array = g.get("boden", [])
 			if boden.size() == GEHEGE_GROESSE * GEHEGE_GROESSE:
 				for k in boden.size():
@@ -1902,6 +2526,20 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 				staende[nummer]["becken"] = becken.slice(0, FischDaten.BECKEN_MAX)
 	_tore_setzen()
 	berechne_distanz()
+	for typ in d.get("personal", []):
+		if PERSONAL.has(str(typ)):
+			personal_einstellen(str(typ))
+	for m in d.get("muell", []):
+		if m is Array and m.size() == 3:
+			var q := Vector2i(int(m[0]), int(m[1]))
+			if kachel(q) == WEG:
+				muell[q] = clampi(int(m[2]), 1, 3)
+	zufriedenheit = clampf(float(d.get("zufriedenheit", 70.0)), 0.0, 100.0)
+	var b = d.get("beschwerden", {})
+	if b is Dictionary:
+		for k in b:
+			if BESCHWERDE_TEXT.has(str(k)):
+				beschwerden[str(k)] = float(b[k])
 	_laedt = false
 	queue_redraw()
 	return abgelehnt
