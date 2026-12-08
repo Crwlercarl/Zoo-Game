@@ -8,7 +8,7 @@ config/name="Wildpark Wunderland"
 config/description="Baue deinen eigenen Tierpark, fange Tiere und locke Gäste an."
 run/main_scene="res://scenes/hauptspiel.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://icons/icon.png"
 
 [display]
 
