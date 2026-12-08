@@ -53,7 +53,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 16. **Wetter:** Sonne bringt mehr Gäste. Bei Regen (in der Eiswelt: Schnee) und Gewitter kommen weniger, und die Gäste haben Regenschirme. Oben links siehst du Uhrzeit und Wetter. Tippe darauf, dann siehst du, wie viele Gäste gerade kommen.
 17. **Angeln** (ab Level 3, unter **Expedition**, 150 $): Warte, bis der Schwimmer untertaucht, und tippe dann schnell. Danach hältst du gedrückt, um den Fisch einzuholen. Wird die Schnur rot oder zieht der Fisch stark, lässt du kurz los, sonst reißt sie. Bei Regen beißen Fische schneller, nachts beißen seltene Fische öfter. Es gibt 10 Meerestiere, vom Clownfisch bis zum Hai.
 18. **Aquariat** (Baumenü, Reiter "Spezial", 1500 $, ab Level 3): Du kannst mehrere bauen. Tippe ein Aquariat an, um hineinzugehen. Am Anfang hat es 2 Becken mit je 4 Plätzen. Bis zu 6 Becken kannst du anbauen. Tippe auf ein Becken, um Fische aus dem Eimer einzusetzen. Das Aquariat ist drinnen: Regen und Nacht machen ihm nichts aus, bei Regen kommen sogar mehr Gäste.
-19. **Leben im Zoo:** Die Tiere hoppeln, watscheln, fressen am Napf, spielen mit dem Ball und schlafen nachts (mit „Zzz“). Gäste sind kleine Menschen, manche mit Eis, Ballon oder Hut. Vor Gehegen bleiben sie stehen und staunen. Stände zeigen fliegende Münzen, glückliche Tiere Herzchen, beim Bauen staubt es und beim Level-Aufstieg regnet Konfetti.
+19. **Leben im Zoo:** Die Tiere haben einen dunklen Umriss, Licht und Schatten. Beim Laufen bewegen sie die Beine, sie blinzeln und schauen sich um. Läuft ein Tier von dir weg, siehst du es von hinten. Kaninchen hoppeln, Enten und Pinguine watscheln, Robben robben über den Boden. Affen, Ziegen und andere Kletterer klettern auf Kletterbäume und Baumstämme. Der Pfau schlägt manchmal ein Rad. Die Tiere fressen am Napf, spielen mit dem Ball, legen sich zum Ausruhen hin und schlafen nachts (mit „Zzz“). Gäste sind kleine Menschen, manche mit Eis, Ballon oder Hut. Vor Gehegen bleiben sie stehen und staunen. Stände zeigen fliegende Münzen, glückliche Tiere Herzchen, beim Bauen staubt es und beim Level-Aufstieg regnet Konfetti.
 
 Ziel: Sammle alle 37 Arten im **Album** (27 Tiere und 10 Meerestiere). Für jedes vollständige Biom bekommst du ein goldenes Tier (lockt 6-mal so viele Gäste an) und 1000 $. Für alle Meerestiere gibt es ebenfalls 1000 $.
 
@@ -92,6 +92,7 @@ Dein Spielstand bleibt erhalten.
 |---|---|
 | `scripts/tiere.gd` | Alle Tierarten, Gebiete, Karten und Bauten. Hier kannst du neue Tiere oder Gebäude hinzufügen. |
 | `scripts/tier_zeichnung.gd` | Die Cartoon-Zeichnungen der Tiere aus Savanne, Eiswelt und Dschungel. |
+| `scripts/tier_bilder.gd` | Malt jedes Tier einmal in ein Bild (mit Umriss und Licht) und macht daraus Posen: stehen, laufen, blinzeln, von hinten, Pfauenrad. |
 | `scripts/fische.gd` | Alle Fische und Meerestiere mit Zeichnungen, Preise fürs Angeln und die Aquarium-Becken. |
 | `scripts/wetter.gd` | Tag, Nacht und Wetter: Dunkelheit, Laternenlicht, Regen, Schnee und Blitze. |
 | `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles schräg von oben (isometrisch) gezeichnet wird. |

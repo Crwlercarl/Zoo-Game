@@ -69,6 +69,8 @@ static func _ellr(ziel: CanvasItem, m: Vector2, rx: float, ry: float, farbe: Col
 
 
 static func _schatten(ziel: CanvasItem, pos: Vector2, s: float, breite := 1.0, x := 0.0) -> void:
+	if TierDaten.im_bild:
+		return
 	_ell(ziel, pos + Vector2(x, s * 1.0), s * breite, s * 0.24, Color(0, 0, 0, 0.18))
 
 
@@ -118,9 +120,15 @@ static func _beine(ziel: CanvasItem, pos: Vector2, s: float, d: float, xs: Array
 ## Große, glänzende Cartoon-Augen.
 static func _augen(ziel: CanvasItem, kopf: Vector2, kr: float, d: float, iris: Color, rand: Color, dicke: float,
 		abstand := 0.36, gr := 0.24, y := -0.1) -> void:
+	if TierDaten.pose == "hinten":
+		return
+	gr *= 1.12 # etwas größere, niedlichere Augen
 	for seite in [-1.0, 1.0]:
 		var sw: float = seite
 		var auge := kopf + Vector2(d * kr * 0.08 + sw * kr * abstand, kr * y)
+		if TierDaten.pose == "zu":
+			ziel.draw_arc(auge, kr * gr, PI * 0.15, PI * 0.85, 8, rand, max(1.0, dicke * 1.2))
+			continue
 		ziel.draw_circle(auge, kr * gr + dicke * 0.6, rand)
 		ziel.draw_circle(auge, kr * gr, Color.WHITE)
 		ziel.draw_circle(auge + Vector2(d * kr * gr * 0.15, kr * gr * 0.1), kr * gr * 0.68, iris)
@@ -131,6 +139,8 @@ static func _augen(ziel: CanvasItem, kopf: Vector2, kr: float, d: float, iris: C
 ## Schnauze mit Nase und Lächeln.
 static func _schnauze(ziel: CanvasItem, kopf: Vector2, kr: float, d: float, farbe: Color, nase: Color, rand: Color, dicke: float,
 		breite := 0.48, hoehe := 0.32, y := 0.45) -> void:
+	if TierDaten.pose == "hinten":
+		return
 	var m := kopf + Vector2(d * kr * 0.08, kr * y)
 	_ell(ziel, m, kr * breite, kr * hoehe, farbe)
 	var n := m + Vector2(0, -kr * hoehe * 0.35)
@@ -160,6 +170,8 @@ static func _ohr_spitz(ziel: CanvasItem, kopf: Vector2, kr: float, seite: float,
 
 ## Funkelnde Lichtpunkte für besondere Tiere.
 static func _funkeln(ziel: CanvasItem, mitte: Vector2, s: float, farbe: Color, anzahl := 6) -> void:
+	if TierDaten.im_bild:
+		return
 	var zeit := Time.get_ticks_msec() / 1000.0
 	for i in anzahl:
 		var w := zeit * 0.7 + i * TAU / anzahl

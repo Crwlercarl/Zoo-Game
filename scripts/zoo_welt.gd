@@ -745,6 +745,20 @@ func napf_pos(nummer: int) -> Vector2:
 
 
 ## Der Ball liegt in der Mitte und rollt, wenn ein Tier damit spielt.
+## Kletter-Tiere klettern gern auf Kletterbäume und Baumstämme. Gibt Vector2.INF zurück, wenn keiner da ist.
+const KLETTERER := ["affe", "gorilla", "faultier", "panda", "schneeleopard", "papagei", "ziege"]
+func _kletterplatz(nummer: int, art: String) -> Vector2:
+	if not KLETTERER.has(TierDaten.basis(art)):
+		return Vector2.INF
+	var plaetze: Array = []
+	for i in gehege[nummer]["objekte"]:
+		if gehege[nummer]["objekte"][i] in ["kletterbaum", "baumstamm"]:
+			plaetze.append(mitte_von(kachel_im_gehege(nummer, i)) + Vector2(0.22, 0.22) * KACHEL)
+	if plaetze.is_empty():
+		return Vector2.INF
+	return plaetze[randi() % plaetze.size()]
+
+
 func ball_pos(nummer: int) -> Vector2:
 	var r: Rect2i = gehege[nummer]["rect"]
 	return (Vector2(r.position) + Vector2(r.size) * Vector2(0.52, 0.6)) * KACHEL
@@ -1089,7 +1103,7 @@ func _tiere_bewegen(delta: float) -> void:
 				elif aktion != "" and not tier.get("dort", false):
 					# Am Futternapf oder beim Ball angekommen
 					tier["dort"] = true
-					tier["warte"] = randf_range(3.0, 5.5)
+					tier["warte"] = randf_range(5.0, 7.0) if aktion == "klettern" else randf_range(3.0, 5.5)
 					tier["links"] = aktion != "fressen"
 				else:
 					tier["aktion"] = ""
@@ -1102,9 +1116,18 @@ func _tiere_bewegen(delta: float) -> void:
 					elif wurf < 0.36 and g["spielzeug"]:
 						tier["aktion"] = "spielen"
 						tier["ziel"] = ball_pos(nummer) + Vector2(randf_range(16, 22) * (1 if randf() < 0.5 else -1), 4)
+					elif wurf < 0.5 and _kletterplatz(nummer, tier["art"]) != Vector2.INF:
+						tier["aktion"] = "klettern"
+						tier["ziel"] = _kletterplatz(nummer, tier["art"])
+					elif wurf < 0.6:
+						# Hinlegen und ausruhen
+						tier["aktion"] = "ruhen"
+						tier["dort"] = true
+						tier["warte"] = randf_range(6.0, 10.0)
 					else:
 						tier["ziel"] = _zufallspunkt_fuer(nummer, tier["art"])
 						tier["warte"] = randf_range(1.0, 4.0)
+				tier["dauer"] = tier["warte"]
 				continue
 			tier["links"] = bild(ziel).x < bild(pos).x
 			tier["pos"] = pos.move_toward(ziel, 28.0 * delta)
@@ -1490,7 +1513,7 @@ func lichter() -> Array:
 
 # ---------------------------------------------------------------- Zeichnen
 
-const TIER_GROESSE := 1.35 # Tiere und Gäste sind in der schrägen Ansicht etwas größer
+const TIER_GROESSE := 1.55 # Tiere und Gäste sind in der schrägen Ansicht etwas größer
 const ZAUN_HOEHE := 26.0
 
 
@@ -1843,7 +1866,16 @@ func _zeichne_tier_ganz(tier: Dictionary, zeit: float) -> void:
 		var plaetze := [Vector2(-26, 6), Vector2(26, 6), Vector2(0, 14)]
 		for i in tier["babys"].size():
 			var bp: Vector2 = fuss + plaetze[i % 3] + Vector2(0, sin(zeit * 4.0 + i) * 1.5)
-			TierDaten.zeichne_tier(self, tier["babys"][i], bp, (0.45 + 0.3 * wachsen) * TIER_GROESSE, tier["links"], false)
+			var bs := (0.45 + 0.3 * wachsen) * TIER_GROESSE
+			var baby: String = tier["babys"][i]
+			var bb := TierDaten.basis(baby)
+			var bg := TierDaten.groesse_von(baby) * bs
+			draw_set_transform(bp + Vector2(0, 14.0 * bg), 0.0, Vector2(1.0, 0.26))
+			draw_circle(Vector2.ZERO, 12.0 * bg, Color(0, 0, 0, 0.18))
+			draw_set_transform_matrix(Transform2D.IDENTITY)
+			var bpose := "zu" if fmod(zeit * 0.8 + i * 1.3, 3.5) < 0.15 else "stehen"
+			if not TierBilder.zeichne(self, bb, bpose, bp, bs, tier["links"]):
+				TierDaten.zeichne_tier(self, baby, bp, bs, tier["links"], false)
 
 
 ## Ein kleiner Mensch mit Kleidung, der läuft, staunt und manchmal Eis oder einen Ballon hat.
@@ -2321,44 +2353,101 @@ func _zeichne_laterne(pos: Vector2) -> void:
 	draw_colored_polygon(PackedVector2Array([pos + Vector2(-9, -64), pos + Vector2(0, -72), pos + Vector2(9, -64)]), Color(0.2, 0.2, 0.25))
 
 
-## Malt ein Tier mit kleinen Bewegungen: hoppeln, watscheln, fressen, atmen oder schlafen.
-## "fuss" ist der Punkt auf dem Bild, an dem das Tier steht.
+## Malt ein Tier mit kleinen Bewegungen: laufen (Beine schwingen), hoppeln, watscheln, robben,
+## fressen, klettern, ausruhen, blinzeln, umschauen oder schlafen. Läuft es vom Betrachter weg,
+## sieht man es von hinten. "fuss" ist der Punkt auf dem Bild, an dem das Tier gemalt wird.
 func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 	var art: String = tier["art"]
 	var b := TierDaten.basis(art)
 	var gpos: Vector2 = tier["pos"]
 	var takt := zeit + fmod(gpos.x * 0.13 + gpos.y * 0.07, TAU)
+	var eigen := fmod(float(tier.get("nr", 0)) * 1.7 + float(b.length()), 7.0) # jedes Tier etwas anders
 	var laeuft: bool = tier["warte"] <= 0.0 and gpos.distance_to(tier["ziel"]) >= 2.0
 	var schlaeft: bool = nacht and tier["phase"] == ""
+	var aktion: String = tier.get("aktion", "")
+	var dort: bool = tier.get("dort", false)
+	var im_wasser := _im_wasser(gpos)
+	var links: bool = tier["links"]
 	var hoch := 0.0
 	var drehen := 0.0
 	var skala := Vector2.ONE
+	var breite := 1.0
+	var pose := "stehen"
 	if schlaeft:
-		skala = Vector2(1.08, 0.86 + 0.02 * sin(takt * 1.5))
+		skala = Vector2(1.1, 0.82 + 0.02 * sin(takt * 1.5))
+		pose = "zu"
 	elif laeuft:
+		pose = "lauf_a" if fmod(takt * 6.0, 2.0) < 1.0 else "lauf_b"
 		match b:
 			"kaninchen", "erdmaennchen":
 				hoch = abs(sin(takt * 9.0)) * 8.0
-			"ente", "pinguin", "robbe":
+				pose = "stehen"
+			"robbe":
+				pose = "stehen"
+				if not im_wasser:
+					# Robben schieben sich mit dem ganzen Körper vorwärts
+					var r := sin(takt * 7.0)
+					skala = Vector2(1.0 + 0.12 * r, 1.0 - 0.1 * r)
+					hoch = max(0.0, r) * 3.0
+			"ente", "pinguin":
 				drehen = sin(takt * 10.0) * 0.12
 			_:
-				hoch = abs(sin(takt * 8.0)) * 2.5
-				drehen = sin(takt * 8.0) * 0.03
-	elif tier.get("dort", false) and tier.get("aktion", "") == "fressen":
-		drehen = (0.1 + 0.06 * sin(takt * 7.0)) * (-1.0 if tier["links"] else 1.0)
+				hoch = abs(sin(takt * 6.0 * PI)) * 1.5
+				drehen = sin(takt * 6.0 * PI) * 0.02
+		# Ansicht je nach Laufrichtung: von der Seite, von vorne oder von hinten
+		var weg := bild(tier["ziel"]) - fuss
+		var steil := clampf((atan2(abs(weg.y), abs(weg.x)) - 0.55) / 0.6, 0.0, 1.0)
+		breite = 1.0 - 0.3 * steil
+		if weg.y < 0.0 and steil > 0.4:
+			pose = "hinten"
+	elif dort and aktion == "fressen":
+		drehen = (0.1 + 0.06 * sin(takt * 7.0)) * (-1.0 if links else 1.0)
 		skala = Vector2(1.0, 0.96)
-	elif tier.get("dort", false) and tier.get("aktion", "") == "spielen":
+		pose = "zu" if fmod(takt, 2.0) < 0.6 else "stehen"
+	elif dort and aktion == "spielen":
 		hoch = abs(sin(takt * 5.0)) * 6.0
+	elif dort and aktion == "klettern":
+		# Hoch auf den Kletterbaum, oben ein bisschen schaukeln, wieder runter
+		var dauer: float = max(0.5, float(tier.get("dauer", 6.0)))
+		var t := clampf(1.0 - tier["warte"] / dauer, 0.0, 1.0)
+		var oben := clampf(minf(t, 1.0 - t) * 4.0, 0.0, 1.0)
+		hoch = oben * 40.0 + sin(takt * 3.0) * 2.0 * oben
+		drehen = sin(takt * 2.5) * 0.1 * oben
+		if oben < 1.0:
+			pose = "hinten"
+	elif dort and aktion == "ruhen":
+		# Hinlegen und dösen
+		skala = Vector2(1.1, 0.8 + 0.015 * sin(takt * 1.8))
+		pose = "zu" if fmod(takt + eigen, 7.0) < 5.0 else "stehen"
 	else:
 		skala = Vector2(1.0, 1.0 + 0.025 * sin(takt * 2.2))
-	# Im Wasser: Wellenring um das Tier
-	var im_wasser := _im_wasser(gpos)
+		if b == "pfau" and fmod(takt + eigen, 14.0) < 6.0:
+			pose = "rad"
+		elif sin(takt * 0.45 + eigen) > 0.7:
+			links = not links # schaut sich um
+	# Blinzeln
+	if (pose == "stehen" or pose.begins_with("lauf")) and fmod(takt * 0.9 + eigen, 4.0) < 0.13:
+		pose = "zu"
+	var g := TierDaten.groesse_von(art) * TIER_GROESSE
+	var boden := fuss + Vector2(0, 14.0 * g)
 	if im_wasser:
 		draw_arc(fuss, 20, 0, TAU, 20, Color(1, 1, 1, 0.5), 2)
-	var m := Transform2D(drehen, skala * TIER_GROESSE, 0.0, Vector2.ZERO)
-	m.origin = fuss + Vector2(0, -hoch + (6.0 if im_wasser else 0.0)) - m.basis_xform(fuss)
+	else:
+		# Schatten bleibt am Boden, auch wenn das Tier springt oder klettert
+		var sw := 13.0 * g * maxf(breite, 0.8) * (1.0 + 0.4 * float(pose == "rad")) / (1.0 + hoch * 0.02)
+		draw_set_transform(boden, 0.0, Vector2(1.0, 0.26))
+		draw_circle(Vector2.ZERO, sw, Color(0, 0, 0, 0.2))
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+	var m := Transform2D(drehen, skala, 0.0, Vector2.ZERO)
+	m.origin = boden + Vector2(0, -hoch + (6.0 if im_wasser else 0.0)) - m.basis_xform(boden)
 	draw_set_transform_matrix(m)
-	TierDaten.zeichne_tier(self, art, fuss, 1.0, tier["links"])
+	TierDaten.zeichne_glanz(self, art, fuss, TIER_GROESSE)
+	if not TierBilder.zeichne(self, b, pose, fuss, TIER_GROESSE, links, breite, m):
+		# Bild ist noch nicht fertig: einfach direkt malen
+		TierDaten.im_bild = true
+		TierDaten.zeichne_koerper(self, b, fuss, g, links)
+		TierDaten.im_bild = false
+	TierDaten.zeichne_schmuck(self, art, fuss, TIER_GROESSE, links)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if schlaeft:
 		for i in 3:

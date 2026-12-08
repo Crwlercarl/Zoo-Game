@@ -324,14 +324,31 @@ static func zufallstier(gebiet_index: int, bonus := 1.0, min_stufe := 0, schimme
 
 
 ## Zeichnet ein Tier. Schimmernde und goldene Tiere bekommen Glanz und Funkeln.
+# Posen beim Malen: "" = normal, "zu" = Augen zu (Blinzeln), "hinten" = von hinten (ohne Gesicht)
+static var pose := ""
+# true, während ein Tier in ein Bild gemalt wird (dann ohne Schatten und ohne Funkeln)
+static var im_bild := false
+
+
 static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool, mit_zeichen := true) -> void:
-	var b := basis(art)
+	zeichne_glanz(ziel, art, pos, skala)
+	zeichne_koerper(ziel, basis(art), pos, TIERE[basis(art)]["groesse"] * skala, blick_links)
+	zeichne_schmuck(ziel, art, pos, skala, blick_links, mit_zeichen)
+
+
+## Leuchten hinter schimmernden und goldenen Tieren.
+static func zeichne_glanz(ziel: CanvasItem, art: String, pos: Vector2, skala: float) -> void:
 	var v := variante(art)
-	var g: float = TIERE[b]["groesse"] * skala
+	if v == "":
+		return
+	var g: float = TIERE[basis(art)]["groesse"] * skala
 	var zeit := Time.get_ticks_msec() / 1000.0
-	if v != "":
-		var glanz := Color(1.0, 0.8, 0.2, 0.45) if v == "g" else Color.from_hsv(fmod(zeit * 0.3, 1.0), 0.5, 1.0, 0.45)
-		ziel.draw_circle(pos + Vector2(0, -4.0 * g), 22.0 * g, glanz)
+	var glanz := Color(1.0, 0.8, 0.2, 0.45) if v == "g" else Color.from_hsv(fmod(zeit * 0.3, 1.0), 0.5, 1.0, 0.45)
+	ziel.draw_circle(pos + Vector2(0, -4.0 * g), 22.0 * g, glanz)
+
+
+## Nur das Tier selbst (ohne Glanz, Sterne, Krone und Zeichen). "g" = fertige Größe.
+static func zeichne_koerper(ziel: CanvasItem, b: String, pos: Vector2, g: float, blick_links: bool) -> void:
 	match b:
 		"kaninchen":
 			_zeichne_kaninchen(ziel, pos, g, blick_links)
@@ -350,15 +367,27 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 		"weisser_hirsch":
 			_zeichne_hirsch(ziel, pos, g, blick_links)
 		_:
-			if TierZeichnung.zeichne(ziel, b, pos, g, blick_links):
-				pass
-			else:
-				var farbe: Color = TIERE[b]["farbe"]
-				if v == "g":
-					farbe = Color(1.0, 0.8, 0.25)
-				elif v == "s":
-					farbe = Color.from_hsv(fmod(farbe.h + 0.5, 1.0), max(farbe.s, 0.45), min(1.0, farbe.v + 0.15))
-				_zeichne_einfach(ziel, b, farbe, pos, g, blick_links)
+			if not TierZeichnung.zeichne(ziel, b, pos, g, blick_links):
+				_zeichne_einfach(ziel, b, TIERE[b]["farbe"], pos, g, blick_links)
+
+
+## Funkeln, Krone, Lichtpunkte und das Zeichen für Männchen/Weibchen.
+static func zeichne_schmuck(ziel: CanvasItem, art: String, pos: Vector2, skala: float, blick_links: bool, mit_zeichen := true) -> void:
+	var b := basis(art)
+	var v := variante(art)
+	var g: float = TIERE[b]["groesse"] * skala
+	var zeit := Time.get_ticks_msec() / 1000.0
+	if b == "weisser_hirsch":
+		# Funkelnde Lichtpunkte, die um den Hirsch schweben
+		var s := 14.0 * g
+		var d := -1.0 if blick_links else 1.0
+		for i in 9:
+			var w := zeit * 0.6 + i * TAU / 9.0
+			var r := s * (1.3 + 0.35 * sin(zeit * 1.3 + i))
+			var lp := pos + Vector2(d * s * 0.4, -s * 1.0) + Vector2(cos(w) * r * 1.1, sin(w) * r * 0.8)
+			var hell := 0.5 + 0.5 * sin(zeit * 4.0 + i * 1.7)
+			ziel.draw_circle(lp, s * 0.07 * (0.6 + hell), Color(1.0, 1.0, 0.9, 0.5 + 0.5 * hell))
+			ziel.draw_circle(lp, s * 0.16 * (0.6 + hell), Color(0.85, 0.95, 1.0, 0.18))
 	if v != "":
 		# Funkelnde Sterne rund um das Tier
 		for i in 4:
@@ -376,6 +405,7 @@ static func zeichne_tier(ziel: CanvasItem, art: String, pos: Vector2, skala: flo
 			k + Vector2(0, -w * 1.1), k + Vector2(w * 0.4, -w * 0.4), k + Vector2(w, -w * 0.9), k + Vector2(w, 0)]), Color(1.0, 0.8, 0.1))
 	if mit_zeichen:
 		zeichne_geschlecht(ziel, pos + Vector2(15.0, -20.0) * skala, skala, geschlecht(art))
+
 
 
 ## Kleines Zeichen: blau mit Pfeil = Männchen, rosa mit Kreuz = Weibchen.
@@ -423,8 +453,18 @@ static func _zeichne_einfach(ziel: CanvasItem, art: String, farbe: Color, pos: V
 		ziel.draw_circle(pos + Vector2(0, -koerper - kopf - 6.0), 4.0, SELTENHEIT_FARBEN[s])
 
 
+## Augen zu (Blinzeln)? Dann nur einen Lidstrich malen.
+static func _auge_zu(ziel: CanvasItem, auge: Vector2, r: float, rand: Color) -> bool:
+	if pose != "zu":
+		return false
+	ziel.draw_arc(auge + Vector2(0, -r * 0.2), r, PI * 0.15, PI * 0.85, 8, rand, max(1.0, r * 0.35))
+	return true
+
+
 ## Füllt eine (gedrehte) Ellipse.
 static func _ellipse(ziel: CanvasItem, mitte: Vector2, rx: float, ry: float, farbe: Color, winkel := 0.0) -> void:
+	if im_bild and farbe.a < 0.35 and farbe.r < 0.05 and farbe.g < 0.05 and farbe.b < 0.05:
+		return # Schatten malt die Welt selbst
 	var punkte := PackedVector2Array()
 	for i in 24:
 		var a := TAU * i / 24.0
@@ -482,9 +522,13 @@ static func _zeichne_kaninchen(ziel: CanvasItem, pos: Vector2, g: float, blick_l
 		ziel.draw_circle(kopf + Vector2(cos(a), sin(a)) * kr * 0.85, kr * 0.22, weiss)
 	# Fleck um ein Auge
 	_ellipse(ziel, kopf + Vector2(-d * kr * 0.38, -kr * 0.12), kr * 0.38, kr * 0.32, fleck, -0.3 * d)
+	if pose == "hinten":
+		return
 	# Große Augen mit Glanzpunkt
 	for seite in [-1.0, 1.0]:
 		var auge: Vector2 = kopf + Vector2(d * kr * 0.12 + seite * kr * 0.36, -kr * 0.1)
+		if _auge_zu(ziel, auge, kr * 0.2, rand):
+			continue
 		ziel.draw_circle(auge, kr * 0.2, Color(0.08, 0.08, 0.1))
 		ziel.draw_circle(auge + Vector2(-kr * 0.06, -kr * 0.07), kr * 0.07, Color.WHITE)
 	# Bäckchen
@@ -544,9 +588,13 @@ static func _zeichne_ente(ziel: CanvasItem, pos: Vector2, g: float, blick_links:
 	ziel.draw_circle(kopf, kr + dicke, rand)
 	ziel.draw_circle(kopf, kr, gruen)
 	ziel.draw_circle(kopf + Vector2(-kr * 0.25, -kr * 0.3), kr * 0.3, gruen.lightened(0.12))
+	if pose == "hinten":
+		return
 	# Große Augen: weiß, blaue Iris, Pupille, Glanz
 	for seite in [-1.0, 1.0]:
 		var auge: Vector2 = kopf + Vector2(d * kr * 0.15 + seite * kr * 0.32, -kr * 0.15)
+		if _auge_zu(ziel, auge, kr * 0.26, rand):
+			continue
 		_ellipse(ziel, auge, kr * 0.26, kr * 0.32, Color.WHITE)
 		ziel.draw_circle(auge + Vector2(d * kr * 0.06, kr * 0.04), kr * 0.18, Color(0.2, 0.5, 0.95))
 		ziel.draw_circle(auge + Vector2(d * kr * 0.08, kr * 0.05), kr * 0.1, Color(0.05, 0.05, 0.1))
@@ -618,9 +666,13 @@ static func _zeichne_ziege(ziel: CanvasItem, pos: Vector2, g: float, blick_links
 	# Oranger Schopf
 	for i in 3:
 		_ellipse(ziel, kopf + Vector2(kr * (-0.25 + i * 0.2), -kr * 0.8), kr * 0.16, kr * 0.3, orange, (i - 1) * 0.5)
+	if pose == "hinten":
+		return
 	# Große braune Augen
 	for seite in [-1.0, 1.0]:
 		var auge: Vector2 = kopf + Vector2(d * kr * 0.1 + seite * kr * 0.36, -kr * 0.1)
+		if _auge_zu(ziel, auge, kr * 0.25, rand):
+			continue
 		ziel.draw_circle(auge, kr * 0.25 + dicke * 0.6, rand)
 		ziel.draw_circle(auge, kr * 0.25, Color.WHITE)
 		ziel.draw_circle(auge + Vector2(d * kr * 0.04, kr * 0.03), kr * 0.16, Color(0.45, 0.25, 0.12))
@@ -687,9 +739,13 @@ static func _zeichne_esel(ziel: CanvasItem, pos: Vector2, g: float, blick_links:
 	# Schopf zwischen den Ohren
 	for i in 4:
 		_ellipse(ziel, kopf + Vector2(kr * (-0.3 + i * 0.2), -kr * 0.82), kr * 0.13, kr * 0.32, maehne, (i - 1.5) * 0.5)
+	if pose == "hinten":
+		return
 	# Große bernsteinfarbene Augen
 	for seite in [-1.0, 1.0]:
 		var auge: Vector2 = kopf + Vector2(d * kr * 0.08 + seite * kr * 0.36, -kr * 0.2)
+		if _auge_zu(ziel, auge, kr * 0.26, rand):
+			continue
 		ziel.draw_circle(auge, kr * 0.26 + dicke * 0.6, rand)
 		ziel.draw_circle(auge, kr * 0.26, Color.WHITE)
 		ziel.draw_circle(auge + Vector2(d * kr * 0.04, kr * 0.03), kr * 0.18, Color(0.85, 0.55, 0.12))
@@ -728,26 +784,29 @@ static func _zeichne_pfau(ziel: CanvasItem, pos: Vector2, g: float, blick_links:
 		ziel.draw_line(oben, unten, bein_farbe, max(1.0, s * 0.08))
 		ziel.draw_line(unten, unten + Vector2(d * s * 0.2, 0), bein_farbe, max(1.0, s * 0.06))
 		ziel.draw_line(unten, unten + Vector2(-d * s * 0.12, 0), bein_farbe, max(1.0, s * 0.06))
-	# Langer Schweif, der hinten am Boden schleift
-	var start := pos + Vector2(-d * s * 0.4, -s * 0.05)
-	var ende := pos + Vector2(-d * s * 2.9, s * 0.8)
-	var schweif := PackedVector2Array([start + Vector2(0, -s * 0.4), (start + ende) / 2 + Vector2(0, -s * 0.62), ende + Vector2(0, -s * 0.4),
-		ende + Vector2(-d * s * 0.25, s * 0.05), ende + Vector2(d * s * 0.2, s * 0.2), start + Vector2(d * s * 0.2, s * 0.45)])
-	var rand_poly := PackedVector2Array()
-	var mitte := (start + ende) / 2
-	for p in schweif:
-		rand_poly.append(p + (p - mitte).normalized() * dicke * 1.5)
-	ziel.draw_colored_polygon(rand_poly, rand)
-	ziel.draw_colored_polygon(schweif, gruen)
-	# Federn und Augenflecken
-	for reihe in 4:
-		for i in 6:
-			var t := (i + 0.5 * (reihe % 2)) / 6.0 + 0.06
-			var p := start.lerp(ende, t) + Vector2(0, s * (-0.38 + reihe * 0.22) * (1.0 - t * 0.2) - s * 0.12 * sin(t * PI))
-			var r := s * (0.13 + 0.07 * t)
-			_ellipse(ziel, p, r * 1.3, r, gruen2, -d * 0.4)
-			ziel.draw_circle(p, r * 0.7, Color(0.95, 0.8, 0.15) if (i + reihe) % 3 != 0 else Color(0.95, 0.55, 0.15))
-			ziel.draw_circle(p, r * 0.38, Color(0.1, 0.25, 0.55))
+	if pose == "rad":
+		_pfauenrad(ziel, pos, s, d, rand, dicke)
+	else:
+		# Langer Schweif, der hinten am Boden schleift
+		var start := pos + Vector2(-d * s * 0.4, -s * 0.05)
+		var ende := pos + Vector2(-d * s * 2.9, s * 0.8)
+		var schweif := PackedVector2Array([start + Vector2(0, -s * 0.4), (start + ende) / 2 + Vector2(0, -s * 0.62), ende + Vector2(0, -s * 0.4),
+			ende + Vector2(-d * s * 0.25, s * 0.05), ende + Vector2(d * s * 0.2, s * 0.2), start + Vector2(d * s * 0.2, s * 0.45)])
+		var rand_poly := PackedVector2Array()
+		var mitte := (start + ende) / 2
+		for p in schweif:
+			rand_poly.append(p + (p - mitte).normalized() * dicke * 1.5)
+		ziel.draw_colored_polygon(rand_poly, rand)
+		ziel.draw_colored_polygon(schweif, gruen)
+		# Federn und Augenflecken
+		for reihe in 4:
+			for i in 6:
+				var t := (i + 0.5 * (reihe % 2)) / 6.0 + 0.06
+				var p := start.lerp(ende, t) + Vector2(0, s * (-0.38 + reihe * 0.22) * (1.0 - t * 0.2) - s * 0.12 * sin(t * PI))
+				var r := s * (0.13 + 0.07 * t)
+				_ellipse(ziel, p, r * 1.3, r, gruen2, -d * 0.4)
+				ziel.draw_circle(p, r * 0.7, Color(0.95, 0.8, 0.15) if (i + reihe) % 3 != 0 else Color(0.95, 0.55, 0.15))
+				ziel.draw_circle(p, r * 0.38, Color(0.1, 0.25, 0.55))
 	# Körper: blaue Brust, violette geschuppte Flügel
 	_ellipse_rand(ziel, pos, s * 0.62, s * 0.45, blau, rand, dicke)
 	_ellipse(ziel, pos + Vector2(-d * s * 0.12, -s * 0.05), s * 0.42, s * 0.3, lila)
@@ -777,14 +836,49 @@ static func _zeichne_pfau(ziel: CanvasItem, pos: Vector2, g: float, blick_links:
 	ziel.draw_colored_polygon(PackedVector2Array([kopf + Vector2(d * kr * 0.7, -kr * 0.2), kopf + Vector2(d * kr * 1.7, kr * 0.15),
 		kopf + Vector2(d * kr * 0.7, kr * 0.35)]), Color(0.95, 0.75, 0.2))
 	# Weiß-schwarze Augenzeichnung
+	if pose == "hinten":
+		return
 	var auge := kopf + Vector2(d * kr * 0.2, -kr * 0.1)
 	_ellipse(ziel, auge, kr * 0.62, kr * 0.36, Color.WHITE, d * 0.2)
-	ziel.draw_circle(auge, kr * 0.3, rand)
-	ziel.draw_circle(auge + Vector2(d * kr * 0.05, 0), kr * 0.2, Color(0.05, 0.05, 0.05))
-	ziel.draw_circle(auge + Vector2(-kr * 0.05, -kr * 0.08), kr * 0.08, Color.WHITE)
+	if not _auge_zu(ziel, auge, kr * 0.3, rand):
+		ziel.draw_circle(auge, kr * 0.3, rand)
+		ziel.draw_circle(auge + Vector2(d * kr * 0.05, 0), kr * 0.2, Color(0.05, 0.05, 0.05))
+		ziel.draw_circle(auge + Vector2(-kr * 0.05, -kr * 0.08), kr * 0.08, Color.WHITE)
 
 
 ## Ein flauschiges cremeweißes Alpaka mit Stirnfransen und rosa Bäckchen.
+
+## Das aufgestellte Rad des Pfaus: ein großer Fächer aus Federn mit Augenflecken.
+static func _pfauenrad(ziel: CanvasItem, pos: Vector2, s: float, d: float, rand: Color, dicke: float) -> void:
+	var c := pos + Vector2(-d * s * 0.35, -s * 0.05)
+	var r := s * 2.35
+	var aussen := PackedVector2Array([c])
+	var innen := PackedVector2Array([c])
+	for i in 25:
+		var w := PI + i * PI / 24.0
+		var v := Vector2(cos(w) * 1.05, sin(w))
+		aussen.append(c + v * (r + dicke * 1.5))
+		innen.append(c + v * r)
+	ziel.draw_colored_polygon(aussen, rand)
+	ziel.draw_colored_polygon(innen, Color(0.1, 0.5, 0.42))
+	# Federkiele vom Körper nach außen
+	for i in 17:
+		var w := PI + (i + 0.5) * PI / 17.0
+		var v := Vector2(cos(w) * 1.05, sin(w))
+		ziel.draw_line(c, c + v * r * 0.95, Color(0.15, 0.62, 0.45), max(1.0, s * 0.05))
+	# Zwei Ringe Augenflecken
+	for ring in 2:
+		var anzahl := 13 if ring == 0 else 9
+		var abstand := r * (0.8 if ring == 0 else 0.5)
+		var fr := s * (0.2 if ring == 0 else 0.15)
+		for i in anzahl:
+			var w := PI + (i + 0.5) * PI / anzahl
+			var p := c + Vector2(cos(w) * 1.05, sin(w)) * abstand
+			_ellipse(ziel, p, fr * 1.1, fr * 1.35, Color(0.2, 0.72, 0.4), w + PI / 2)
+			ziel.draw_circle(p, fr * 0.78, Color(0.95, 0.78, 0.15))
+			ziel.draw_circle(p, fr * 0.5, Color(0.08, 0.3, 0.65))
+			ziel.draw_circle(p, fr * 0.22, Color(0.05, 0.1, 0.25))
+
 static func _zeichne_alpaka(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
 	var s := 14.0 * g
 	var d := -1.0 if blick_links else 1.0
@@ -852,9 +946,13 @@ static func _zeichne_alpaka(ziel: CanvasItem, pos: Vector2, g: float, blick_link
 		var franse := kopf + Vector2(kr * (-0.6 + i * 0.3), -kr * 0.62 + abs(i - 2) * kr * 0.06)
 		ziel.draw_circle(franse, kr * 0.25, wolle)
 		ziel.draw_arc(franse, kr * 0.25, PI * 0.15, PI * 0.85, 6, schatten, max(1.0, dicke * 0.6))
+	if pose == "hinten":
+		return
 	# Große glänzende Augen mit Wimpern
 	for seite in [-1.0, 1.0]:
 		var auge: Vector2 = kopf + Vector2(d * kr * 0.05 + seite * kr * 0.36, -kr * 0.05)
+		if _auge_zu(ziel, auge, kr * 0.22, rand):
+			continue
 		ziel.draw_circle(auge, kr * 0.22, Color(0.08, 0.08, 0.1))
 		ziel.draw_circle(auge + Vector2(-kr * 0.06, -kr * 0.07), kr * 0.08, Color.WHITE)
 		ziel.draw_circle(auge + Vector2(kr * 0.07, kr * 0.07), kr * 0.04, Color.WHITE)
@@ -940,19 +1038,16 @@ static func _zeichne_hirsch(ziel: CanvasItem, pos: Vector2, g: float, blick_link
 	_ellipse_rand(ziel, kopf + Vector2(d * kr * 0.08, kr * 0.62), kr * 0.38, kr * 0.32, fell, rand, dicke)
 	_ellipse(ziel, kopf + Vector2(0, kr * 0.2), kr * 0.6, kr * 0.5, fell)
 	ziel.draw_circle(kopf + Vector2(d * kr * 0.08, kr * 0.7), kr * 0.16, Color(0.2, 0.22, 0.26))
+	if pose == "hinten":
+		return
 	# Sanfte Augen
 	for seite in [-1.0, 1.0]:
 		var auge: Vector2 = kopf + Vector2(d * kr * 0.05 + seite * kr * 0.33, -kr * 0.05)
+		if _auge_zu(ziel, auge, kr * 0.16, rand):
+			continue
 		ziel.draw_circle(auge, kr * 0.16, Color(0.12, 0.15, 0.2))
 		ziel.draw_circle(auge + Vector2(-kr * 0.04, -kr * 0.05), kr * 0.06, Color.WHITE)
-	# Funkelnde Lichtpunkte, die um den Hirsch schweben
-	for i in 9:
-		var w := zeit * 0.6 + i * TAU / 9.0
-		var r := s * (1.3 + 0.35 * sin(zeit * 1.3 + i))
-		var lp := pos + Vector2(d * s * 0.4, -s * 1.0) + Vector2(cos(w) * r * 1.1, sin(w) * r * 0.8)
-		var hell := 0.5 + 0.5 * sin(zeit * 4.0 + i * 1.7)
-		ziel.draw_circle(lp, s * 0.07 * (0.6 + hell), Color(1.0, 1.0, 0.9, 0.5 + 0.5 * hell))
-		ziel.draw_circle(lp, s * 0.16 * (0.6 + hell), Color(0.85, 0.95, 1.0, 0.18))
+
 
 
 ## Ein fröhliches, flauschiges Schaf mit dunklem Gesicht und Schlappohren.
@@ -1009,9 +1104,13 @@ static func _zeichne_schaf(ziel: CanvasItem, pos: Vector2, g: float, blick_links
 	for i in 4:
 		var p := kopf + Vector2(kr * (-0.45 + i * 0.3) - d * kr * 0.2, -kr * 0.95 + (i % 2) * kr * 0.1)
 		ziel.draw_circle(p, kr * 0.28, wolle)
+	if pose == "hinten":
+		return
 	# Große Augen
 	for seite in [-1.0, 1.0]:
 		var auge: Vector2 = kopf + Vector2(d * kr * 0.05 + seite * kr * 0.33, -kr * 0.3)
+		if _auge_zu(ziel, auge, kr * 0.28, rand):
+			continue
 		_ellipse(ziel, auge, kr * 0.28 + dicke * 0.6, kr * 0.33 + dicke * 0.6, rand)
 		_ellipse(ziel, auge, kr * 0.28, kr * 0.33, Color.WHITE)
 		ziel.draw_circle(auge + Vector2(d * kr * 0.08, kr * 0.04), kr * 0.11, Color(0.05, 0.05, 0.08))

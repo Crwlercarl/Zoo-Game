@@ -83,6 +83,7 @@ var gestalten_werkzeug := "boden:gras" # z.B. "boden:sand", "objekt:felsen", "en
 
 func _ready() -> void:
 	randomize()
+	add_child(TierBilder.new())
 	for bau in TierDaten.BAUTEN:
 		BAU_MODI.append(bau["id"])
 	var welt_skript := preload("res://scripts/zoo_welt.gd")
