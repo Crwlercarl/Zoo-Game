@@ -29,7 +29,7 @@ var taeglich := false # tägliche Expedition: nur sehr seltene und legendäre Ti
 var luft := 0.0
 var fallen := 0.0
 var lasso := {} # {"t", "von", "nach", "treffer"}
-var bock := {} # {"richtung", "rest", "dauer"}
+var bock := {} # {"richtung", "ruck", "rest", "dauer"}: das Tier bockt und lässt sich nicht lenken
 var naechster_bock := 0.0
 var banner := "" # große Meldung in der Mitte
 var banner_zeit := 0.0
@@ -190,7 +190,12 @@ func _bock_antwort(richtung: int) -> void:
 		bock = {}
 		naechster_bock = _bock_abstand() * randf_range(0.7, 1.3)
 	else:
-		_abgeworfen("%s hat dich abgeworfen!" % TierDaten.name_von(tier["art"]))
+		_banner("Andere Richtung!", 0.6)
+
+
+## Wie oft ein bockendes Tier ausbricht: seltene Tiere und später im Ritt öfter.
+func _ruck_abstand() -> float:
+	return max(0.35, 0.85 - 0.1 * TierDaten.seltenheit_von(tier["art"]) - 0.25 * schwierigkeit()) * randf_range(0.8, 1.2)
 
 
 ## Etwas ist schiefgegangen. Hat man ein Netz, rettet es einmal.
@@ -294,13 +299,24 @@ func _weiter(delta: float) -> void:
 		elif bock.is_empty():
 			naechster_bock -= delta
 			if naechster_bock <= 0.0:
-				var dauer: float = max(0.65, 1.35 - 0.15 * TierDaten.seltenheit_von(tier["art"]) - 0.3 * f)
-				bock = {"richtung": 1 if randf() < 0.5 else -1, "rest": dauer, "dauer": dauer}
+				# So viel Zeit hat man zum richtigen Wischen, sonst wird man abgeworfen
+				var dauer: float = max(0.9, 1.9 - 0.2 * TierDaten.seltenheit_von(tier["art"]) - 0.4 * f)
+				bock = {"richtung": 1 if randf() < 0.5 else -1, "ruck": 0.25, "rest": dauer, "dauer": dauer}
 		else:
+			# Das Tier bockt: es springt wild zwischen den Spuren hin und her,
+			# bis man in Pfeilrichtung wischt. Läuft die Zeit ab, wird man abgeworfen.
 			bock["rest"] -= delta
 			if bock["rest"] <= 0.0:
 				_abgeworfen("%s hat dich abgeworfen!" % TierDaten.name_von(tier["art"]))
 				return
+			bock["ruck"] -= delta
+			if bock["ruck"] <= 0.0:
+				bock["ruck"] = _ruck_abstand()
+				var moeglich: Array = []
+				for sp in SPUREN:
+					if sp != ziel_spur:
+						moeglich.append(sp)
+				ziel_spur = moeglich[randi() % moeglich.size()]
 	# Zusammenstoß mit einem Hindernis?
 	if absf(spur - ziel_spur) < 0.5:
 		for o in objekte:
@@ -751,10 +767,10 @@ func _zeichne_anzeigen() -> void:
 			m + Vector2(80 * r, 0) * puls, m + Vector2(10 * r, 52) * puls, m + Vector2(10 * r, 22) * puls, m + Vector2(-70 * r, 22) * puls])
 		draw_colored_polygon(pfeil, Color(1.0, 0.35, 0.2, 0.9))
 		draw_polyline(pfeil + PackedVector2Array([pfeil[0]]), Color.WHITE, 4)
-		_text(Vector2(0, m.y - 70), "Es bockt! Wische schnell!", 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		_text(Vector2(0, m.y - 70), "Es bockt! Wische in Pfeilrichtung!", 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		var anteil: float = bock["rest"] / bock["dauer"]
 		draw_rect(Rect2(m + Vector2(-100, 70), Vector2(200, 12)), Color(0, 0, 0, 0.5))
-		draw_rect(Rect2(m + Vector2(-100, 70), Vector2(200 * anteil, 12)), Color(1.0, 0.8, 0.2))
+		draw_rect(Rect2(m + Vector2(-100, 70), Vector2(200 * anteil, 12)), Color(1.0, 0.8, 0.2).lerp(Color(1.0, 0.25, 0.2), 1.0 - anteil))
 	# Hilfe am Anfang
 	if phase == "luft" and lasso.is_empty():
 		_text(Vector2(0, size.y * 0.42), "Tippe, wenn du über einem Tier bist!", 26, Color(0.7, 1.0, 0.6), HORIZONTAL_ALIGNMENT_CENTER, size.x)
