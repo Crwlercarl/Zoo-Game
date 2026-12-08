@@ -50,6 +50,8 @@ var auswahl := {} # {"typ": "gehege"/"stand"/"weg", "id": Nummer oder Vector2i}
 var zieh_an := false
 var zieh_rect := Rect2i()
 var zieh_ok := false
+# Gehege, das gerade gestaltet wird (-1 = keins)
+var gestalten_gehege := -1
 
 var _schrift: Font
 var _boden: Node2D # eigene Ebene für Gras und Wege, wird nur bei Änderungen neu gemalt
@@ -60,7 +62,9 @@ func _ready() -> void:
 	_schrift = ThemeDB.fallback_font
 	_boden = Node2D.new()
 	_boden.show_behind_parent = true
-	_boden.draw.connect(func(): Landschaft.zeichne_boden(_boden, self))
+	_boden.draw.connect(func():
+		_boden.draw_set_transform_matrix(Transform2D(Vector2(1, 0.5), Vector2(-1, 0.5), Vector2.ZERO))
+		Landschaft.zeichne_boden(_boden, self))
 	add_child(_boden)
 
 
@@ -146,8 +150,39 @@ func _setze(p: Vector2i, art: int) -> void:
 	kacheln[idx(p)] = art
 
 
-func kachel_bei(welt_pos: Vector2) -> Vector2i:
-	return Vector2i(floori(welt_pos.x / KACHEL), floori(welt_pos.y / KACHEL))
+## Welche Kachel liegt an dieser Stelle auf dem (schrägen) Bild?
+func kachel_bei(bild_pos: Vector2) -> Vector2i:
+	var g := von_bild(bild_pos)
+	return Vector2i(floori(g.x / KACHEL), floori(g.y / KACHEL))
+
+
+## Schräge Ansicht (isometrisch): Aus Kachel-Koordinaten (gerade von oben) wird das Bild.
+## Eine Kachel wird dabei zu einer Raute, doppelt so breit wie hoch.
+func bild(g: Vector2) -> Vector2:
+	return Vector2(g.x - g.y, (g.x + g.y) * 0.5)
+
+
+func von_bild(b: Vector2) -> Vector2:
+	return Vector2(b.x * 0.5 + b.y, b.y - b.x * 0.5)
+
+
+## Wie weit hinten etwas steht: kleinere Werte werden zuerst gemalt.
+func tiefe(g: Vector2) -> float:
+	return g.x + g.y
+
+
+## Die vier Ecken eines Feldes auf dem Bild (hinten, rechts, vorne, links).
+func raute(r: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([bild(r.position), bild(Vector2(r.end.x, r.position.y)), bild(r.end), bild(Vector2(r.position.x, r.end.y))])
+
+
+func raute_kacheln(r: Rect2i) -> PackedVector2Array:
+	return raute(Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL))
+
+
+## So groß ist die ganze Karte auf dem Bild.
+func bild_grenzen() -> Rect2:
+	return Rect2(Vector2(-HOEHE * KACHEL, 0), Vector2((BREITE + HOEHE) * KACHEL, (BREITE + HOEHE) * KACHEL * 0.5))
 
 
 func mitte_von(p: Vector2i) -> Vector2:
@@ -337,7 +372,11 @@ func gehege_bauen(r: Rect2i) -> int:
 		return -1
 	var nummer := naechste_gehege_nummer
 	naechste_gehege_nummer += 1
-	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false, "brut": false, "paarung": 0.0}
+	var boden: Array = []
+	boden.resize(GEHEGE_GROESSE * GEHEGE_GROESSE)
+	boden.fill(Gestaltung.standard_boden(biom))
+	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false, "brut": false, "paarung": 0.0,
+		"boden": boden, "objekte": {}}
 	_flaeche_setzen(r, GEHEGE, nummer)
 	if not _laedt:
 		effekt_staub(r)
@@ -421,7 +460,7 @@ func tier_einsetzen(nummer: int, art: String) -> bool:
 		return false
 	if not passt_ins_gehege(nummer, art):
 		return false
-	var pos := _zufallspunkt_fuer(nummer)
+	var pos := _zufallspunkt_fuer(nummer, art)
 	gehege[nummer]["tiere"].append({"art": art, "pos": pos, "ziel": pos, "warte": randf() * 2.0, "links": false,
 		"phase": "", "rest": 0.0, "babys": []})
 	return true
@@ -443,26 +482,74 @@ func tier_entfernen(nummer: int, index: int) -> String:
 	return art
 
 
-## Ein Platz im Gehege, aber nicht im Brut-Anbau (dort ist nur die Mama).
-## Auch nicht in der Deko-Ecke (Felsen, Teich, Bäume ...).
-func _zufallspunkt_fuer(nummer: int) -> Vector2:
+## Kacheln im Gehege, auf denen der Brut-Anbau steht (hinten links, 2x2).
+const BRUT_KACHELN := [0, 1, 4, 5]
+## Auf dieser Kachel (vorne) steht der Futternapf.
+const NAPF_KACHEL := 15
+
+
+## Kann ein Tier auf dieser Kachel (0 bis 15) stehen?
+func begehbar(nummer: int, i: int, art := "") -> bool:
+	var g: Dictionary = gehege[nummer]
+	if g["objekte"].has(i):
+		return false
+	if g["boden"][i] == "wasser" and not Gestaltung.kann_schwimmen(art):
+		return false
+	if g["brut"] and BRUT_KACHELN.has(i):
+		return false
+	return true
+
+
+## Kacheln, die man gestalten darf (nicht unter dem Brut-Anbau).
+func gestaltbare_kacheln(nummer: int) -> Array:
+	var liste: Array = []
+	for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
+		if not (gehege[nummer]["brut"] and BRUT_KACHELN.has(i)):
+			liste.append(i)
+	return liste
+
+
+func kachel_im_gehege(nummer: int, i: int) -> Vector2i:
+	return gehege[nummer]["rect"].position + Vector2i(i % GEHEGE_GROESSE, i / GEHEGE_GROESSE)
+
+
+## Ein freier Platz im Gehege: nicht auf Bäumen, Felsen oder im Wasser (außer für Schwimmer).
+func _zufallspunkt_fuer(nummer: int, art := "") -> Vector2:
+	var frei: Array = []
+	for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
+		if begehbar(nummer, i, art):
+			frei.append(i)
 	var r: Rect2i = gehege[nummer]["rect"]
-	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
-	var deko := Lebensraum.deko_rect(pr).grow(10)
-	var ecke := brut_rect(nummer).grow(14) if gehege[nummer]["brut"] else Rect2()
-	var p := _zufallspunkt_in(r)
-	for versuch in 12:
-		if not deko.has_point(p) and not ecke.has_point(p):
-			return p
-		p = _zufallspunkt_in(r)
-	# Notfalls in die untere Hälfte
-	return pr.position + Vector2(randf_range(30, pr.size.x - 60), randf_range(pr.size.y * 0.55, pr.size.y - 50))
+	if frei.is_empty():
+		return (Vector2(r.position) + Vector2(r.size) * 0.5) * KACHEL
+	var k := kachel_im_gehege(nummer, frei[randi() % frei.size()])
+	return Vector2(k) * KACHEL + Vector2(randf_range(14, KACHEL - 14), randf_range(14, KACHEL - 14))
 
 
-func _zufallspunkt_in(r: Rect2i) -> Vector2:
-	var oben_links := Vector2(r.position) * KACHEL + Vector2(28, 36)
-	var unten_rechts := Vector2(r.end) * KACHEL - Vector2(28, 22)
-	return Vector2(randf_range(oben_links.x, unten_rechts.x), randf_range(oben_links.y, unten_rechts.y))
+## Wie gut passt das Gehege zu den Wünschen der Tiere? (0 bis 100)
+func lebensraum_wert(nummer: int) -> int:
+	var art := gehege_art(nummer)
+	if art == "":
+		return 0
+	var g: Dictionary = gehege[nummer]
+	return Gestaltung.bewertung(g["boden"], g["objekte"], art, gestaltbare_kacheln(nummer))["wert"]
+
+
+## Richtet das Gehege passend zur Tierart ein. Gibt die neue Einrichtung zurück (ohne zu bauen).
+func vorlage_fuer(nummer: int, art: String) -> Dictionary:
+	var g: Dictionary = gehege[nummer]
+	var frei := gestaltbare_kacheln(nummer)
+	var v := Gestaltung.vorlage(art, GEHEGE_GROESSE, frei, g["boden"], NAPF_KACHEL)
+	return v
+
+
+func einrichtung_setzen(nummer: int, boden: Array, objekte: Dictionary) -> void:
+	gehege[nummer]["boden"] = boden
+	gehege[nummer]["objekte"] = objekte
+	for tier in gehege[nummer]["tiere"]:
+		if tier["phase"] == "":
+			tier["ziel"] = _zufallspunkt_fuer(nummer, tier["art"])
+			tier["pos"] = tier["ziel"]
 
 
 # ---------------------------------------------------------------- Wege & Gäste
@@ -621,7 +708,7 @@ func brut_schritt(nummer: int, delta: float) -> Array:
 				mama["phase"] = ""
 				mama["babys"] = []
 				mama["rest"] = 0.0
-				mama["ziel"] = _zufallspunkt_fuer(nummer)
+				mama["ziel"] = _zufallspunkt_fuer(nummer, mama["art"])
 		return ereignisse
 	var w := brut_paar(nummer)
 	if w < 0:
@@ -683,13 +770,14 @@ func anzahl_fische(nummer: int) -> int:
 # ---------------------------------------------------------------- Tierglück
 
 ## Wie glücklich sind die Tiere im Gehege? 0 bis 100.
-## Futter bringt bis 50, Spielzeug 20, Deko in der Nähe bis 30.
+## Futter bringt bis 40, ein passend gestaltetes Gehege bis 40, Spielzeug 10, Deko in der Nähe bis 10.
 func glueck(nummer: int) -> int:
 	var g: Dictionary = gehege[nummer]
-	var punkte := float(g["futter"]) * 50.0
+	var punkte := float(g["futter"]) * 40.0
+	punkte += lebensraum_wert(nummer) * 0.4
 	if g["spielzeug"]:
-		punkte += 20.0
-	punkte += deko_bei(nummer)
+		punkte += 10.0
+	punkte += deko_bei(nummer) / 3.0
 	return clampi(roundi(punkte), 0, 100)
 
 
@@ -833,10 +921,10 @@ func _tiere_bewegen(delta: float) -> void:
 						tier["aktion"] = "spielen"
 						tier["ziel"] = ball_pos(nummer) + Vector2(randf_range(16, 22) * (1 if randf() < 0.5 else -1), 4)
 					else:
-						tier["ziel"] = _zufallspunkt_fuer(nummer)
+						tier["ziel"] = _zufallspunkt_fuer(nummer, tier["art"])
 						tier["warte"] = randf_range(1.0, 4.0)
 				continue
-			tier["links"] = ziel.x < pos.x
+			tier["links"] = bild(ziel).x < bild(pos).x
 			tier["pos"] = pos.move_toward(ziel, 28.0 * delta)
 
 
@@ -899,14 +987,14 @@ func _laternen_setzen() -> void:
 func lichter() -> Array:
 	var liste: Array = []
 	for l in _laternen:
-		liste.append([l[0] + Vector2(0, -34), 90.0, Color(1.0, 0.8, 0.4), true])
-	liste.append([mitte_von(eingang), 120.0, Color(1.0, 0.75, 0.35)])
+		liste.append([bild(l[0]) + Vector2(0, -54), 90.0, Color(1.0, 0.8, 0.4), true])
+	liste.append([bild(mitte_von(eingang)), 120.0, Color(1.0, 0.75, 0.35)])
 	for t in tore:
-		liste.append([mitte_von(t), 100.0, Color(1.0, 0.75, 0.35)])
+		liste.append([bild(mitte_von(t)), 100.0, Color(1.0, 0.75, 0.35)])
 	for nummer in staende:
 		var stand: Dictionary = staende[nummer]
 		var r: Rect2i = stand["rect"]
-		var m := (Vector2(r.position) + Vector2(r.size) / 2.0) * KACHEL
+		var m := bild((Vector2(r.position) + Vector2(r.size) / 2.0) * KACHEL) + Vector2(0, -30)
 		match stand["art"]:
 			"aquariat":
 				liste.append([m, 230.0, Color(0.3, 0.7, 1.0)])
@@ -917,72 +1005,306 @@ func lichter() -> Array:
 	return liste
 
 
-func _zeichne_laterne(pos: Vector2) -> void:
-	draw_circle(pos + Vector2(3, 4), 6, Color(0, 0, 0, 0.2))
-	draw_rect(Rect2(pos + Vector2(-2, -30), Vector2(4, 30)), Color(0.2, 0.2, 0.25))
-	draw_rect(Rect2(pos + Vector2(-6, -40), Vector2(12, 12)), Color(0.2, 0.2, 0.25))
-	draw_rect(Rect2(pos + Vector2(-4, -38), Vector2(8, 8)), Color(1.0, 0.9, 0.55))
-	draw_colored_polygon(PackedVector2Array([pos + Vector2(-8, -40), pos + Vector2(0, -47), pos + Vector2(8, -40)]), Color(0.2, 0.2, 0.25))
-
 
 # ---------------------------------------------------------------- Zeichnen
+
+const TIER_GROESSE := 1.35 # Tiere und Gäste sind in der schrägen Ansicht etwas größer
+const ZAUN_HOEHE := 26.0
+
 
 func _draw() -> void:
 	var karte: Dictionary = TierDaten.KARTEN[biom]
 	var zeit := Time.get_ticks_msec() / 1000.0
-	# Gehege und Stände
+	# 1. Alles, was flach auf dem Boden liegt (wird schräg gedreht)
+	draw_set_transform_matrix(Transform2D(Vector2(1, 0.5), Vector2(-1, 0.5), Vector2.ZERO))
 	for nummer in gehege:
-		_zeichne_gehege(nummer)
+		_zeichne_gehege_boden(nummer, zeit)
 	for nummer in staende:
-		_zeichne_stand(nummer)
+		_zeichne_stand_boden(nummer)
+	_zeichne_flache_markierungen()
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	# 2. Alles Aufrechte, von hinten nach vorne
+	var liste: Array = []
+	for nummer in gehege:
+		_gehege_teile(nummer, liste, zeit)
+	for nummer in staende:
+		var r: Rect2i = staende[nummer]["rect"]
+		var n: int = nummer
+		liste.append([tiefe((Vector2(r.position) + Vector2(r.size) * 0.5) * KACHEL), func(): _zeichne_stand(n, zeit)])
 	for l in _laternen:
-		_zeichne_laterne(l[0])
-	# Bäume (hinten zuerst, damit vordere Bäume davor stehen)
-	var baum_liste: Array = baeume.keys()
-	baum_liste.sort_custom(func(a, b): return a.y < b.y)
-	for p in baum_liste:
-		Landschaft.zeichne_baum(self, biom, karte, p, mitte_von(p), baeume[p], zeit)
+		var lp: Vector2 = l[0]
+		liste.append([tiefe(lp), func(): _zeichne_laterne(bild(lp))])
+	for p in baeume:
+		var m := mitte_von(p)
+		var g: float = baeume[p] * 1.35
+		var bp: Vector2i = p
+		liste.append([tiefe(m), func(): Landschaft.zeichne_baum(self, biom, karte, bp, bild(m) - Vector2(0, 14 * g), g, zeit)])
+	_hecke_teile(liste, karte)
 	# Eingang und Tore
-	if biom == 0:
-		_zeichne_tor(eingang, "EINGANG", true)
-	else:
-		var eltern: int = TierDaten.KARTEN[biom]["eltern"]
-		_zeichne_tor(eingang, "Tor: " + TierDaten.KARTEN[eltern]["name"], true)
+	var eltern: int = karte["eltern"]
+	var eingang_text: String = "EINGANG" if biom == 0 else "Tor: " + TierDaten.KARTEN[max(eltern, 0)]["name"]
+	liste.append([tiefe(mitte_von(eingang)), func(): _zeichne_tor(eingang, eingang_text, true)])
 	for t in tore:
 		var ziel: int = tore[t]
 		var offen: bool = freigeschaltet[ziel]
-		_zeichne_tor(t, ("Tor: " if offen else "Gesperrt: ") + TierDaten.KARTEN[ziel]["name"], offen)
-	# Gäste (hinten zuerst)
-	var gast_liste: Array = []
+		var tp: Vector2i = t
+		var text: String = ("Tor: " if offen else "Gesperrt: ") + TierDaten.KARTEN[ziel]["name"]
+		liste.append([tiefe(mitte_von(tp)), func(): _zeichne_tor(tp, text, offen)])
+	# Gäste
 	for gast in gaeste:
 		var a := mitte_von(gast["von"])
 		var b := mitte_von(gast["nach"])
-		gast_liste.append([a.lerp(b, gast["t"]) + gast["versatz"], gast, b - a])
-	gast_liste.sort_custom(func(x, y): return x[0].y < y[0].y)
-	for eintrag in gast_liste:
-		_zeichne_gast(eintrag[1], eintrag[0], eintrag[2])
-	# Effekte
+		var gp: Vector2 = a.lerp(b, gast["t"]) + gast["versatz"]
+		var gd: Dictionary = gast
+		var richtung := bild(b - a)
+		liste.append([tiefe(gp), func(): _zeichne_gast(gd, bild(gp), richtung)])
+	liste.sort_custom(func(x, y): return x[0] < y[0])
+	for eintrag in liste:
+		eintrag[1].call()
+	# 3. Schilder, Markierungen und Effekte liegen obenauf
+	for nummer in gehege:
+		_zeichne_gehege_schild(nummer)
+	for nummer in staende:
+		_zeichne_stand_schild(nummer)
 	_effekte_zeichnen()
-	# Vorschau
+	if vorschau_an and vorschau_ok:
+		var mitte := bild((Vector2(vorschau_rect.position) + Vector2(vorschau_rect.size) * 0.5) * KACHEL)
+		_text_mit_rand(mitte + Vector2(-100, 8), "Nochmal tippen", 22, Color.WHITE, 200)
+
+
+func _text_mit_rand(p: Vector2, text: String, groesse: int, farbe: Color, breite := -1.0) -> void:
+	var ausrichtung := HORIZONTAL_ALIGNMENT_CENTER if breite > 0 else HORIZONTAL_ALIGNMENT_LEFT
+	draw_string_outline(_schrift, p, text, ausrichtung, breite, groesse, 5, Color(0, 0, 0, 0.6))
+	draw_string(_schrift, p, text, ausrichtung, breite, groesse, farbe)
+
+
+## Vorschau beim Bauen, Auswahl zum Verschieben (flach auf dem Boden, schon schräg gedreht).
+func _zeichne_flache_markierungen() -> void:
 	if vorschau_an:
 		var farbe := Color(0.2, 1.0, 0.3, 0.35) if vorschau_ok else Color(1.0, 0.2, 0.2, 0.35)
 		var vr := Rect2(Vector2(vorschau_rect.position) * KACHEL, Vector2(vorschau_rect.size) * KACHEL)
 		draw_rect(vr, farbe)
-		draw_rect(vr, farbe * Color(1, 1, 1, 2.5), false, 4.0)
-		if vorschau_ok:
-			draw_string(_schrift, vr.position + Vector2(0, vr.size.y / 2), "Nochmal tippen",
-				HORIZONTAL_ALIGNMENT_CENTER, vr.size.x, 20, Color.WHITE)
-	# Auswahl zum Verschieben
+		draw_rect(vr, farbe * Color(1, 1, 1, 2.5), false, 5.0)
 	if not auswahl.is_empty():
 		var ar := objekt_rect(auswahl)
 		var apr := Rect2(Vector2(ar.position) * KACHEL, Vector2(ar.size) * KACHEL).grow(4)
 		var puls := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 150.0)
-		draw_rect(apr, Color(1.0, 0.85, 0.2, puls), false, 6.0)
+		draw_rect(apr, Color(1.0, 0.85, 0.2, puls), false, 7.0)
 	if zieh_an:
 		var farbe := Color(0.2, 1.0, 0.3, 0.4) if zieh_ok else Color(1.0, 0.2, 0.2, 0.4)
 		var zr := Rect2(Vector2(zieh_rect.position) * KACHEL, Vector2(zieh_rect.size) * KACHEL)
 		draw_rect(zr, farbe)
-		draw_rect(zr, farbe * Color(1, 1, 1, 2.2), false, 4.0)
+		draw_rect(zr, farbe * Color(1, 1, 1, 2.2), false, 5.0)
+	if markiere_gehege:
+		for nummer in gehege:
+			var frei := freie_plaetze(nummer) > 0 and (markiere_art == "" or passt_ins_gehege(nummer, markiere_art))
+			var f := Color(0.3, 1.0, 0.3, 0.9) if frei else Color(1, 0.3, 0.3, 0.9)
+			var r: Rect2i = gehege[nummer]["rect"]
+			draw_rect(Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL).grow(3), f, false, 6.0)
+	if gestalten_gehege >= 0 and gehege.has(gestalten_gehege):
+		var r: Rect2i = gehege[gestalten_gehege]["rect"]
+		var puls := 0.5 + 0.3 * sin(Time.get_ticks_msec() / 200.0)
+		for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
+			var k := kachel_im_gehege(gestalten_gehege, i)
+			draw_rect(Rect2(Vector2(k) * KACHEL, Vector2(KACHEL, KACHEL)), Color(1, 1, 1, 0.25 * puls), false, 1.5)
+		draw_rect(Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL).grow(3), Color(1.0, 0.85, 0.2, puls + 0.2), false, 6.0)
+
+
+# ---------------------------------------------------------------- Hecke am Kartenrand
+
+func _hecke_teile(liste: Array, karte: Dictionary) -> void:
+	var krone: Color = karte["baum"][0]
+	var krone2: Color = karte["baum"][1]
+	var punkte: Array = []
+	for x in range(-1, BREITE + 1):
+		punkte.append(Vector2(x * KACHEL + 32, -30))
+		punkte.append(Vector2(x * KACHEL + 32, HOEHE * KACHEL + 30))
+	for y in range(0, HOEHE):
+		punkte.append(Vector2(-30, y * KACHEL + 32))
+		punkte.append(Vector2(BREITE * KACHEL + 30, y * KACHEL + 32))
+	for i in punkte.size():
+		var m: Vector2 = punkte[i]
+		var frei := false
+		for t in tore.keys() + [eingang]:
+			if mitte_von(t).distance_to(m) < 90:
+				frei = true
+		if frei:
+			continue
+		var g := 0.9 + Landschaft.h(i, 7, 8) * 0.4
+		var schnee := biom == 2
+		liste.append([tiefe(m), func(): _zeichne_hecke(bild(m), g, krone, krone2, schnee)])
+
+
+func _zeichne_hecke(f: Vector2, g: float, krone: Color, krone2: Color, schnee: bool) -> void:
+	Landschaft._ellipse(self, f + Vector2(4, 4) * g, Vector2(40, 16) * g, Color(0, 0, 0, 0.2))
+	draw_circle(f + Vector2(-16, -14) * g, 22 * g, krone.darkened(0.08))
+	draw_circle(f + Vector2(16, -14) * g, 22 * g, krone.darkened(0.08))
+	draw_circle(f + Vector2(0, -26) * g, 24 * g, krone)
+	draw_circle(f + Vector2(-8, -34) * g, 12 * g, Color(1, 1, 1) if schnee else krone2)
+	draw_circle(f + Vector2(12, -24) * g, 9 * g, Color(1, 1, 1, 0.9) if schnee else krone2)
+
+
+# ---------------------------------------------------------------- Gehege
+
+## Der Boden im Gehege: jede Kachel so, wie sie gestaltet wurde.
+func _zeichne_gehege_boden(nummer: int, zeit: float) -> void:
+	var d: Dictionary = gehege[nummer]
+	var boden: Array = d["boden"]
+	var n := GEHEGE_GROESSE
+	for i in n * n:
+		var x := i % n
+		var y := i / n
+		var k := kachel_im_gehege(nummer, i)
+		var typ: String = boden[i]
+		var nachbar := [
+			y > 0 and boden[i - n] == typ, x < n - 1 and boden[i + 1] == typ,
+			y < n - 1 and boden[i + n] == typ, x > 0 and boden[i - 1] == typ]
+		Gestaltung.zeichne_boden(self, typ, Rect2(Vector2(k) * KACHEL, Vector2(KACHEL, KACHEL)), k.x, k.y, nachbar, zeit)
+	var r: Rect2i = d["rect"]
+	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
+	# Weicher Schatten innen am hinteren Zaun
+	draw_rect(Rect2(pr.position, Vector2(pr.size.x, 10)), Color(0, 0, 0, 0.12))
+	draw_rect(Rect2(pr.position, Vector2(10, pr.size.y)), Color(0, 0, 0, 0.12))
+	if d["brut"]:
+		# Stroh im Brut-Anbau
+		var b := Rect2(pr.position, Vector2(KACHEL * 2, KACHEL * 2))
+		draw_rect(b, Color(0.93, 0.8, 0.45))
+		for i in 26:
+			var a := b.position + Vector2(fmod(i * 37.0, b.size.x - 16) + 8, fmod(i * 23.0, b.size.y - 16) + 8)
+			draw_line(a, a + Vector2(10, (i % 3) - 1.0), Color(0.8, 0.62, 0.28), 2)
+
+
+## Zaunstücke, Tiere, Dinge, Napf und Brut-Stall eines Geheges kommen in die Zeichenliste.
+func _gehege_teile(nummer: int, liste: Array, zeit: float) -> void:
+	var d: Dictionary = gehege[nummer]
+	var r: Rect2i = d["rect"]
+	var a := Vector2(r.position) * KACHEL
+	var e := Vector2(r.end) * KACHEL
+	var holz := Color(0.5, 0.33, 0.18)
+	if biom == 3:
+		holz = Color(0.62, 0.55, 0.28) # Bambuszaun
+	elif biom == 2:
+		holz = Color(0.45, 0.42, 0.4)
+	for i in r.size.x:
+		var x0 := a.x + i * KACHEL
+		_zaun_stueck(liste, Vector2(x0, a.y), Vector2(x0 + KACHEL, a.y), holz)
+		_zaun_stueck(liste, Vector2(x0, e.y), Vector2(x0 + KACHEL, e.y), holz)
+	for j in r.size.y:
+		var y0 := a.y + j * KACHEL
+		_zaun_stueck(liste, Vector2(a.x, y0), Vector2(a.x, y0 + KACHEL), holz)
+		_zaun_stueck(liste, Vector2(e.x, y0), Vector2(e.x, y0 + KACHEL), holz)
+	# Dinge im Gehege
+	for i in d["objekte"]:
+		var typ: String = d["objekte"][i]
+		var m := mitte_von(kachel_im_gehege(nummer, i))
+		var nr: int = nummer * 31 + i
+		liste.append([tiefe(m), func(): Gestaltung.zeichne_objekt(self, typ, bild(m), 1.0, zeit, nr)])
+	# Tiere
+	for tier in d["tiere"]:
+		var t: Dictionary = tier
+		liste.append([tiefe(t["pos"]), func(): _zeichne_tier_ganz(t, zeit)])
+	# Futternapf, Automat und Ball
+	var napf := napf_pos(nummer)
+	liste.append([tiefe(napf), func(): _zeichne_napf(nummer, bild(napf))])
+	if d["spielzeug"]:
+		var ball := ball_pos(nummer)
+		liste.append([tiefe(ball), func(): _zeichne_ball(nummer, bild(ball), zeit)])
+	if d["brut"]:
+		var stall := a + Vector2(KACHEL * 0.55, KACHEL * 0.55)
+		liste.append([tiefe(stall), func(): _zeichne_brut_stall(bild(stall))])
+
+
+func _zaun_stueck(liste: Array, p: Vector2, q: Vector2, holz: Color) -> void:
+	var m := (p + q) * 0.5
+	liste.append([tiefe(m) - 0.5, func(): _zeichne_zaun(bild(p), bild(q), holz)])
+
+
+func _zeichne_zaun(p: Vector2, q: Vector2, holz: Color) -> void:
+	var h := ZAUN_HOEHE
+	draw_line(p + Vector2(0, -h * 0.35), q + Vector2(0, -h * 0.35), holz.darkened(0.05), 4)
+	draw_line(p + Vector2(0, -h * 0.8), q + Vector2(0, -h * 0.8), holz.lightened(0.08), 4)
+	draw_line(p + Vector2(0, -h * 0.8 - 1.5), q + Vector2(0, -h * 0.8 - 1.5), holz.lightened(0.3), 1.2)
+	for pfosten in [p, q, p.lerp(q, 0.5)]:
+		draw_line(pfosten + Vector2(2, 1), pfosten + Vector2(6, 3), Color(0, 0, 0, 0.18), 4)
+		draw_line(pfosten, pfosten + Vector2(0, -h), holz.darkened(0.25), 5)
+		draw_circle(pfosten + Vector2(0, -h), 2.8, holz.lightened(0.15))
+
+
+func _zeichne_napf(nummer: int, p: Vector2) -> void:
+	var d: Dictionary = gehege[nummer]
+	if d["automat"]:
+		draw_rect(Rect2(p + Vector2(-9, -44), Vector2(18, 34)), Color(0.55, 0.56, 0.6))
+		draw_rect(Rect2(p + Vector2(-9, -44), Vector2(6, 34)), Color(0.68, 0.7, 0.74))
+		draw_rect(Rect2(p + Vector2(-5, -38), Vector2(10, 12)), Color(0.85, 0.7, 0.25))
+	Landschaft._ellipse(self, p + Vector2(2, 3), Vector2(19, 8), Color(0, 0, 0, 0.2))
+	Landschaft._ellipse(self, p, Vector2(17, 8), Color(0.42, 0.28, 0.18))
+	Landschaft._ellipse(self, p + Vector2(0, -2), Vector2(14, 6), Color(0.3, 0.2, 0.12))
+	if d["futter"] > 0.05:
+		Landschaft._ellipse(self, p + Vector2(0, -2 - 3 * d["futter"]), Vector2(12, 5), Color(0.85, 0.68, 0.25))
+		draw_circle(p + Vector2(-4, -4 - 3 * d["futter"]), 2.5, Color(0.95, 0.55, 0.2))
+		draw_circle(p + Vector2(4, -3 - 3 * d["futter"]), 2.2, Color(0.4, 0.7, 0.25))
+
+
+func _zeichne_ball(nummer: int, p: Vector2, zeit: float) -> void:
+	var dreh := 0.0
+	for tier in gehege[nummer]["tiere"]:
+		if tier.get("aktion", "") == "spielen" and tier.get("dort", false):
+			p.x += sin(zeit * 2.5) * 10.0
+			dreh = sin(zeit * 2.5) * 2.0
+			break
+	Landschaft._ellipse(self, p + Vector2(3, 2), Vector2(12, 5), Color(0, 0, 0, 0.2))
+	var m := p + Vector2(0, -11)
+	draw_circle(m, 11, Color(0.9, 0.2, 0.2))
+	draw_circle(m, 11, Color.WHITE, false, 3.0)
+	draw_line(m - Vector2(cos(dreh), sin(dreh)) * 11, m + Vector2(cos(dreh), sin(dreh)) * 11, Color(0.2, 0.4, 0.9), 3)
+	draw_circle(m + Vector2(-4, -4), 3, Color(1, 1, 1, 0.5))
+
+
+## Kleiner Stall im Brut-Anbau mit rotem Dach und Herz.
+func _zeichne_brut_stall(f: Vector2) -> void:
+	Gestaltung._haus(self, f, 1.05)
+	var herz := f + Vector2(-13, -30)
+	_herz(herz, 0.45, Color(1.0, 0.85, 0.9))
+
+
+## Schild mit Belegung und Glück vorne am Gehege.
+func _zeichne_gehege_schild(nummer: int) -> void:
+	var daten: Dictionary = gehege[nummer]
+	var r: Rect2i = daten["rect"]
+	var tiere: Array = daten["tiere"]
+	var gl := glueck(nummer)
+	var schild := "%d/%d  ·  %d %%" % [tiere.size(), GEHEGE_PLAETZE, gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), GEHEGE_PLAETZE]
+	var schild_farbe := Color(0.2, 0.15, 0.1, 0.85)
+	if not tiere.is_empty() and daten["futter"] < 0.15:
+		schild = "Hunger!"
+		schild_farbe = Color(0.9, 0.45, 0.1, 0.92)
+	if not gehege_sichtbar(nummer):
+		schild = "Kein Weg!"
+		schild_farbe = Color(0.8, 0.1, 0.1, 0.92)
+	# Vorne links an der Zaunseite
+	var ecke := bild(Vector2(r.position.x * KACHEL + KACHEL * 1.0, r.end.y * KACHEL))
+	var box := Rect2(ecke + Vector2(-70, 6), Vector2(140, 26))
+	draw_rect(box, schild_farbe)
+	draw_string(_schrift, box.position + Vector2(0, 20), schild, HORIZONTAL_ALIGNMENT_CENTER, 140, 18, Color.WHITE)
+	if not tiere.is_empty():
+		var bar := Rect2(box.position + Vector2(0, -6), Vector2(140, 5))
+		draw_rect(bar, Color(0, 0, 0, 0.4))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * gl / 100.0, bar.size.y)), Color(1.0 - gl / 100.0, 0.85, 0.2))
+
+
+## Malt ein Tier samt Babys und Herzchen (für die Zeichenliste).
+func _zeichne_tier_ganz(tier: Dictionary, zeit: float) -> void:
+	var fuss := bild(tier["pos"])
+	_zeichne_tier_bewegt(tier, fuss, zeit)
+	if tier["phase"] == "schwanger":
+		var h := fuss + Vector2(0, -50 - sin(zeit * 3.0) * 3)
+		_herz(h, 0.6, Color(1.0, 0.35, 0.5))
+	elif tier["phase"] == "aufzucht":
+		var wachsen: float = 1.0 - tier["rest"] / TierDaten.aufzucht_zeit(tier["art"])
+		var plaetze := [Vector2(-26, 6), Vector2(26, 6), Vector2(0, 14)]
+		for i in tier["babys"].size():
+			var bp: Vector2 = fuss + plaetze[i % 3] + Vector2(0, sin(zeit * 4.0 + i) * 1.5)
+			TierDaten.zeichne_tier(self, tier["babys"][i], bp, (0.45 + 0.3 * wachsen) * TIER_GROESSE, tier["links"], false)
 
 
 ## Ein kleiner Mensch mit Kleidung, der läuft, staunt und manchmal Eis oder einen Ballon hat.
@@ -1089,11 +1411,11 @@ func _stern(m: Vector2, r: float, farbe: Color) -> void:
 
 ## Eine Münze mit Betrag steigt über einem Stand auf.
 func effekt_muenze(pos: Vector2, text: String) -> void:
-	effekte.append({"typ": "muenze", "pos": pos, "t": 0.0, "dauer": 1.4, "text": text})
+	effekte.append({"typ": "muenze", "pos": bild(pos) + Vector2(0, -50), "t": 0.0, "dauer": 1.4, "text": text})
 
 
 func effekt_herz(pos: Vector2) -> void:
-	effekte.append({"typ": "herz", "pos": pos, "t": 0.0, "dauer": 1.6, "x": randf_range(-6, 6)})
+	effekte.append({"typ": "herz", "pos": bild(pos) + Vector2(0, -20), "t": 0.0, "dauer": 1.6, "x": randf_range(-6, 6)})
 
 
 ## Eine Staubwolke mit Funken, wenn etwas gebaut wird.
@@ -1101,11 +1423,11 @@ func effekt_staub(r: Rect2i) -> void:
 	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
 	var anzahl := clampi(r.size.x * r.size.y * 2, 6, 20)
 	for i in anzahl:
-		var p := pr.position + Vector2(randf() * pr.size.x, pr.size.y * (0.5 + randf() * 0.5))
+		var p := bild(pr.position + Vector2(randf() * pr.size.x, pr.size.y * (0.5 + randf() * 0.5)))
 		effekte.append({"typ": "staub", "pos": p, "t": 0.0, "dauer": randf_range(0.6, 1.0),
 			"tempo": Vector2(randf_range(-40, 40), randf_range(-50, -15)), "r": randf_range(8, 16)})
 	for i in 6:
-		effekte.append({"typ": "funke", "pos": pr.get_center(), "t": 0.0, "dauer": 0.7,
+		effekte.append({"typ": "funke", "pos": bild(pr.get_center()), "t": 0.0, "dauer": 0.7,
 			"tempo": Vector2.from_angle(randf() * TAU) * randf_range(80, 160)})
 
 
@@ -1147,179 +1469,250 @@ func _effekte_zeichnen() -> void:
 				_stern(e["pos"], 6.0 * aus + 1.0, Color(1.0, 0.9, 0.4, aus))
 
 
+# ---------------------------------------------------------------- Tore, Stände und Deko
+
+## Ein Kasten schräg von oben: linke und rechte Wand, Deckel. Gibt die Deckel-Ecken zurück.
+func _kasten(pr: Rect2, hoehe: float, links: Color, rechts: Color, oben: Color) -> PackedVector2Array:
+	var ecken := raute(pr)
+	var hoch := Vector2(0, -hoehe)
+	draw_colored_polygon(PackedVector2Array([ecken[3], ecken[2], ecken[2] + hoch, ecken[3] + hoch]), links)
+	draw_colored_polygon(PackedVector2Array([ecken[2], ecken[1], ecken[1] + hoch, ecken[2] + hoch]), rechts)
+	var deckel := PackedVector2Array([ecken[0] + hoch, ecken[1] + hoch, ecken[2] + hoch, ecken[3] + hoch])
+	if oben.a > 0.0:
+		draw_colored_polygon(deckel, oben)
+	return deckel
+
+
 func _zeichne_tor(p: Vector2i, text: String, offen: bool) -> void:
-	var r := Rect2(Vector2(p) * KACHEL, Vector2(KACHEL, KACHEL))
+	var m := mitte_von(p)
 	var aussen := Vector2(aussen_richtung(p))
 	var quer := Vector2(aussen.y, aussen.x).abs()
-	var m := r.get_center()
-	var holz := Color(0.55, 0.3, 0.15)
-	# Zwei Pfosten links und rechts vom Weg
+	var stein := Color(0.6, 0.42, 0.28) if biom != 2 else Color(0.62, 0.66, 0.72)
+	var oben: Array = []
 	for seite in [-1.0, 1.0]:
-		draw_circle(m + quer * seite * 34, 9, holz)
-	draw_line(m - quer * 34, m + quer * 34, Color(0.75, 0.2, 0.15) if offen else Color(0.4, 0.4, 0.4), 8)
+		var pm: Vector2 = m + quer * seite * 34.0
+		var pr := Rect2(pm - Vector2(9, 9), Vector2(18, 18))
+		var deckel := _kasten(pr, 78, stein, stein.darkened(0.25), stein.lightened(0.15))
+		oben.append((deckel[0] + deckel[2]) * 0.5)
+	# Querbalken mit Schild
+	var farbe := Color(0.75, 0.2, 0.15) if offen else Color(0.35, 0.35, 0.38)
+	var l: Vector2 = oben[0]
+	var r: Vector2 = oben[1]
+	draw_line(l + Vector2(0, -2), r + Vector2(0, -2), farbe.darkened(0.3), 12)
+	draw_line(l + Vector2(0, -6), r + Vector2(0, -6), farbe, 8)
 	if not offen:
-		# Schranke rot-weiß
-		for i in 4:
-			var a := m - quer * 30 + quer * i * 15
-			draw_line(a, a + quer * 8, Color.WHITE, 8)
-	# Schild nach innen versetzt
-	var breite := 190.0
-	var schild := m - aussen * (54.0 if aussen.x == 0 else breite / 2 + 40)
-	draw_rect(Rect2(schild - Vector2(breite / 2, 14), Vector2(breite, 26)), Color(0.75, 0.2, 0.15, 0.9) if offen else Color(0.3, 0.3, 0.3, 0.9))
-	draw_string(_schrift, schild + Vector2(-breite / 2, 6), text, HORIZONTAL_ALIGNMENT_CENTER, breite, 16, Color.WHITE)
+		var unten_l := bild(m - quer * 30) + Vector2(0, -20)
+		var unten_r := bild(m + quer * 30) + Vector2(0, -20)
+		draw_line(unten_l, unten_r, Color(0.85, 0.15, 0.15), 8)
+		for i in 3:
+			var a := unten_l.lerp(unten_r, 0.15 + i * 0.3)
+			draw_line(a, a + (unten_r - unten_l) * 0.12, Color.WHITE, 8)
+	var breite := 200.0
+	var mitte := (l + r) * 0.5 + Vector2(0, -30)
+	draw_rect(Rect2(mitte - Vector2(breite / 2, 14), Vector2(breite, 26)), farbe.darkened(0.15))
+	draw_rect(Rect2(mitte - Vector2(breite / 2, 14), Vector2(breite, 26)), Color(1, 0.9, 0.6, 0.6), false, 2.0)
+	draw_string(_schrift, mitte + Vector2(-breite / 2, 6), text, HORIZONTAL_ALIGNMENT_CENTER, breite, 16, Color.WHITE)
 
 
-func _zeichne_stand(nummer: int) -> void:
+## Unter jedem Stand: gepflasterter Platz bzw. Beet (flach, schon schräg gedreht).
+func _zeichne_stand_boden(nummer: int) -> void:
 	var stand: Dictionary = staende[nummer]
 	var r: Rect2i = stand["rect"]
-	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL).grow(-6)
+	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
+	match stand["art"]:
+		"blumen":
+			draw_rect(pr.grow(-6), Color(0.62, 0.5, 0.35))
+			draw_rect(pr.grow(-10), Color(0.42, 0.28, 0.16))
+		"bank":
+			pass
+		_:
+			draw_rect(pr.grow(-2), Color(0.72, 0.68, 0.6))
+			for i in r.size.x * 2:
+				draw_line(pr.position + Vector2(i * KACHEL / 2.0, 2), pr.position + Vector2(i * KACHEL / 2.0, pr.size.y - 2), Color(0.6, 0.56, 0.5), 1.5)
+			draw_rect(pr.grow(-2), Color(0.55, 0.5, 0.44), false, 2.0)
+
+
+func _zeichne_stand(nummer: int, zeit: float) -> void:
+	var stand: Dictionary = staende[nummer]
+	var r: Rect2i = stand["rect"]
+	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
 	var daten := TierDaten.bau_daten(stand["art"])
-	if daten.has("deko"):
-		_zeichne_deko(stand["art"], pr)
-		return
-	if stand["art"] == "aquariat":
-		_zeichne_aquariat(pr, nummer)
-		return
-	var farbe: Color = daten["farbe"]
-	# Schatten und Theke
-	draw_rect(Rect2(pr.position + Vector2(6, 8), pr.size), Color(0, 0, 0, 0.2))
-	draw_rect(Rect2(pr.position + Vector2(0, pr.size.y * 0.4), Vector2(pr.size.x, pr.size.y * 0.6)), Color(0.72, 0.5, 0.3))
-	draw_rect(Rect2(pr.position + Vector2(8, pr.size.y * 0.5), Vector2(pr.size.x - 16, pr.size.y * 0.25)), Color(0.95, 0.9, 0.8))
-	# Gestreiftes Dach
+	match stand["art"]:
+		"aquariat":
+			_zeichne_aquariat(pr, nummer, zeit)
+		"blumen", "bank", "brunnen", "statue":
+			_zeichne_deko(stand["art"], pr, zeit)
+		_:
+			_zeichne_kiosk(pr, daten)
+
+
+## Ein Verkaufsstand mit gestreiftem Dach und Theke.
+func _zeichne_kiosk(pr: Rect2, daten: Dictionary) -> void:
+	var farbe: Color = daten.get("farbe", Color(0.8, 0.3, 0.2))
+	var innen := pr.grow(-14)
+	var schatten := raute(innen.grow(6))
+	var verschoben := PackedVector2Array()
+	for p in schatten:
+		verschoben.append(p + Vector2(10, 6))
+	draw_colored_polygon(verschoben, Color(0, 0, 0, 0.18))
+	var holz := Color(0.72, 0.5, 0.3)
+	_kasten(innen, 40, holz, holz.darkened(0.25), holz.lightened(0.1))
+	# Theke vorne links mit Ware
+	var e := raute(innen)
+	var hoch := Vector2(0, -40)
+	var a := e[3].lerp(e[2], 0.12) + Vector2(0, -16)
+	var b := e[3].lerp(e[2], 0.88) + Vector2(0, -16)
+	draw_colored_polygon(PackedVector2Array([a, b, b + Vector2(0, -18), a + Vector2(0, -18)]), Color(0.2, 0.14, 0.1))
+	draw_line(a, b, Color(0.95, 0.9, 0.8), 5)
+	for i in 4:
+		var w := a.lerp(b, 0.15 + i * 0.23) + Vector2(0, -8)
+		draw_circle(w, 4, [Color(1, 0.8, 0.2), Color(0.9, 0.3, 0.3), Color(0.4, 0.75, 0.95), Color(1, 1, 1)][i])
+	# Gestreiftes Dach, etwas größer als der Stand
+	var dach := raute(innen.grow(8))
+	var dh := Vector2(0, -62)
 	var streifen := 6
-	var breite := pr.size.x / streifen
 	for i in streifen:
-		var f := farbe if i % 2 == 0 else Color.WHITE
-		draw_rect(Rect2(pr.position + Vector2(i * breite, 0), Vector2(breite, pr.size.y * 0.4)), f)
-	draw_string(_schrift, pr.position + Vector2(0, pr.size.y - 10), daten["schild"], HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color(0.25, 0.12, 0.05))
-	if not rect_am_weg(r):
-		draw_rect(Rect2(pr.position + Vector2(0, -26), Vector2(pr.size.x, 22)), Color(0.8, 0.1, 0.1, 0.9))
-		draw_string(_schrift, pr.position + Vector2(0, -9), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, pr.size.x, 16, Color.WHITE)
+		var t0 := float(i) / streifen
+		var t1 := float(i + 1) / streifen
+		var quad := PackedVector2Array([dach[0].lerp(dach[3], t0) + dh, dach[1].lerp(dach[2], t0) + dh,
+			dach[1].lerp(dach[2], t1) + dh, dach[0].lerp(dach[3], t1) + dh])
+		draw_colored_polygon(quad, farbe if i % 2 == 0 else Color(0.97, 0.95, 0.9))
+	# Volant vorne
+	for i in 8:
+		var p0 := dach[3].lerp(dach[2], i / 8.0) + dh
+		var p1 := dach[3].lerp(dach[2], (i + 1) / 8.0) + dh
+		draw_colored_polygon(PackedVector2Array([p0, p1, (p0 + p1) * 0.5 + Vector2(0, 9)]), farbe if i % 2 == 0 else Color(0.97, 0.95, 0.9))
+	for i in 8:
+		var p0 := dach[2].lerp(dach[1], i / 8.0) + dh
+		var p1 := dach[2].lerp(dach[1], (i + 1) / 8.0) + dh
+		draw_colored_polygon(PackedVector2Array([p0, p1, (p0 + p1) * 0.5 + Vector2(0, 9)]), (farbe if i % 2 == 0 else Color(0.97, 0.95, 0.9)).darkened(0.15))
+	# Schild auf dem Dach
+	var mitte := (dach[0] + dach[2]) * 0.5 + dh + Vector2(0, -12)
+	draw_rect(Rect2(mitte + Vector2(-46, -12), Vector2(92, 22)), Color(0.98, 0.95, 0.85))
+	draw_rect(Rect2(mitte + Vector2(-46, -12), Vector2(92, 22)), farbe.darkened(0.3), false, 2.0)
+	draw_string(_schrift, mitte + Vector2(-46, 5), daten.get("schild", ""), HORIZONTAL_ALIGNMENT_CENTER, 92, 15, farbe.darkened(0.4))
 
 
-## Ein blaues Haus mit einer großen Glaskuppel voller Wasser und Fische.
-func _zeichne_aquariat(pr: Rect2, nummer: int) -> void:
-	var w := pr.size.x
-	var h := pr.size.y
-	var o := pr.position
-	var zeit := Time.get_ticks_msec() / 1000.0
-	draw_rect(Rect2(o + Vector2(8, 10), pr.size), Color(0, 0, 0, 0.2))
-	# Gebäude
-	var haus := Rect2(o + Vector2(w * 0.04, h * 0.42), Vector2(w * 0.92, h * 0.55))
-	draw_rect(haus.grow(3), Color(0.12, 0.2, 0.35))
-	draw_rect(haus, Color(0.85, 0.92, 0.98))
-	# Wellenband
-	var wellen := PackedVector2Array()
-	for i in 13:
-		wellen.append(haus.position + Vector2(haus.size.x * i / 12.0, haus.size.y * 0.18 + sin(i * 1.6 + zeit * 2.0) * 4))
-	draw_polyline(wellen, Color(0.2, 0.55, 0.9), 6)
-	# Glaskuppel mit Wasser
-	var kuppel_mitte := o + Vector2(w * 0.5, h * 0.44)
-	var r := w * 0.36
+## Das Aquariat: ein großes Haus mit Glaskuppel voller Wasser und Fische.
+func _zeichne_aquariat(pr: Rect2, nummer: int, zeit: float) -> void:
+	var innen := pr.grow(-14)
+	var wand := Color(0.85, 0.92, 0.98)
+	var deckel := _kasten(innen, 56, wand, wand.darkened(0.2), Color(0.35, 0.55, 0.8))
+	var e := raute(innen)
+	# Wellenband an den Wänden
+	for seite in [[e[3], e[2]], [e[2], e[1]]]:
+		var wellen := PackedVector2Array()
+		for i in 13:
+			var t := i / 12.0
+			wellen.append(seite[0].lerp(seite[1], t) + Vector2(0, -40 + sin(i * 1.6 + zeit * 2.0) * 3))
+		draw_polyline(wellen, Color(0.2, 0.55, 0.9), 5)
+	# Tür vorne links
+	var tm := e[3].lerp(e[2], 0.5)
+	draw_colored_polygon(PackedVector2Array([tm + Vector2(-14, -7), tm + Vector2(14, 7), tm + Vector2(14, -27), tm + Vector2(-14, -41)]), Color(0.3, 0.6, 0.9))
+	draw_line(tm + Vector2(0, 0), tm + Vector2(0, -34), Color(0.12, 0.2, 0.35), 2)
+	# Glaskuppel
+	var km := (deckel[0] + deckel[2]) * 0.5
+	var rad := (e[1].x - e[3].x) * 0.27
 	var kuppel := PackedVector2Array()
 	for i in 21:
-		var a := PI + PI * i / 20.0
-		kuppel.append(kuppel_mitte + Vector2(cos(a), sin(a)) * r)
-	draw_colored_polygon(kuppel, Color(0.12, 0.2, 0.35))
-	var wasser := PackedVector2Array()
-	for p in kuppel:
-		wasser.append(kuppel_mitte + (p - kuppel_mitte) * 0.92)
-	draw_colored_polygon(wasser, Color(0.25, 0.6, 0.95))
-	draw_arc(kuppel_mitte, r * 0.7, PI * 1.15, PI * 1.45, 8, Color(1, 1, 1, 0.5), 4)
-	# Ein Fisch schwimmt in der Kuppel hin und her
-	var fx := sin(zeit * 0.8) * r * 0.45
+		var w := PI + PI * i / 20.0
+		kuppel.append(km + Vector2(cos(w) * rad, sin(w) * rad * 0.95))
+	Landschaft._ellipse(self, km, Vector2(rad, rad * 0.45), Color(0.12, 0.2, 0.35))
+	draw_colored_polygon(kuppel, Color(0.25, 0.6, 0.95, 0.92))
+	draw_polyline(kuppel, Color(0.12, 0.2, 0.35), 3)
+	draw_arc(km, rad * 0.75, PI * 1.15, PI * 1.45, 8, Color(1, 1, 1, 0.5), 4)
 	var fisch := "clownfisch"
 	for becken in staende[nummer].get("becken", []):
 		if not becken.is_empty():
 			fisch = becken[0]
 			break
-	FischDaten.zeichne(self, fisch, kuppel_mitte + Vector2(fx, -r * 0.45), 1.0, cos(zeit * 0.8) < 0.0)
+	FischDaten.zeichne(self, fisch, km + Vector2(sin(zeit * 0.8) * rad * 0.45, -rad * 0.45), 1.1, cos(zeit * 0.8) < 0.0)
 	for i in 3:
-		var by := fmod(zeit * 25.0 + i * 20.0, r * 0.8)
-		draw_circle(kuppel_mitte + Vector2(-r * 0.4 + i * r * 0.35, -by), 3, Color(0.85, 0.95, 1.0, 0.8))
-	# Tür und Schild
-	var tuer := Rect2(o + Vector2(w * 0.42, h * 0.7), Vector2(w * 0.16, h * 0.27))
-	draw_rect(tuer.grow(2), Color(0.12, 0.2, 0.35))
-	draw_rect(tuer, Color(0.4, 0.7, 0.95))
-	draw_line(tuer.position + Vector2(tuer.size.x / 2, 0), tuer.position + Vector2(tuer.size.x / 2, tuer.size.y), Color(0.12, 0.2, 0.35), 2)
-	draw_rect(Rect2(o + Vector2(w * 0.08, h * 0.74), Vector2(w * 0.3, h * 0.13)), Color(0.15, 0.4, 0.75))
-	draw_string(_schrift, o + Vector2(w * 0.08, h * 0.84), "AQUA", HORIZONTAL_ALIGNMENT_CENTER, w * 0.3, 16, Color.WHITE)
+		var by := fmod(zeit * 25.0 + i * 20.0, rad * 0.8)
+		draw_circle(km + Vector2(-rad * 0.4 + i * rad * 0.35, -by), 3, Color(0.85, 0.95, 1.0, 0.8))
+	# Schild
 	var becken_zahl: int = staende[nummer].get("becken", []).size()
-	draw_rect(Rect2(o + Vector2(w * 0.62, h * 0.74), Vector2(w * 0.3, h * 0.13)), Color(0.15, 0.4, 0.75))
-	draw_string(_schrift, o + Vector2(w * 0.62, h * 0.84), "%d/%d" % [becken_zahl, FischDaten.BECKEN_MAX], HORIZONTAL_ALIGNMENT_CENTER, w * 0.3, 16, Color.WHITE)
-	if not rect_am_weg(staende[nummer]["rect"]):
-		draw_rect(Rect2(o + Vector2(0, -26), Vector2(w, 22)), Color(0.8, 0.1, 0.1, 0.9))
-		draw_string(_schrift, o + Vector2(0, -9), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, w, 16, Color.WHITE)
+	var sm := e[2].lerp(e[1], 0.5) + Vector2(0, -26)
+	draw_rect(Rect2(sm + Vector2(-50, -12), Vector2(100, 24)), Color(0.15, 0.4, 0.75))
+	draw_string(_schrift, sm + Vector2(-50, 6), "AQUA  %d/%d" % [becken_zahl, FischDaten.BECKEN_MAX], HORIZONTAL_ALIGNMENT_CENTER, 100, 15, Color.WHITE)
 
 
-func _zeichne_deko(art: String, pr: Rect2) -> void:
-	var m := pr.get_center()
-	var e := pr.size.x / 2.0
+func _zeichne_stand_schild(nummer: int) -> void:
+	var stand: Dictionary = staende[nummer]
+	var daten := TierDaten.bau_daten(stand["art"])
+	if daten.has("deko") or rect_am_weg(stand["rect"]):
+		return
+	var r: Rect2i = stand["rect"]
+	var m := bild((Vector2(r.position) + Vector2(r.size) * 0.5) * KACHEL) + Vector2(0, -90)
+	draw_rect(Rect2(m + Vector2(-60, -12), Vector2(120, 24)), Color(0.8, 0.1, 0.1, 0.92))
+	draw_string(_schrift, m + Vector2(-60, 6), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, 120, 16, Color.WHITE)
+
+
+func _zeichne_deko(art: String, pr: Rect2, zeit: float) -> void:
+	var m := bild(pr.get_center())
+	var e := raute(pr)
 	match art:
 		"blumen":
-			draw_circle(m + Vector2(2, 4), e * 0.9, Color(0, 0, 0, 0.15))
-			draw_circle(m, e * 0.85, Color(0.45, 0.3, 0.18))
 			var farben := [Color(1, 0.4, 0.5), Color(1, 0.85, 0.2), Color(0.7, 0.4, 1), Color(1, 1, 1)]
-			for i in 7:
-				var w := TAU * i / 7.0
-				var p := m + Vector2(cos(w), sin(w)) * e * 0.5
-				draw_circle(p, e * 0.22, farben[i % farben.size()])
-				draw_circle(p, e * 0.08, Color(1, 0.9, 0.3))
-			draw_circle(m, e * 0.2, Color(1, 0.5, 0.2))
+			for i in 9:
+				var g := pr.position + Vector2(14 + Landschaft.h(i, 1, int(pr.position.x)) * 36, 14 + Landschaft.h(i, 2, int(pr.position.y)) * 36)
+				var p := bild(g)
+				draw_line(p, p + Vector2(0, -10), Color(0.25, 0.5, 0.2), 2)
+				for k in 5:
+					var w := TAU * k / 5.0
+					draw_circle(p + Vector2(0, -12) + Vector2(cos(w), sin(w) * 0.7) * 3.0, 2.5, farben[i % farben.size()])
+				draw_circle(p + Vector2(0, -12), 1.8, Color(1, 0.7, 0.2))
 		"bank":
-			draw_rect(Rect2(m + Vector2(-e * 0.9, e * 0.1), Vector2(e * 1.8, e * 0.25)), Color(0, 0, 0, 0.2))
-			draw_rect(Rect2(m + Vector2(-e * 0.9, -e * 0.45), Vector2(e * 1.8, e * 0.2)), Color(0.6, 0.38, 0.2))
-			draw_rect(Rect2(m + Vector2(-e * 0.9, -e * 0.15), Vector2(e * 1.8, e * 0.25)), Color(0.7, 0.45, 0.25))
-			draw_rect(Rect2(m + Vector2(-e * 0.8, e * 0.1), Vector2(e * 0.12, e * 0.35)), Color(0.25, 0.25, 0.25))
-			draw_rect(Rect2(m + Vector2(e * 0.68, e * 0.1), Vector2(e * 0.12, e * 0.35)), Color(0.25, 0.25, 0.25))
+			var a := bild(pr.position + Vector2(10, 30))
+			var b := bild(pr.position + Vector2(54, 30))
+			var hinten := bild(pr.position + Vector2(10, 22)) - a
+			var holz := Color(0.65, 0.42, 0.22)
+			for bein in [a, b]:
+				draw_line(bein, bein + Vector2(0, -12), Color(0.25, 0.25, 0.25), 3)
+			draw_colored_polygon(PackedVector2Array([a + Vector2(0, -12), b + Vector2(0, -12), b + hinten + Vector2(0, -12), a + hinten + Vector2(0, -12)]), holz)
+			draw_colored_polygon(PackedVector2Array([a + hinten + Vector2(0, -12), b + hinten + Vector2(0, -12), b + hinten + Vector2(0, -28), a + hinten + Vector2(0, -28)]), holz.darkened(0.15))
 		"brunnen":
-			draw_circle(m + Vector2(4, 6), e * 0.9, Color(0, 0, 0, 0.18))
-			draw_circle(m, e * 0.9, Color(0.65, 0.65, 0.7))
-			draw_circle(m, e * 0.75, Color(0.35, 0.6, 0.9))
-			draw_circle(m, e * 0.2, Color(0.65, 0.65, 0.7))
-			var zeit := Time.get_ticks_msec() / 1000.0
-			for i in 6:
-				var w := TAU * i / 6.0 + zeit
-				draw_circle(m + Vector2(cos(w), sin(w)) * e * (0.3 + 0.1 * sin(zeit * 3 + i)), e * 0.06, Color(0.85, 0.95, 1))
+			var rad := (e[1].x - e[3].x) * 0.36
+			Landschaft._ellipse(self, m + Vector2(0, 4), Vector2(rad + 4, (rad + 4) * 0.5), Color(0, 0, 0, 0.2))
+			Landschaft._ellipse(self, m, Vector2(rad, rad * 0.5), Color(0.6, 0.6, 0.64))
+			Landschaft._ellipse(self, m + Vector2(0, -8), Vector2(rad, rad * 0.5), Color(0.72, 0.72, 0.76))
+			Landschaft._ellipse(self, m + Vector2(0, -8), Vector2(rad * 0.84, rad * 0.42), Color(0.3, 0.58, 0.88))
+			for i in 4:
+				var t := fmod(zeit * 0.8 + i * 0.25, 1.0)
+				draw_arc(m + Vector2(0, -8), rad * 0.84 * t, 0, TAU, 24, Color(1, 1, 1, 0.4 * (1.0 - t)), 1.5)
+			draw_rect(Rect2(m + Vector2(-6, -40), Vector2(12, 32)), Color(0.72, 0.72, 0.76))
+			Landschaft._ellipse(self, m + Vector2(0, -40), Vector2(14, 6), Color(0.65, 0.65, 0.7))
+			for i in 8:
+				var w := TAU * i / 8.0 + zeit * 0.5
+				var ziel := m + Vector2(cos(w) * rad * 0.55, -8 + sin(w) * rad * 0.27)
+				var start := m + Vector2(0, -44)
+				var punkte := PackedVector2Array()
+				for k in 7:
+					var t := k / 6.0
+					punkte.append(start.lerp(ziel, t) + Vector2(0, -sin(t * PI) * 18))
+				draw_polyline(punkte, Color(0.8, 0.92, 1.0, 0.8), 2)
 		"statue":
-			draw_rect(Rect2(m + Vector2(-e * 0.6, e * 0.3), Vector2(e * 1.2, e * 0.5)), Color(0.55, 0.55, 0.6))
-			draw_rect(Rect2(m + Vector2(-e * 0.7, e * 0.65), Vector2(e * 1.4, e * 0.2)), Color(0.45, 0.45, 0.5))
-			TierDaten.zeichne_tier(self, "loewe*g", m + Vector2(0, -e * 0.1), e / 34.0, false)
+			var sockel := Rect2(pr.get_center() - Vector2(30, 30), Vector2(60, 60))
+			_kasten(sockel, 24, Color(0.6, 0.6, 0.64), Color(0.48, 0.48, 0.52), Color(0.7, 0.7, 0.74))
+			TierDaten.zeichne_tier(self, "loewe*g", m + Vector2(0, -26), 1.8, false)
 
 
-## Der Brut-Anbau: eine kleine Ecke mit Stroh, Stall-Dach und eigenem Zaun.
-## "vorne" = Zaun und Dach, die über den Tieren liegen.
-func _zeichne_brut_anbau(nummer: int, vorne: bool) -> void:
-	var b := brut_rect(nummer)
-	var holz := Color(0.55, 0.35, 0.18)
-	if not vorne:
-		draw_rect(b, Color(0.93, 0.8, 0.45))
-		for i in 14:
-			var a := b.position + Vector2(fmod(i * 37.0, b.size.x - 16) + 8, fmod(i * 23.0, b.size.y - 16) + 8)
-			draw_line(a, a + Vector2(9, (i % 3) - 1.0) , Color(0.8, 0.62, 0.28), 2)
-		# Rückwand mit Herz
-		draw_rect(Rect2(b.position, Vector2(b.size.x, 24)), Color(0.85, 0.3, 0.3))
-		var herz := b.position + Vector2(b.size.x / 2, 11)
-		draw_circle(herz + Vector2(-3.5, 0), 4.5, Color(1.0, 0.85, 0.9))
-		draw_circle(herz + Vector2(3.5, 0), 4.5, Color(1.0, 0.85, 0.9))
-		draw_colored_polygon(PackedVector2Array([herz + Vector2(-8, 1.5), herz + Vector2(8, 1.5), herz + Vector2(0, 10)]), Color(1.0, 0.85, 0.9))
-		return
-	# Kleiner Zaun rechts und unten, mit einer Lücke als Eingang
-	draw_line(b.position + Vector2(b.size.x, 20), b.end - Vector2(0, 46), holz, 5)
-	draw_line(b.position + Vector2(0, b.size.y), b.end - Vector2(46, 0), holz, 5)
-	for p in [b.position + Vector2(b.size.x, 20), b.end - Vector2(0, 46), b.position + Vector2(0, b.size.y), b.end - Vector2(46, 0)]:
-		draw_circle(p, 5, holz.darkened(0.2))
-	# Dach-Kante oben
-	draw_rect(Rect2(b.position + Vector2(-4, -4), Vector2(b.size.x + 8, 8)), Color(0.6, 0.2, 0.2))
+func _zeichne_laterne(pos: Vector2) -> void:
+	Landschaft._ellipse(self, pos + Vector2(4, 2), Vector2(9, 4), Color(0, 0, 0, 0.2))
+	draw_line(pos, pos + Vector2(0, -50), Color(0.2, 0.2, 0.25), 4)
+	draw_rect(Rect2(pos + Vector2(-7, -64), Vector2(14, 14)), Color(0.2, 0.2, 0.25))
+	draw_rect(Rect2(pos + Vector2(-5, -62), Vector2(10, 10)), Color(1.0, 0.9, 0.55))
+	draw_colored_polygon(PackedVector2Array([pos + Vector2(-9, -64), pos + Vector2(0, -72), pos + Vector2(9, -64)]), Color(0.2, 0.2, 0.25))
 
 
 ## Malt ein Tier mit kleinen Bewegungen: hoppeln, watscheln, fressen, atmen oder schlafen.
-func _zeichne_tier_bewegt(tier: Dictionary, zeit: float) -> void:
-	var fuss: Vector2 = tier["pos"]
+## "fuss" ist der Punkt auf dem Bild, an dem das Tier steht.
+func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 	var art: String = tier["art"]
 	var b := TierDaten.basis(art)
-	var takt := zeit + fmod(fuss.x * 0.13 + fuss.y * 0.07, TAU) # jedes Tier etwas anders
-	var laeuft: bool = tier["warte"] <= 0.0 and fuss.distance_to(tier["ziel"]) >= 2.0
+	var gpos: Vector2 = tier["pos"]
+	var takt := zeit + fmod(gpos.x * 0.13 + gpos.y * 0.07, TAU)
+	var laeuft: bool = tier["warte"] <= 0.0 and gpos.distance_to(tier["ziel"]) >= 2.0
 	var schlaeft: bool = nacht and tier["phase"] == ""
 	var hoch := 0.0
 	var drehen := 0.0
@@ -1329,118 +1722,44 @@ func _zeichne_tier_bewegt(tier: Dictionary, zeit: float) -> void:
 	elif laeuft:
 		match b:
 			"kaninchen", "erdmaennchen":
-				hoch = abs(sin(takt * 9.0)) * 7.0 # hoppeln
+				hoch = abs(sin(takt * 9.0)) * 8.0
 			"ente", "pinguin", "robbe":
-				drehen = sin(takt * 10.0) * 0.12 # watscheln
+				drehen = sin(takt * 10.0) * 0.12
 			_:
-				hoch = abs(sin(takt * 8.0)) * 2.0
+				hoch = abs(sin(takt * 8.0)) * 2.5
 				drehen = sin(takt * 8.0) * 0.03
 	elif tier.get("dort", false) and tier.get("aktion", "") == "fressen":
-		drehen = (0.1 + 0.06 * sin(takt * 7.0)) * (-1.0 if tier["links"] else 1.0) # Kopf zum Napf
+		drehen = (0.1 + 0.06 * sin(takt * 7.0)) * (-1.0 if tier["links"] else 1.0)
 		skala = Vector2(1.0, 0.96)
 	elif tier.get("dort", false) and tier.get("aktion", "") == "spielen":
-		hoch = abs(sin(takt * 5.0)) * 5.0
+		hoch = abs(sin(takt * 5.0)) * 6.0
 	else:
-		skala = Vector2(1.0, 1.0 + 0.025 * sin(takt * 2.2)) # atmen
-	var m := Transform2D(drehen, skala, 0.0, Vector2.ZERO)
-	m.origin = fuss + Vector2(0, -hoch) - m.basis_xform(fuss)
+		skala = Vector2(1.0, 1.0 + 0.025 * sin(takt * 2.2))
+	# Im Wasser: Wellenring um das Tier
+	var im_wasser := _im_wasser(gpos)
+	if im_wasser:
+		draw_arc(fuss, 20, 0, TAU, 20, Color(1, 1, 1, 0.5), 2)
+	var m := Transform2D(drehen, skala * TIER_GROESSE, 0.0, Vector2.ZERO)
+	m.origin = fuss + Vector2(0, -hoch + (6.0 if im_wasser else 0.0)) - m.basis_xform(fuss)
 	draw_set_transform_matrix(m)
 	TierDaten.zeichne_tier(self, art, fuss, 1.0, tier["links"])
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if schlaeft:
-		# Zzz steigt auf
 		for i in 3:
 			var t := fmod(takt * 0.35 + i / 3.0, 1.0)
-			var p := fuss + Vector2(14 + t * 14, -26 - t * 26)
-			draw_string_outline(_schrift, p, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 + t * 8), 3, Color(0.1, 0.15, 0.35, 1.0 - t))
-			draw_string(_schrift, p, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 + t * 8), Color(1, 1, 1, 1.0 - t))
+			var p := fuss + Vector2(18 + t * 16, -34 - t * 30)
+			draw_string_outline(_schrift, p, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 + t * 9), 3, Color(0.1, 0.15, 0.35, 1.0 - t))
+			draw_string(_schrift, p, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 + t * 9), Color(1, 1, 1, 1.0 - t))
 
 
-func _zeichne_gehege(nummer: int) -> void:
-	var daten: Dictionary = gehege[nummer]
-	var r: Rect2i = daten["rect"]
-	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
-	var tiere: Array = daten["tiere"]
-	var zeit_jetzt := Time.get_ticks_msec() / 1000.0
-	Lebensraum.zeichne(self, lebensraum(nummer), pr, TierDaten.KARTEN[biom]["gehege"], nummer, zeit_jetzt)
-	if daten["brut"]:
-		_zeichne_brut_anbau(nummer, false)
-	# Tiere (nach y sortiert, damit vordere Tiere vorne sind)
-	var sortiert := tiere.duplicate()
-	sortiert.sort_custom(func(a, b): return a["pos"].y < b["pos"].y)
-	var zeit := Time.get_ticks_msec() / 1000.0
-	for tier in sortiert:
-		_zeichne_tier_bewegt(tier, zeit)
-		if tier["phase"] == "schwanger":
-			# Ein Herz über der werdenden Mama
-			var h: Vector2 = tier["pos"] + Vector2(0, -34 - sin(zeit * 3.0) * 3)
-			draw_circle(h + Vector2(-3.5, 0), 4.5, Color(1.0, 0.35, 0.5))
-			draw_circle(h + Vector2(3.5, 0), 4.5, Color(1.0, 0.35, 0.5))
-			draw_colored_polygon(PackedVector2Array([h + Vector2(-8, 1.5), h + Vector2(8, 1.5), h + Vector2(0, 10)]), Color(1.0, 0.35, 0.5))
-		elif tier["phase"] == "aufzucht":
-			# Die Babys kuscheln sich an die Mama und werden langsam größer
-			var wachsen: float = 1.0 - tier["rest"] / TierDaten.aufzucht_zeit(tier["art"])
-			var plaetze := [Vector2(-20, 5), Vector2(20, 5), Vector2(0, 12)]
-			for i in tier["babys"].size():
-				var bp: Vector2 = tier["pos"] + plaetze[i % 3] + Vector2(0, sin(zeit * 4.0 + i) * 1.5)
-				TierDaten.zeichne_tier(self, tier["babys"][i], bp, 0.45 + 0.3 * wachsen, tier["links"], false)
-	if daten["brut"]:
-		_zeichne_brut_anbau(nummer, true)
-	# Zaun
-	var zaun := Color(0.5, 0.33, 0.18)
-	draw_rect(pr.grow(-3), zaun, false, 6.0)
-	var x := pr.position.x + 3
-	while x <= pr.end.x - 3:
-		draw_circle(Vector2(x, pr.position.y + 3), 5, zaun.darkened(0.2))
-		draw_circle(Vector2(x, pr.end.y - 3), 5, zaun.darkened(0.2))
-		x += KACHEL / 2.0
-	var y := pr.position.y + 3
-	while y <= pr.end.y - 3:
-		draw_circle(Vector2(pr.position.x + 3, y), 5, zaun.darkened(0.2))
-		draw_circle(Vector2(pr.end.x - 3, y), 5, zaun.darkened(0.2))
-		y += KACHEL / 2.0
-	# Futternapf und Spielzeug
-	var napf := napf_pos(nummer)
-	draw_rect(Rect2(napf + Vector2(-16, -6), Vector2(32, 12)), Color(0.45, 0.3, 0.2))
-	if daten["futter"] > 0.05:
-		draw_rect(Rect2(napf + Vector2(-13, -6 - 6 * daten["futter"]), Vector2(26, 6 * daten["futter"])), Color(0.85, 0.7, 0.25))
-	if daten["automat"]:
-		draw_rect(Rect2(napf + Vector2(-10, -40), Vector2(20, 30)), Color(0.6, 0.6, 0.65))
-		draw_rect(Rect2(napf + Vector2(-6, -36), Vector2(12, 12)), Color(0.85, 0.7, 0.25))
-	if daten["spielzeug"]:
-		var ball := ball_pos(nummer)
-		var dreh := 0.0
-		for tier in tiere:
-			if tier.get("aktion", "") == "spielen" and tier.get("dort", false):
-				# Der Ball rollt hin und her
-				ball.x += sin(zeit * 2.5) * 10.0
-				dreh = sin(zeit * 2.5) * 2.0
-				break
-		draw_circle(ball + Vector2(2, 9), 9, Color(0, 0, 0, 0.18))
-		draw_circle(ball, 11, Color(0.9, 0.2, 0.2))
-		draw_circle(ball, 11, Color.WHITE, false, 3.0)
-		draw_line(ball - Vector2(cos(dreh), sin(dreh)) * 11, ball + Vector2(cos(dreh), sin(dreh)) * 11, Color(0.2, 0.4, 0.9), 3)
-	# Schild mit Belegung und Glück
-	var gl := glueck(nummer)
-	var schild := "%d/%d  ·  %d %%" % [tiere.size(), GEHEGE_PLAETZE, gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), GEHEGE_PLAETZE]
-	var schild_farbe := Color(0.2, 0.15, 0.1, 0.8)
-	if not tiere.is_empty() and daten["futter"] < 0.15:
-		schild = "Hunger!"
-		schild_farbe = Color(0.9, 0.45, 0.1, 0.9)
-	if not gehege_sichtbar(nummer):
-		schild = "Kein Weg!"
-		schild_farbe = Color(0.8, 0.1, 0.1, 0.9)
-	draw_rect(Rect2(pr.position + Vector2(8, pr.size.y - 34), Vector2(140, 26)), schild_farbe)
-	draw_string(_schrift, pr.position + Vector2(8, pr.size.y - 14), schild, HORIZONTAL_ALIGNMENT_CENTER, 140, 18, Color.WHITE)
-	if not tiere.is_empty():
-		# Glücksbalken
-		var bar := Rect2(pr.position + Vector2(8, pr.size.y - 40), Vector2(140, 5))
-		draw_rect(bar, Color(0, 0, 0, 0.4))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * gl / 100.0, bar.size.y)), Color(1.0 - gl / 100.0, 0.85, 0.2))
-	if markiere_gehege:
-		var frei := freie_plaetze(nummer) > 0 and (markiere_art == "" or passt_ins_gehege(nummer, markiere_art))
-		var f := Color(0.3, 1.0, 0.3, 0.9) if frei else Color(1, 0.3, 0.3, 0.9)
-		draw_rect(pr.grow(2), f, false, 5.0)
+func _im_wasser(g: Vector2) -> bool:
+	var k := Vector2i(floori(g.x / KACHEL), floori(g.y / KACHEL))
+	var nummer := gehege_bei(k)
+	if nummer < 0:
+		return false
+	var r: Rect2i = gehege[nummer]["rect"]
+	var i := (k.y - r.position.y) * GEHEGE_GROESSE + (k.x - r.position.x)
+	return gehege[nummer]["boden"][i] == "wasser"
 
 
 # ---------------------------------------------------------------- Speichern
@@ -1457,7 +1776,8 @@ func als_daten() -> Dictionary:
 			zustand.append({"phase": tier["phase"], "rest": tier["rest"], "babys": tier["babys"]})
 		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten, "futter": gehege[nummer]["futter"],
 			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"],
-			"brut": gehege[nummer]["brut"], "paarung": gehege[nummer]["paarung"], "zustand": zustand})
+			"brut": gehege[nummer]["brut"], "paarung": gehege[nummer]["paarung"], "zustand": zustand,
+			"boden": gehege[nummer]["boden"], "objekte": _objekte_als_liste(nummer)})
 	var wege := []
 	for i in kacheln.size():
 		if kacheln[i] == WEG:
@@ -1473,6 +1793,13 @@ func als_daten() -> Dictionary:
 			eintrag["becken"] = staende[nummer]["becken"]
 		stand_liste.append(eintrag)
 	return {"wege": wege, "gehege": liste, "baeume": baum_liste, "staende": stand_liste}
+
+
+func _objekte_als_liste(nummer: int) -> Array:
+	var liste: Array = []
+	for i in gehege[nummer]["objekte"]:
+		liste.append([i, gehege[nummer]["objekte"][i]])
+	return liste
 
 
 ## Lädt die Karte. Gibt Tiere zurück, die hier nicht leben können.
@@ -1495,6 +1822,14 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 			gehege[nummer]["automat"] = bool(g.get("automat", false))
 			gehege[nummer]["brut"] = bool(g.get("brut", false))
 			gehege[nummer]["paarung"] = float(g.get("paarung", 0.0))
+			var boden: Array = g.get("boden", [])
+			if boden.size() == GEHEGE_GROESSE * GEHEGE_GROESSE:
+				for k in boden.size():
+					if Gestaltung.BODEN.has(str(boden[k])):
+						gehege[nummer]["boden"][k] = str(boden[k])
+			for eintrag in g.get("objekte", []):
+				if eintrag is Array and eintrag.size() == 2 and Gestaltung.OBJEKTE.has(str(eintrag[1])):
+					gehege[nummer]["objekte"][int(eintrag[0])] = str(eintrag[1])
 			var zustand: Array = g.get("zustand", [])
 			# Früher durften Tiere gemischt wohnen. Jetzt bleibt nur eine Art im Gehege:
 			# die der Mama im Brut-Anbau, sonst die häufigste. Die anderen kommen in die Kiste.
@@ -1533,6 +1868,14 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 							if TierDaten.gueltig(str(baby)):
 								tier["babys"].append(TierDaten.mit_geschlecht(str(baby)))
 						tier["pos"] = brut_rect(nummer).get_center()
+						tier["ziel"] = tier["pos"]
+			if not g.has("boden") and not gehege[nummer]["tiere"].is_empty():
+				var v := vorlage_fuer(nummer, gehege[nummer]["tiere"][0]["art"])
+				gehege[nummer]["boden"] = v["boden"]
+				gehege[nummer]["objekte"] = v["objekte"]
+				for tier in gehege[nummer]["tiere"]:
+					if tier["phase"] == "":
+						tier["pos"] = _zufallspunkt_fuer(nummer, tier["art"])
 						tier["ziel"] = tier["pos"]
 	entfernte_brutstationen = 0
 	for st in d.get("staende", []):

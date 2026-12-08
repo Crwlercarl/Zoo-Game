@@ -72,6 +72,7 @@ var _letzter_abstand := 0.0
 var _letzte_weg_kachel := Vector2i(-99, -99)
 var _zieht := false # wird gerade ein Objekt gezogen?
 var _zieh_griff := Vector2i.ZERO
+var gestalten_werkzeug := "boden:gras" # z.B. "boden:sand", "objekt:felsen", "entfernen"
 
 
 func _ready() -> void:
@@ -359,7 +360,7 @@ func karte_wechseln(i: int, merken := true) -> void:
 	else:
 		var innen := -Vector2(welt.aussen_richtung(welt.eingang))
 		# Im Hochformat sieht man mehr nach oben: Kamera weiter in die Karte setzen
-		kamera.position = welt.mitte_von(welt.eingang) + innen * (600 if ui.hochformat else 300)
+		kamera.position = welt.bild(welt.mitte_von(welt.eingang) + innen * (560 if ui.hochformat else 300))
 	_kamera_begrenzen()
 	if modus != "einsetzen":
 		modus_setzen("ansehen")
@@ -818,6 +819,154 @@ func modus_setzen(neuer_modus: String) -> void:
 	ui.modus_anzeigen(modus)
 
 
+
+# ---------------------------------------------------------------- Gehege gestalten
+
+func gestalten_starten(nummer: int) -> void:
+	if not welt.gehege.has(nummer):
+		return
+	modus_setzen("ansehen")
+	welt.gestalten_gehege = nummer
+	modus = "gestalten"
+	var r: Rect2i = welt.gehege[nummer]["rect"]
+	var mitte: Vector2 = (Vector2(r.position) + Vector2(r.size) * 0.5) * welt.KACHEL
+	# Gehege etwas über die Bildschirmmitte, damit die Leiste unten nichts verdeckt
+	kamera.zoom = Vector2.ONE * max(kamera.zoom.x, 1.0)
+	kamera.position = welt.bild(mitte) + Vector2(0, 110) / kamera.zoom
+	_kamera_begrenzen()
+	ui.modus_anzeigen("gestalten")
+	ui.zeige_gestalten(nummer)
+
+
+func gestalten_beenden() -> void:
+	var nummer: int = welt.gestalten_gehege
+	welt.gestalten_gehege = -1
+	ui.verstecke_gestalten()
+	modus_setzen("ansehen")
+	speichern()
+	if welt.gehege.has(nummer):
+		ui.zeige_gehege_info(nummer)
+
+
+func gestalten_werkzeug_setzen(w: String) -> void:
+	gestalten_werkzeug = w
+	ui.gestalten_aktualisieren()
+
+
+## Boden kann man mit dem Finger malen, Dinge setzt man einzeln.
+func _gestalten_malt() -> bool:
+	return modus == "gestalten" and gestalten_werkzeug.begins_with("boden:")
+
+
+func _gestalten_malen(bildschirm_pos: Vector2) -> void:
+	var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(bildschirm_pos))
+	if p != _letzte_weg_kachel:
+		_letzte_weg_kachel = p
+		_gestalten_tippen(p, true)
+
+
+func _gestalten_tippen(p: Vector2i, leise := false) -> void:
+	var nummer: int = welt.gestalten_gehege
+	if not welt.gehege.has(nummer):
+		return
+	var g: Dictionary = welt.gehege[nummer]
+	var r: Rect2i = g["rect"]
+	if not r.has_point(p):
+		if not leise:
+			ui.meldung("Tippe in das Gehege mit dem goldenen Rahmen. Fertig? Dann tippe auf \"Fertig\".")
+		return
+	var i: int = (p.y - r.position.y) * welt.GEHEGE_GROESSE + (p.x - r.position.x)
+	if not welt.gestaltbare_kacheln(nummer).has(i):
+		if not leise:
+			ui.meldung("Dort steht der Brut-Anbau.")
+		return
+	var art_im_gehege: String = welt.gehege_art(nummer)
+	if gestalten_werkzeug == "entfernen":
+		if g["objekte"].has(i):
+			var typ: String = g["objekte"][i]
+			var zurueck: int = Gestaltung.OBJEKTE[typ]["preis"] / 2
+			g["objekte"].erase(i)
+			geld += zurueck
+			welt.effekt_muenze(welt.mitte_von(p), "+%d $" % zurueck)
+		elif not leise:
+			ui.meldung("Hier steht nichts. Tippe auf einen Baum, Felsen oder eine Hütte.")
+	elif gestalten_werkzeug.begins_with("boden:"):
+		var typ: String = gestalten_werkzeug.get_slice(":", 1)
+		if g["boden"][i] == typ:
+			return
+		if typ == "wasser" and i == welt.NAPF_KACHEL:
+			if not leise:
+				ui.meldung("Hier steht der Futternapf, da passt kein Wasser hin.")
+			return
+		if typ == "wasser" and g["objekte"].has(i):
+			if not leise:
+				ui.meldung("Erst das Ding entfernen, dann kannst du hier Wasser machen.")
+			return
+		var preis: int = Gestaltung.BODEN[typ]["preis"]
+		if geld < preis:
+			ui.meldung("Nicht genug Geld!")
+			return
+		geld -= preis
+		g["boden"][i] = typ
+	else:
+		var typ: String = gestalten_werkzeug.get_slice(":", 1)
+		if g["objekte"].get(i, "") == typ:
+			return
+		if g["objekte"].has(i):
+			ui.meldung("Hier steht schon etwas. Nimm \"Entfernen\", um Platz zu machen.")
+			return
+		if g["boden"][i] == "wasser":
+			ui.meldung("Das kann nicht ins Wasser.")
+			return
+		if i == welt.NAPF_KACHEL:
+			ui.meldung("Hier steht der Futternapf.")
+			return
+		if g["objekte"].size() >= 9:
+			ui.meldung("Das Gehege ist voll genug. Die Tiere brauchen auch Platz zum Laufen!")
+			return
+		var preis: int = Gestaltung.OBJEKTE[typ]["preis"]
+		if geld < preis:
+			ui.meldung("Nicht genug Geld!")
+			return
+		geld -= preis
+		g["objekte"][i] = typ
+		welt.effekt_staub(Rect2i(p, Vector2i.ONE))
+	_tiere_umsetzen(nummer)
+	ui.gestalten_aktualisieren()
+
+
+## Tiere, die jetzt auf einem Baum oder im Wasser stehen würden, suchen sich einen neuen Platz.
+func _tiere_umsetzen(nummer: int) -> void:
+	var g: Dictionary = welt.gehege[nummer]
+	var r: Rect2i = g["rect"]
+	for tier in g["tiere"]:
+		for schluessel in ["pos", "ziel"]:
+			var k := Vector2i((tier[schluessel] / welt.KACHEL).floor()) - r.position
+			var i: int = clampi(k.y, 0, welt.GEHEGE_GROESSE - 1) * welt.GEHEGE_GROESSE + clampi(k.x, 0, welt.GEHEGE_GROESSE - 1)
+			if not welt.begehbar(nummer, i, tier["art"]):
+				var neu: Vector2 = welt._zufallspunkt_fuer(nummer, tier["art"])
+				tier["ziel"] = neu
+				if schluessel == "pos":
+					tier["pos"] = neu
+
+
+func gestalten_vorlage() -> void:
+	var nummer: int = welt.gestalten_gehege
+	var art: String = welt.gehege_art(nummer)
+	if art == "":
+		return
+	var g: Dictionary = welt.gehege[nummer]
+	var v: Dictionary = welt.vorlage_fuer(nummer, art)
+	var preis := Gestaltung.vorlage_preis(g["boden"], g["objekte"], v)
+	if geld < preis:
+		ui.meldung("Dafür brauchst du %d $." % preis)
+		return
+	geld -= preis
+	welt.einrichtung_setzen(nummer, v["boden"], v["objekte"])
+	ui.meldung("Fertig eingerichtet! Lebensraum passt jetzt zu %d %%." % welt.lebensraum_wert(nummer), 2.5)
+	ui.gestalten_aktualisieren()
+
+
 # ---------------------------------------------------------------- Expeditionen
 
 ## Jeder Fang in Folge macht seltene Tiere wahrscheinlicher (bis Serie 10).
@@ -1054,6 +1203,8 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 			_abreissen(p)
 		"einsetzen":
 			_einsetzen(p)
+		"gestalten":
+			_gestalten_tippen(p)
 		_:
 			if modus in BAU_MODI:
 				_platzieren(modus, p)
@@ -1184,7 +1335,7 @@ func _einsetzen(p: Vector2i) -> void:
 	if not karte_verbunden(aktive_karte):
 		ui.meldung("%s ist eingezogen. Diese Karte ist noch nicht verbunden: Baue einen Weg bis zum Tor!" % TierDaten.name_von(art), 5.0)
 	elif erstes:
-		ui.meldung("%s ist eingezogen! Das Gehege wird zum Lebensraum \"%s\"." % [TierDaten.name_von(art), Lebensraum.name_von(welt.lebensraum(nummer))], 4.0)
+		ui.meldung("%s ist eingezogen! Tippe auf das Gehege und dann auf \"Gestalten\",\num es so einzurichten, wie es sich die Tiere wünschen." % TierDaten.name_von(art), 5.5)
 	elif welt.gehege_sichtbar(nummer):
 		ui.meldung("%s ist eingezogen! Gäste kommen jetzt öfter." % TierDaten.name_von(art))
 	else:
@@ -1201,9 +1352,8 @@ func bildschirm_zu_welt(pos: Vector2) -> Vector2:
 
 
 func _kamera_begrenzen() -> void:
-	var rand := 300.0
-	var groesse: Vector2 = welt.groesse_in_pixeln()
-	kamera.position = kamera.position.clamp(Vector2(-rand, -rand), groesse + Vector2(rand, rand))
+	var grenzen: Rect2 = welt.bild_grenzen().grow(200)
+	kamera.position = kamera.position.clamp(grenzen.position, grenzen.end)
 
 
 func _zoomen(faktor: float, um_punkt: Vector2) -> void:
@@ -1278,6 +1428,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_bewegt = true
 				if modus == "weg":
 					_weg_malen(_start_pos)
+				elif _gestalten_malt():
+					_gestalten_malen(_start_pos)
 			if _bewegt:
 				if _zieht:
 					var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(event.position))
@@ -1287,6 +1439,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					welt.zieh_an = true
 				elif modus == "weg":
 					_weg_malen(event.position)
+				elif _gestalten_malt():
+					_gestalten_malen(event.position)
 				else:
 					kamera.position -= event.relative / kamera.zoom
 					_kamera_begrenzen()

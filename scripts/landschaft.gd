@@ -20,7 +20,7 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 	var hell: Color = karte["gras"][0]
 	var dunkel: Color = karte["gras"][1]
 	var groesse: Vector2 = Vector2(welt.BREITE, welt.HOEHE) * K
-	z.draw_rect(Rect2(Vector2(-2000, -2000), groesse + Vector2(4000, 4000)), karte["aussen"])
+	z.draw_rect(Rect2(Vector2(-4000, -4000), groesse + Vector2(8000, 8000)), karte["aussen"])
 	# Gras
 	for y in welt.HOEHE:
 		for x in welt.BREITE:
@@ -44,8 +44,7 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 			var p := Vector2i(x, y)
 			if welt.kacheln[welt.idx(p)] == welt.WEG:
 				_weg(z, welt, p, biom)
-	# Am Kartenrand eine dichte Hecke aus Büschen
-	_rand_hecke(z, welt, karte)
+	# (Die Hecke am Rand malt die Welt selbst, weil sie aufrecht steht.)
 
 
 static func _gras_details(z: CanvasItem, biom: int, x: int, y: int, hell: Color, dunkel: Color) -> void:

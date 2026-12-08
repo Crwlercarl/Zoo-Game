@@ -44,6 +44,15 @@ var bau_reiter := {}
 var bau_scroll: ScrollContainer
 var bau_kategorie := "wege"
 var werkzeug_leiste: VBoxContainer
+# Gehege gestalten
+var gestalten_leiste: PanelContainer
+var gestalten_text: Label
+var gestalten_wert: Label
+var gestalten_scroll: ScrollContainer
+var gestalten_knoepfe := {} # Werkzeug -> Knopf
+var gestalten_reiter := {}
+var gestalten_vorlage: Button
+var gestalten_kategorie := "boden"
 var kiste_knopf: Button
 var fenster: Array[Control] = []
 
@@ -415,6 +424,7 @@ func _baue_untere_leiste() -> void:
 		if kind is Button and symbole.has(kind.text):
 			_symbol_knopf(kind, symbole[kind.text])
 	_baue_bau_leiste()
+	_baue_gestalten_leiste()
 
 	hinweis_label = _label("", 20)
 	hinweis_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -525,6 +535,264 @@ func _baue_bau_leiste() -> void:
 		_wischbar(b, scroll)
 	_baue_werkzeuge()
 	bau_kategorie_zeigen("wege")
+
+
+# ---------------------------------------------------------------- Gehege gestalten
+
+## Leiste unten beim Gestalten: Wünsche der Tiere, Werkzeuge (Boden, Dinge, Entfernen).
+func _baue_gestalten_leiste() -> void:
+	gestalten_leiste = PanelContainer.new()
+	gestalten_leiste.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	gestalten_leiste.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	gestalten_leiste.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	gestalten_leiste.visible = false
+	var stil := StyleBoxFlat.new()
+	stil.bg_color = Color(0.1, 0.16, 0.12, 0.94)
+	stil.set_corner_radius_all(16)
+	stil.set_content_margin_all(8)
+	stil.border_color = Color(0.45, 0.8, 0.35)
+	stil.set_border_width_all(3)
+	gestalten_leiste.add_theme_stylebox_override("panel", stil)
+	wurzel.add_child(gestalten_leiste)
+	var spalte := VBoxContainer.new()
+	spalte.add_theme_constant_override("separation", 6)
+	gestalten_leiste.add_child(spalte)
+	# Oben: Wie gut passt das Gehege? Was wünschen sich die Tiere?
+	var kopf := HBoxContainer.new()
+	kopf.add_theme_constant_override("separation", 12)
+	spalte.add_child(kopf)
+	gestalten_wert = _label("", 26)
+	gestalten_wert.custom_minimum_size.x = 150
+	gestalten_wert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gestalten_wert.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	kopf.add_child(gestalten_wert)
+	gestalten_text = _label("", 17)
+	gestalten_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gestalten_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gestalten_text.custom_minimum_size.x = 400
+	kopf.add_child(gestalten_text)
+	# Reiter und Knöpfe
+	var reiter := HBoxContainer.new()
+	reiter.add_theme_constant_override("separation", 6)
+	spalte.add_child(reiter)
+	for k in [["boden", "Boden"], ["objekt", "Dinge"]]:
+		var id: String = k[0]
+		var r := _knopf(k[1], func(): _gestalten_kategorie_zeigen(id))
+		r.toggle_mode = true
+		r.custom_minimum_size = Vector2(120, 46)
+		r.add_theme_font_size_override("font_size", 19)
+		reiter.add_child(r)
+		gestalten_reiter[id] = r
+	var weg := _knopf("Entfernen", func(): spiel.gestalten_werkzeug_setzen("entfernen"))
+	weg.toggle_mode = true
+	weg.custom_minimum_size = Vector2(130, 46)
+	weg.add_theme_font_size_override("font_size", 19)
+	reiter.add_child(weg)
+	gestalten_knoepfe["entfernen"] = weg
+	var luecke := Control.new()
+	luecke.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reiter.add_child(luecke)
+	gestalten_vorlage = _knopf("Passend\neinrichten", func(): spiel.gestalten_vorlage())
+	gestalten_vorlage.custom_minimum_size = Vector2(150, 46)
+	gestalten_vorlage.add_theme_font_size_override("font_size", 16)
+	reiter.add_child(gestalten_vorlage)
+	var fertig := _knopf("Fertig", func(): spiel.gestalten_beenden())
+	fertig.custom_minimum_size = Vector2(110, 46)
+	fertig.add_theme_font_size_override("font_size", 19)
+	var fertig_stil := StyleBoxFlat.new()
+	fertig_stil.bg_color = Color(0.25, 0.55, 0.3)
+	fertig_stil.set_corner_radius_all(12)
+	fertig.add_theme_stylebox_override("normal", fertig_stil)
+	reiter.add_child(fertig)
+	# Werkzeuge zum Wischen
+	gestalten_scroll = ScrollContainer.new()
+	gestalten_scroll.custom_minimum_size = Vector2(1060, 104)
+	gestalten_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	gestalten_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	spalte.add_child(gestalten_scroll)
+	var reihe := HBoxContainer.new()
+	reihe.add_theme_constant_override("separation", 8)
+	gestalten_scroll.add_child(reihe)
+	var liste: Array = []
+	for typ in Gestaltung.BODEN_REIHE:
+		liste.append(["boden", typ, Gestaltung.BODEN[typ]])
+	for typ in Gestaltung.OBJEKT_REIHE:
+		liste.append(["objekt", typ, Gestaltung.OBJEKTE[typ]])
+	for eintrag in liste:
+		var art: String = eintrag[0]
+		var typ: String = eintrag[1]
+		var daten: Dictionary = eintrag[2]
+		var werkzeug := art + ":" + typ
+		var b := _knopf("", func():
+			if _bau_gewischt:
+				_gestalten_knoepfe_markieren()
+				return
+			spiel.gestalten_werkzeug_setzen(werkzeug))
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(118, 100)
+		b.set_meta("kategorie", art)
+		var gewaehlt := StyleBoxFlat.new()
+		gewaehlt.bg_color = Color(0.3, 0.55, 0.35)
+		gewaehlt.set_corner_radius_all(12)
+		gewaehlt.border_color = Color(1.0, 0.8, 0.2)
+		gewaehlt.set_border_width_all(4)
+		b.add_theme_stylebox_override("pressed", gewaehlt)
+		b.add_theme_stylebox_override("hover_pressed", gewaehlt)
+		var inhalt := VBoxContainer.new()
+		inhalt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inhalt.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inhalt.add_theme_constant_override("separation", 0)
+		b.add_child(inhalt)
+		var bild := Control.new()
+		bild.custom_minimum_size = Vector2(118, 54)
+		bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bild.draw.connect(func(): _gestalten_symbol(bild, art, typ))
+		inhalt.add_child(bild)
+		var name_label := _label(daten["name"], 16)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inhalt.add_child(name_label)
+		var preis := _label("%d $" % daten["preis"], 15)
+		preis.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		preis.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		preis.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		inhalt.add_child(preis)
+		b.set_meta("wunsch", name_label)
+		reihe.add_child(b)
+		gestalten_knoepfe[werkzeug] = b
+		_wischbar(b, gestalten_scroll)
+	_gestalten_kategorie_zeigen("boden")
+
+
+func _gestalten_symbol(c: Control, art: String, typ: String) -> void:
+	var m := c.size / 2.0
+	if art == "boden":
+		# Kleine schräge Bodenplatte wie im Zoo
+		c.draw_set_transform_matrix(Transform2D(Vector2(1, 0.5), Vector2(-1, 0.5), m + Vector2(0, -24)))
+		Gestaltung.zeichne_boden(c, typ, Rect2(0, 0, 34, 34), 3, 5, [true, true, true, true], 0.0)
+		c.draw_set_transform_matrix(Transform2D.IDENTITY)
+	else:
+		Gestaltung.zeichne_objekt(c, typ, m + Vector2(0, 22), 0.5, 0.0, 1)
+
+
+func _gestalten_kategorie_zeigen(id: String) -> void:
+	gestalten_kategorie = id
+	for w in gestalten_knoepfe:
+		var b: Button = gestalten_knoepfe[w]
+		if b.has_meta("kategorie"):
+			b.visible = b.get_meta("kategorie") == id
+	gestalten_scroll.scroll_horizontal = 0
+	# Ein passendes Werkzeug wählen, wenn das alte nicht in diesem Reiter liegt
+	if not spiel.gestalten_werkzeug.begins_with(id + ":"):
+		var erstes: String = (id + ":" + (Gestaltung.BODEN_REIHE[0] if id == "boden" else Gestaltung.OBJEKT_REIHE[0]))
+		var w := gestalten_wunsch_werkzeug(id)
+		spiel.gestalten_werkzeug_setzen(w if w != "" else erstes)
+	_gestalten_knoepfe_markieren()
+
+
+## Das erste gewünschte Ding/den ersten gewünschten Boden der Tierart als Werkzeug vorschlagen.
+func gestalten_wunsch_werkzeug(id: String) -> String:
+	var art: String = spiel.welt.gehege_art(spiel.welt.gestalten_gehege) if spiel.welt.gehege.has(spiel.welt.gestalten_gehege) else ""
+	if art == "":
+		return ""
+	var w := Gestaltung.wuensche(art)
+	var schluessel: Array = w["boden" if id == "boden" else "objekte"].keys()
+	return (id + ":" + schluessel[0]) if not schluessel.is_empty() else ""
+
+
+func _gestalten_knoepfe_markieren() -> void:
+	for w in gestalten_knoepfe:
+		gestalten_knoepfe[w].set_pressed_no_signal(w == spiel.gestalten_werkzeug)
+	for id in gestalten_reiter:
+		gestalten_reiter[id].set_pressed_no_signal(spiel.gestalten_werkzeug.begins_with(id + ":"))
+
+
+## Was sich die Tiere wünschen, steht in der Liste ganz vorne.
+func _gestalten_wuensche_nach_vorne() -> void:
+	var welt = spiel.welt
+	var art: String = welt.gehege_art(welt.gestalten_gehege) if welt.gehege.has(welt.gestalten_gehege) else ""
+	var w: Dictionary = Gestaltung.wuensche(art) if art != "" else {"boden": {}, "objekte": {}}
+	var reihe: Array = []
+	for typ in Gestaltung.BODEN_REIHE:
+		reihe.append(["boden:" + typ, w["boden"].has(typ)])
+	for typ in Gestaltung.OBJEKT_REIHE:
+		reihe.append(["objekt:" + typ, w["objekte"].has(typ)])
+	var gewuenscht := reihe.filter(func(e): return e[1])
+	var rest := reihe.filter(func(e): return not e[1])
+	var pos := 0
+	for e in gewuenscht + rest:
+		var b: Button = gestalten_knoepfe[e[0]]
+		b.get_parent().move_child(b, pos)
+		pos += 1
+
+
+func zeige_gestalten(nummer: int) -> void:
+	for f in fenster:
+		f.visible = false
+	gestalten_leiste.visible = true
+	untere_leiste.visible = false
+	_gestalten_wuensche_nach_vorne()
+	spiel.gestalten_werkzeug = ""
+	_gestalten_kategorie_zeigen("boden")
+	gestalten_aktualisieren()
+	_leisten_anordnen()
+
+
+func verstecke_gestalten() -> void:
+	gestalten_leiste.visible = false
+	untere_leiste.visible = true
+	_leisten_anordnen()
+
+
+## Text oben in der Leiste: Wünsche der Tiere, was schon passt, Preis der Vorlage.
+func gestalten_aktualisieren() -> void:
+	if not gestalten_leiste.visible:
+		return
+	_gestalten_knoepfe_markieren()
+	var welt = spiel.welt
+	var nummer: int = welt.gestalten_gehege
+	if not welt.gehege.has(nummer):
+		return
+	var art: String = welt.gehege_art(nummer)
+	var g: Dictionary = welt.gehege[nummer]
+	var wunsch_boden := {}
+	var wunsch_dinge := {}
+	if art == "":
+		gestalten_wert.text = "–"
+		gestalten_wert.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+		gestalten_text.text = "Noch keine Tiere im Gehege. Du kannst trotzdem schon gestalten. Wenn ein Tier einzieht, siehst du hier, was es sich wünscht."
+		gestalten_vorlage.disabled = true
+		gestalten_vorlage.text = "Passend\neinrichten"
+	else:
+		var b: Dictionary = Gestaltung.bewertung(g["boden"], g["objekte"], art, welt.gestaltbare_kacheln(nummer))
+		var wert: int = b["wert"]
+		gestalten_wert.text = "%d %%" % wert
+		gestalten_wert.add_theme_color_override("font_color", Color(1.0 - wert / 100.0, 0.55 + wert / 250.0, 0.3))
+		var teile: Array = []
+		for typ in b["boden"]:
+			var ist: float = b["boden"][typ][0]
+			var soll: float = b["boden"][typ][1]
+			wunsch_boden[typ] = true
+			teile.append("%s %s %d/%d %%" % ["✓" if ist >= soll - 0.03 else "✗", Gestaltung.BODEN[typ]["name"], roundi(ist * 100), roundi(soll * 100)])
+		for typ in b["objekte"]:
+			var ist: int = b["objekte"][typ][0]
+			var soll: int = b["objekte"][typ][1]
+			wunsch_dinge[typ] = true
+			teile.append("%s %s %d/%d" % ["✓" if ist >= soll else "✗", Gestaltung.OBJEKTE[typ]["name"], ist, soll])
+		gestalten_text.text = "%s wünscht sich:  %s\nPasst das Gehege gut, sind die Tiere glücklicher und locken mehr Gäste." % [TierDaten.TIERE[art]["name"], "   ".join(teile)]
+		var v: Dictionary = welt.vorlage_fuer(nummer, art)
+		var preis: int = Gestaltung.vorlage_preis(g["boden"], g["objekte"], v)
+		gestalten_vorlage.disabled = preis == 0
+		gestalten_vorlage.text = "Passend einrichten\n%d $" % preis if preis > 0 else "Passt schon\nperfekt"
+	# Gewünschte Sachen in den Werkzeugen grün hervorheben
+	for w in gestalten_knoepfe:
+		var knopf: Button = gestalten_knoepfe[w]
+		if not knopf.has_meta("wunsch"):
+			continue
+		var typ: String = w.get_slice(":", 1)
+		var gewuenscht: bool = wunsch_boden.has(typ) if w.begins_with("boden:") else wunsch_dinge.has(typ)
+		knopf.get_meta("wunsch").add_theme_color_override("font_color", Color(0.55, 1.0, 0.45) if gewuenscht else Color(1, 1, 1))
+		knopf.get_meta("wunsch").text = ("♥ " if gewuenscht else "") + (Gestaltung.BODEN[typ]["name"] if w.begins_with("boden:") else Gestaltung.OBJEKTE[typ]["name"])
 
 
 ## Runde Knöpfe am rechten Rand: Verschieben, Abreißen, Fertig.
@@ -1175,6 +1443,17 @@ func zeige_gehege_info(nummer: int) -> void:
 		anbauen.disabled = spiel.geld < int(bau["preis"]) or spiel.level < int(bau["level"])
 		brut_reihe.add_child(anbauen)
 		brut_reihe.add_child(_label("Mit einem Brut-Anbau bekommen Männchen und\nWeibchen derselben Art hier Babys.", 17))
+	var gestalten_reihe := HBoxContainer.new()
+	gestalten_reihe.add_theme_constant_override("separation", 12)
+	info_liste.add_child(gestalten_reihe)
+	var gestalten := _knopf("Gehege\ngestalten", func(): spiel.gestalten_starten(nummer))
+	gestalten.custom_minimum_size = Vector2(190, 60)
+	var g_stil := StyleBoxFlat.new()
+	g_stil.bg_color = Color(0.3, 0.55, 0.28)
+	g_stil.set_corner_radius_all(12)
+	gestalten.add_theme_stylebox_override("normal", g_stil)
+	gestalten_reihe.add_child(gestalten)
+	gestalten_reihe.add_child(_label("Boden malen, Bäume, Felsen, Teiche und Hütten aufstellen.\nJe besser es zu den Wünschen der Tiere passt, desto glücklicher sind sie.", 17))
 	if tiere.is_empty():
 		info_liste.add_child(_label("Noch leer. Setze ein Tier aus der Kiste ein: Das Gehege verwandelt\nsich dann in seinen Lebensraum. Hier wohnt immer nur eine Tierart."))
 	else:
@@ -1184,10 +1463,14 @@ func zeige_gehege_info(nummer: int) -> void:
 		var gl_reihe := HBoxContainer.new()
 		gl_reihe.add_theme_constant_override("separation", 12)
 		info_liste.add_child(gl_reihe)
-		var gl_text := _label("Glück: %d %%   (Futter %d %%, Spielzeug %s, Deko +%d)" % [gl, roundi(g["futter"] * 100),
+		var gl_text := _label("Glück: %d %%   (Futter %d %%, Spielzeug %s, Deko +%d)  ·" % [gl, roundi(g["futter"] * 100),
 			"ja" if g["spielzeug"] else "nein", welt.deko_bei(nummer)], 20)
 		gl_text.add_theme_color_override("font_color", Color(1.0 - gl / 100.0, 0.9, 0.3))
 		gl_reihe.add_child(gl_text)
+		var lr: int = welt.lebensraum_wert(nummer)
+		var lr_text := _label("Lebensraum passt: %d %%" % lr, 20)
+		lr_text.add_theme_color_override("font_color", Color(1.0 - lr / 100.0, 0.55 + lr / 250.0, 0.3))
+		gl_reihe.add_child(lr_text)
 		var pflege := HBoxContainer.new()
 		pflege.add_theme_constant_override("separation", 10)
 		info_liste.add_child(pflege)
@@ -1261,6 +1544,7 @@ func _baue_hilfe() -> void:
 	var text := _label(
 		"1.  Tippe auf \"Bauen\" und baue ein Gehege direkt neben einen Weg.\n" +
 		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege. Pro Gehege nur eine Tierart!\n" +
+		"     Gehege antippen, dann \"Gehege gestalten\": Boden malen, Bäume, Felsen, Teiche, Hütten.\n     Passt es zu den Wünschen der Tiere, sind sie glücklicher.\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
 		"4.  Expedition = Lasso-Ritt: Finger halten, wischen, loslassen und in der Luft tippen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
@@ -1684,6 +1968,8 @@ func modus_anzeigen(modus: String) -> void:
 			hinweis_label.text = "Tippe auf Weg, Gehege, Stand oder Baum zum Abreißen (halbes Geld zurück)."
 		"einsetzen":
 			hinweis_label.text = "Tippe auf ein Gehege mit grünem Rahmen, um das Tier einzusetzen."
+		"gestalten":
+			hinweis_label.text = "Wähle unten Boden oder ein Ding und tippe ins Gehege. Über Boden kannst du auch wischen."
 
 
 ## Liegt dieser Bildschirmpunkt auf der Oberfläche (dann nicht in die Welt tippen)?
@@ -1695,9 +1981,11 @@ func ist_ueber_ui(pos: Vector2) -> bool:
 		return true
 	if werkzeug_leiste.visible and werkzeug_leiste.get_global_rect().has_point(pos):
 		return true
+	if gestalten_leiste.visible and gestalten_leiste.get_global_rect().has_point(pos):
+		return true
 	if wetter_knopf.get_global_rect().has_point(pos):
 		return true
-	return obere_leiste.get_global_rect().has_point(pos) or untere_leiste.get_global_rect().has_point(pos)
+	return obere_leiste.get_global_rect().has_point(pos) or (untere_leiste.visible and untere_leiste.get_global_rect().has_point(pos))
 
 
 func _minispiel_aktiv() -> bool:
@@ -2515,8 +2803,16 @@ func _leisten_anordnen() -> void:
 	bau_leiste.offset_right = mindest.x / 2.0
 	bau_leiste.offset_bottom = -unten - 8.0
 	bau_leiste.offset_top = bau_leiste.offset_bottom - mindest.y
+	gestalten_scroll.custom_minimum_size.x = min(1060.0, breite - 60.0)
+	var g_mindest: Vector2 = gestalten_leiste.get_combined_minimum_size()
+	gestalten_leiste.offset_left = -g_mindest.x / 2.0
+	gestalten_leiste.offset_right = g_mindest.x / 2.0
+	gestalten_leiste.offset_bottom = -8.0
+	gestalten_leiste.offset_top = gestalten_leiste.offset_bottom - g_mindest.y
 	var im_baumenue: bool = bau_leiste.visible
 	hinweis_label.offset_bottom = (bau_leiste.offset_top - 8.0) if im_baumenue else (-unten - 12.0)
+	if gestalten_leiste.visible:
+		hinweis_label.offset_bottom = gestalten_leiste.offset_top - 8.0
 	hinweis_label.offset_top = hinweis_label.offset_bottom - 80.0
 	wetter_knopf.position.y = obere_leiste.size.y + 8.0
 

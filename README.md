@@ -1,6 +1,6 @@
 # Wildpark Wunderland
 
-Ein 2D-Tierpark-Spiel für Android, gebaut mit der kostenlosen Spiele-Engine [Godot 4](https://godotengine.org).
+Ein Tierpark-Spiel für Android mit schräger Ansicht von oben (isometrisch), gebaut mit der kostenlosen Spiele-Engine [Godot 4](https://godotengine.org).
 
 Fange Tiere auf Expeditionen, baue Gehege und Wege und locke Gäste in deinen Park.
 Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr Geld verdienst du.
@@ -11,6 +11,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
    Mit **Verschieben** tippst du etwas Gebautes an und tippst dann dorthin, wo es hin soll. Du kannst es auch mit dem Finger dorthin ziehen.
    Stände bringen Geld: Jeder neue Gast kauft an jedem Stand am Weg etwas. Ein zweiter Stand derselben Art bringt nur noch die Hälfte.
 2. Öffne die **Kiste** und setze deine Tiere ins Gehege. In jedem Gehege lebt nur **eine Tierart**. Sobald das erste Tier einzieht, verwandelt sich das Gehege in seinen **Lebensraum**: Weide mit Heuballen, Felsen, Teich mit Schilf, Wald, Sandbau, Steppe mit Akazie, Löwenfelsen, Wasserloch, Schneewald, Eisscholle, Bergfelsen, Dschungel mit Bach, Klettergarten oder Bambuswald.
+   **Gehege gestalten:** Tippe auf ein Gehege und dann auf **Gehege gestalten**. Unten wählst du einen **Boden** (Gras, Erde, Sand, Steinboden, Schnee, Eis, Wasser) und malst ihn mit dem Finger ins Gehege, oder du stellst **Dinge** auf: Laubbaum, Tanne, Akazie, Urwaldbaum, Bambus, Busch, Felsen, Baumstamm, Holzhütte, Felshöhle und Klettergerüst. Mit **Entfernen** nimmst du ein Ding wieder weg (halbes Geld zurück). Jede Tierart **wünscht sich** etwas Bestimmtes, z. B. der Löwe Sand, Felsen, eine Akazie und eine Höhle, die Ente einen Teich und Büsche. Die Leiste zeigt mit ✓ und ✗, was schon passt, und wie viel Prozent das Gehege zum Tier passt. Gewünschte Sachen sind mit ♥ markiert. Mit **Passend einrichten** macht der Zoo alles auf einmal für dich. Je besser das Gehege passt, desto glücklicher sind die Tiere. Nur Schwimmer wie Enten, Robben, Pinguine, Eisbären, Elefanten oder Tiger gehen ins Wasser.
 3. Gäste kommen durch den Eingang und zahlen Eintritt.
 4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast. Das ist der **Lasso-Ritt**:
    - Wähle ein **Reittier** aus einem deiner Gehege. Tiere in der Kiste können nicht mit.
@@ -31,7 +32,7 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
 7. Im **Markt** verkaufst du Tiere aus der Kiste, die du nicht mehr brauchst. Tiere im Gehege kannst du verkaufen oder zurück in die Kiste holen, wenn du auf das Gehege tippst.
 8. Jedes Tier ist ein **Männchen** (blaues Zeichen ♂) oder ein **Weibchen** (rosa Zeichen ♀). Baue einen **Brut-Anbau** (500 $) an ein Gehege: im Baumenü auswählen und auf das Gehege tippen, oder im Gehege-Fenster auf "Brut-Anbau". Leben dort ein Männchen und ein Weibchen derselben Art und sind die Tiere mindestens 70 % glücklich, wird das Weibchen schwanger. Es geht in den Anbau, bekommt Babys (manchmal Zwillinge, selten Drillinge) und zieht sie groß. Danach kommen die Jungen in deine Kiste.
 
-9. **Tierglück:** Tippe auf ein Gehege. Dort fütterst du deine Tiere, kaufst Spielzeug (ab Level 2) oder einen Futterautomaten (ab Level 4), der automatisch füttert. Deko im Baumenü (Blumenbeet, Parkbank, Brunnen, Tier-Statue) macht Tiere in Gehegen daneben glücklicher. Glückliche Tiere locken mehr Gäste an und bekommen schneller Babys. Die Sterne oben zeigen, wie glücklich dein Zoo ist.
+9. **Tierglück:** Tippe auf ein Gehege. Das Glück hängt vom Futter (bis 40 Punkte), vom passenden Lebensraum (bis 40 Punkte), vom Spielzeug (10 Punkte) und von Deko ab. Dort fütterst du deine Tiere, kaufst Spielzeug (ab Level 2) oder einen Futterautomaten (ab Level 4), der automatisch füttert. Deko im Baumenü (Blumenbeet, Parkbank, Brunnen, Tier-Statue) macht Tiere in Gehegen daneben glücklicher. Glückliche Tiere locken mehr Gäste an und bekommen schneller Babys. Die Sterne oben zeigen, wie glücklich dein Zoo ist.
 10. **Laufende Kosten:** Futter kostet Geld, pro Tier und Tag: Häufig 80 $, Selten 200 $, Sehr selten 500 $, Legendär 1300 $. Schimmernde Tiere fressen doppelt so teures, goldene dreimal so teures Futter. Ein voller Napf reicht einen halben Tag. Satte, glückliche Tiere locken bis zu 1,5-mal so viele Gäste an, hungrige nur noch ein Viertel. Jeden Morgen zeigt dir der Zoo, was du gestern verdient und für Futter ausgegeben hast. Überlege also gut: viele Tiere fangen oder lieber gut für die vorhandenen sorgen?
 11. **Zoo-Level:** Gäste, gefangene Tiere und Aufträge geben Erfahrung. Jedes Level bringt Geld und schaltet Neues frei: Bauten, Deko und Biome (Savanne ab Level 4, Eiswelt ab Level 7, Dschungel ab Level 10).
 12. **Aufträge:** Es gibt immer 3 Aufträge, z. B. "Fange 3 Tiere" oder "Habe 20 Gäste gleichzeitig im Zoo". Ist einer fertig, holst du dir die Belohnung ab und ein neuer kommt.
@@ -80,7 +81,8 @@ Dein Spielstand bleibt erhalten.
 | `scripts/tier_zeichnung.gd` | Die Cartoon-Zeichnungen der Tiere aus Savanne, Eiswelt und Dschungel. |
 | `scripts/fische.gd` | Alle Fische und Meerestiere mit Zeichnungen, Preise fürs Angeln und die Aquarium-Becken. |
 | `scripts/wetter.gd` | Tag, Nacht und Wetter: Dunkelheit, Laternenlicht, Regen, Schnee und Blitze. |
-| `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles gezeichnet wird. |
+| `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles schräg von oben (isometrisch) gezeichnet wird. |
+| `scripts/gestaltung.gd` | Gehege gestalten: Böden, Dinge, Wünsche der Tierarten und die Bewertung. |
 | `scripts/hauptspiel.gd` | Geld, Preise, Expeditionen, Speichern und Steuerung. |
 | `scripts/oberflaeche.gd` | Knöpfe, Fenster, das Fang- und das Angel-Minispiel und die Innenansicht des Aquariats. |
 | `scripts/ritt.gd` | Der Lasso-Ritt: Reiten, Springen, Lasso, Bocken und Hindernisse. |
