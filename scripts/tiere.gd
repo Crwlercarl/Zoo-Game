@@ -126,8 +126,9 @@ const BAUTEN := [
 ]
 
 # ---------------------------------------------------------------- Pflege
-const FUTTER_DAUER := 240.0 # Sekunden, bis ein volles Gehege wieder hungrig ist
-const FUTTER_PREIS := 5 # pro Tier
+const FUTTER_DAUER := 300.0 # Sekunden, bis ein volles Gehege wieder hungrig ist (ein halber Tag)
+const FUTTER_TAG := [80, 200, 500, 1300] # Futterkosten pro Tier und Tag, je Seltenheit
+const FUTTER_VARIANTE := {"": 1.0, "s": 2.0, "g": 3.0} # schimmernde und goldene Tiere fressen feineres Futter
 const SPIELZEUG_PREIS := 200
 const SPIELZEUG_LEVEL := 2
 const AUTOMAT_PREIS := 800
@@ -246,6 +247,11 @@ static func name_von(art: String) -> String:
 		"g":
 			return name + " (golden)"
 	return name
+
+
+## Was ein Tier am Tag frisst (in $).
+static func futter_pro_tag(art: String) -> int:
+	return roundi(FUTTER_TAG[seltenheit_von(art)] * FUTTER_VARIANTE.get(variante(art), 1.0))
 
 
 static func seltenheit_von(art: String) -> int:

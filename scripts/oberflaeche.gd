@@ -1191,7 +1191,12 @@ func zeige_gehege_info(nummer: int) -> void:
 		var pflege := HBoxContainer.new()
 		pflege.add_theme_constant_override("separation", 10)
 		info_liste.add_child(pflege)
-		var futter := _knopf("Füttern\n%d $" % (tiere.size() * TierDaten.FUTTER_PREIS), func():
+		var kosten_text := _label("Futter: %d $ pro Tag (ein voller Napf reicht einen halben Tag).   Lockt Gäste: %d %%" % [welt.futter_pro_tag(nummer), roundi(welt.gaeste_faktor(nummer) * 100)], 18)
+		kosten_text.add_theme_color_override("font_color", Color(0.85, 0.85, 0.75))
+		kosten_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info_liste.add_child(kosten_text)
+		var fk: int = welt.fuetter_kosten(nummer)
+		var futter := _knopf("Füttern\n%d $" % fk if fk > 0 else "Satt", func():
 			spiel.gehege_fuettern(nummer)
 			zeige_gehege_info(nummer))
 		futter.custom_minimum_size = Vector2(150, 60)
@@ -1261,7 +1266,7 @@ func _baue_hilfe() -> void:
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
 		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
 		"7.  Im \"Markt\" verkaufst du Tiere. Baue einen Brut-Anbau ans Gehege: Dort bekommen Paare Babys.\n" +
-		"8.  Füttere deine Tiere (Gehege antippen). Spielzeug und Deko machen sie glücklicher.\n" +
+		"8.  Füttere deine Tiere (Gehege antippen). Futter kostet jeden Tag Geld, seltene Tiere fressen mehr.\n     Hungrige Tiere locken kaum Gäste an. Spielzeug und Deko machen sie glücklicher.\n" +
 		"9.  Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n" +
 		"10. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
 		"11. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n\n" +

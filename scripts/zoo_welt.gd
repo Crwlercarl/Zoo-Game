@@ -508,21 +508,22 @@ func gehege_sichtbar(nummer: int) -> bool:
 
 ## Wie spannend ist der Zoo? Mehr und seltenere Tiere = mehr Gäste.
 func attraktivitaet() -> int:
-	var punkte := 0
+	var punkte := 0.0
 	var arten := {}
 	for nummer in gehege:
 		if not gehege_sichtbar(nummer):
 			continue
-		# Glückliche Tiere locken mehr Gäste an (0,5x bis 1,5x)
-		var faktor := 0.5 + glueck(nummer) / 100.0
-		var summe := 0
+		var faktor := gaeste_faktor(nummer)
+		var summe := 0.0
 		for tier in gehege[nummer]["tiere"]:
 			summe += TierDaten.wert_von(tier["art"])
-			arten[TierDaten.basis(tier["art"])] = true
-		punkte += roundi(summe * faktor)
-	# Bonus für viele verschiedene Arten
-	punkte += arten.size() * 3
-	return punkte
+			# Bonus für viele verschiedene Arten, auch der hängt vom Glück ab
+			var b := TierDaten.basis(tier["art"])
+			if not arten.has(b):
+				arten[b] = true
+				summe += 3.0
+		punkte += summe * faktor
+	return roundi(punkte)
 
 
 ## Wie viele Gäste lockt das Aquariat an? Zählt nur, wenn es an einem Weg liegt.
@@ -701,6 +702,27 @@ func deko_bei(nummer: int) -> int:
 		if daten.has("deko") and umkreis.intersects(staende[s]["rect"]):
 			punkte += int(daten["deko"])
 	return min(punkte, TierDaten.DEKO_MAX)
+
+
+## Glückliche Tiere locken mehr Gäste an, vernachlässigte kaum noch (0,25x bis 1,5x).
+func gaeste_faktor(nummer: int) -> float:
+	return 0.25 + glueck(nummer) / 100.0 * 1.25
+
+
+## Was es kostet, den Napf wieder ganz zu füllen. Ein voller Napf reicht einen halben Tag.
+func fuetter_kosten(nummer: int) -> int:
+	var fehlt: float = 1.0 - float(gehege[nummer]["futter"])
+	if fehlt <= 0.01:
+		return 0
+	return max(1, ceili(futter_pro_tag(nummer) / 2.0 * fehlt))
+
+
+## Futterkosten aller Tiere im Gehege für einen ganzen Tag.
+func futter_pro_tag(nummer: int) -> int:
+	var summe := 0
+	for t in gehege[nummer]["tiere"]:
+		summe += TierDaten.futter_pro_tag(t["art"])
+	return summe
 
 
 func fuettern(nummer: int) -> void:

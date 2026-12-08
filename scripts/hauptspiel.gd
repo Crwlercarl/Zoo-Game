@@ -46,6 +46,8 @@ var _zustand_timer := 0.0
 var modus := "ansehen"
 var einsetz_index := -1
 var _speicher_timer := 0.0
+var einnahmen_heute := 0 # für die Tages-Abrechnung am Morgen
+var futter_heute := 0
 # Fische und Aquariat
 var fisch_eimer: Array = [] # gefangene Fische, die noch in kein Becken gesetzt wurden
 var fische_entdeckt := {}
@@ -112,6 +114,8 @@ func _neu_anlegen() -> void:
 	kiste = ["kaninchen|m", "kaninchen|w"]
 	entdeckt = {"kaninchen": true}
 	gaeste_gesamt = 0
+	einnahmen_heute = 0
+	futter_heute = 0
 	serie = 0
 	koeder = 0
 	netze = 0
@@ -162,6 +166,7 @@ func _process(delta: float) -> void:
 			if welten[i].gast_spawnen():
 				var einnahmen: int = welten[i].stand_einnahmen(1.5 if regnet() else 1.0)
 				geld += EINTRITT + einnahmen
+				einnahmen_heute += EINTRITT + einnahmen
 				gaeste_gesamt += 1
 				xp_bekommen(1)
 				if einnahmen > 0:
@@ -176,9 +181,10 @@ func _process(delta: float) -> void:
 			for nummer in w.gehege:
 				var g: Dictionary = w.gehege[nummer]
 				if g["automat"] and g["futter"] < 0.5 and not g["tiere"].is_empty():
-					var kosten: int = g["tiere"].size() * TierDaten.FUTTER_PREIS
+					var kosten: int = w.fuetter_kosten(nummer)
 					if geld >= kosten:
 						geld -= kosten
+						futter_heute += kosten
 						w.fuettern(nummer)
 		auftrag_zustand("gaeste", gaeste_jetzt)
 		auftrag_zustand("beliebt", beliebtheit_gesamt())
@@ -202,7 +208,7 @@ func _zeit_und_wetter(delta: float) -> void:
 	tageszeit += delta / TAG_DAUER
 	if tageszeit >= 1.0:
 		tageszeit -= 1.0
-		ui.meldung("Guten Morgen! Ein neuer Tag beginnt im Zoo.", 3.5)
+		_tages_abrechnung()
 	elif vorher < NACHT_START and tageszeit >= NACHT_START:
 		ui.meldung("Es wird Nacht. Draußen kommen kaum Gäste,\naber das Aquariat hat noch offen!", 4.5)
 	wetter_rest -= delta
@@ -419,13 +425,17 @@ func tier_aus_gehege(nummer: int, index: int, verkaufen: bool) -> void:
 
 func gehege_fuettern(nummer: int) -> void:
 	var anzahl: int = welt.gehege[nummer]["tiere"].size()
-	var kosten := anzahl * TierDaten.FUTTER_PREIS
+	var kosten: int = welt.fuetter_kosten(nummer)
 	if anzahl == 0:
+		return
+	if kosten <= 0:
+		ui.meldung("Die Tiere sind noch satt.")
 		return
 	if geld < kosten:
 		ui.meldung("Futter kostet %d $." % kosten)
 		return
 	geld -= kosten
+	futter_heute += kosten
 	welt.fuettern(nummer)
 	auftrag_ereignis("fuettern", 1)
 	ui.meldung("Mmh, lecker! Die Tiere sind satt.")
@@ -451,6 +461,33 @@ func gehege_automat(nummer: int) -> void:
 		return
 	geld -= TierDaten.AUTOMAT_PREIS
 	welt.gehege[nummer]["automat"] = true
+
+
+## Am Morgen: Wie viel hat der Zoo gestern verdient, und was hat das Futter gekostet?
+func _tages_abrechnung() -> void:
+	var text := "Guten Morgen! Ein neuer Tag beginnt im Zoo."
+	if einnahmen_heute > 0 or futter_heute > 0:
+		var gewinn := einnahmen_heute - futter_heute
+		text += "\nGestern: Einnahmen +%d $, Futter -%d $  =  %s%d $" % [einnahmen_heute, futter_heute, "+" if gewinn >= 0 else "", gewinn]
+		var hungrig := 0
+		for w in welten:
+			for nummer in w.gehege:
+				if not w.gehege[nummer]["tiere"].is_empty() and w.gehege[nummer]["futter"] < 0.15:
+					hungrig += 1
+		if hungrig > 0:
+			text += "\n%d Gehege %s Hunger! Hungrige Tiere locken kaum Gäste an." % [hungrig, "hat" if hungrig == 1 else "haben"]
+	einnahmen_heute = 0
+	futter_heute = 0
+	ui.meldung(text, 6.0)
+
+
+## Futterkosten aller Tiere im Zoo für einen Tag.
+func futter_pro_tag_gesamt() -> int:
+	var summe := 0
+	for w in welten:
+		for nummer in w.gehege:
+			summe += w.futter_pro_tag(nummer)
+	return summe
 
 
 ## Durchschnittliches Glück aller Tiere im Zoo (0 bis 100).
@@ -1291,6 +1328,8 @@ func speichern() -> void:
 		"tier_koeder": tier_koeder,
 		"koeder_wahl": koeder_wahl,
 		"netz_an": netz_an,
+		"einnahmen_heute": einnahmen_heute,
+		"futter_heute": futter_heute,
 		"taeglich_datum": taeglich_datum,
 		"album_belohnt": album_belohnt,
 		"xp": xp,
@@ -1347,6 +1386,8 @@ func laden() -> bool:
 		tier_koeder[i] = max(0, int(gespeicherte_koeder[i]))
 	koeder_wahl = clampi(int(daten.get("koeder_wahl", -1)), -1, 3)
 	netz_an = bool(daten.get("netz_an", true))
+	einnahmen_heute = int(daten.get("einnahmen_heute", 0))
+	futter_heute = int(daten.get("futter_heute", 0))
 	taeglich_datum = str(daten.get("taeglich_datum", ""))
 	album_belohnt = [false, false, false, false]
 	var belohnt: Array = daten.get("album_belohnt", [])
