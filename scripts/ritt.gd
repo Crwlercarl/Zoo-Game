@@ -27,6 +27,7 @@ var netz := false
 var netz_benutzt := false
 var taeglich := false # tägliche Expedition: nur sehr seltene und legendäre Tiere
 var luft := 0.0
+var unverwundbar := 0.0 # kurz nach einem Lasso-Fang können Hindernisse nichts anhaben
 var fallen := 0.0
 var lasso := {} # {"t", "von", "nach", "treffer"}
 var bock := {} # {"richtung", "ruck", "rest", "dauer"}: das Tier bockt und lässt sich nicht lenken
@@ -88,6 +89,7 @@ func starten(neues_gebiet: int, zoo_tier: String, koeder: int, mit_netz: bool, i
 	gefangen.clear()
 	lasso = {}
 	bock = {}
+	unverwundbar = 0.0
 	_druck = false
 	_naechstes_hindernis = 2.5
 	_naechstes_tier = 1.5
@@ -171,6 +173,7 @@ func _lasso_werfen() -> void:
 		ziel_spur = roundi(spur)
 		phase = "reiten"
 		naechster_bock = _bock_abstand() * randf_range(0.5, 0.9)
+		unverwundbar = 1.6
 		_banner("Gefangen mit dem Lasso! Halte durch!" if _druck else "Halte den Finger gedrückt!", 1.5)
 		if not _druck:
 			_abspringen.call_deferred() # sofort wieder losgelassen: weiter springen
@@ -181,16 +184,25 @@ func _lasso_werfen() -> void:
 func _bock_abstand() -> float:
 	var stufe := TierDaten.seltenheit_von(tier["art"])
 	var faktor := (1.0 + 0.6 * stufe) * (1.7 if tier.get("neu", false) else 1.0)
-	return 7.0 / faktor
+	return 11.0 / faktor
 
 
 func _bock_antwort(richtung: int) -> void:
 	if richtung == bock["richtung"]:
 		_banner("Gut festgehalten!", 0.8)
+		unverwundbar = max(unverwundbar, 0.6)
 		bock = {}
 		naechster_bock = _bock_abstand() * randf_range(0.7, 1.3)
 	else:
 		_banner("Andere Richtung!", 0.6)
+
+
+## Ist in dieser Spur bis zur Tiefe "bis" kein Hindernis?
+func _spur_frei(sp: int, bis: float) -> bool:
+	for o in objekte:
+		if o["typ"] == "hindernis" and absf(o["x"] - sp) < 0.3 and o["z"] > -0.5 and o["z"] < bis:
+			return false
+	return true
 
 
 ## Wie oft ein bockendes Tier ausbricht: seltene Tiere und später im Ritt öfter.
@@ -310,15 +322,20 @@ func _weiter(delta: float) -> void:
 				_abgeworfen("%s hat dich abgeworfen!" % TierDaten.name_von(tier["art"]))
 				return
 			bock["ruck"] -= delta
-			if bock["ruck"] <= 0.0:
+			# Das bockende Tier läuft nie selbst in ein Hindernis: kommt eins, springt es zur Seite
+			var gefahr := not _spur_frei(ziel_spur, 5.0)
+			if bock["ruck"] <= 0.0 or gefahr:
 				bock["ruck"] = _ruck_abstand()
 				var moeglich: Array = []
 				for sp in SPUREN:
-					if sp != ziel_spur:
+					if sp != ziel_spur and _spur_frei(sp, 7.0):
 						moeglich.append(sp)
-				ziel_spur = moeglich[randi() % moeglich.size()]
-	# Zusammenstoß mit einem Hindernis?
-	if absf(spur - ziel_spur) < 0.5:
+				if not moeglich.is_empty():
+					ziel_spur = moeglich[randi() % moeglich.size()]
+	if unverwundbar > 0.0:
+		unverwundbar -= delta
+	# Zusammenstoß mit einem Hindernis? (nicht beim Bocken und kurz nach einem Fang)
+	if absf(spur - ziel_spur) < 0.5 and bock.is_empty() and unverwundbar <= 0.0:
 		for o in objekte:
 			if o["typ"] == "hindernis" and absf(o["x"] - spur) < 0.5 and o["z"] < 0.45 and o["z"] > -0.3:
 				objekte.erase(o)
@@ -688,6 +705,11 @@ func _zeichne_reiter() -> void:
 		draw_set_transform_matrix(m)
 		_zeichne_ranger(mitte, s, false)
 		draw_set_transform_matrix(Transform2D.IDENTITY)
+	# Schutz-Schimmer, solange man unverwundbar ist
+	if unverwundbar > 0.0 and phase == "reiten":
+		var a: float = clampf(unverwundbar / 0.4, 0.0, 1.0) * (0.55 + 0.25 * sin(zeit * 18.0))
+		draw_arc(boden - Vector2(0, 40 * s), 62 * s, 0, TAU, 40, Color(1.0, 0.9, 0.4, a), max(3.0, 5 * s))
+		draw_arc(boden - Vector2(0, 40 * s), 70 * s, 0, TAU, 40, Color(1.0, 1.0, 0.8, a * 0.4), max(2.0, 3 * s))
 	# Lasso
 	if not lasso.is_empty():
 		var von := boden - Vector2(0, 60 * s + sin(luft / LUFT_ZEIT * PI) * size.y * 0.16)

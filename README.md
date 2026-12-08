@@ -16,8 +16,9 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
    - Wähle ein **Reittier** aus einem deiner Gehege. Tiere in der Kiste können nicht mit.
    - **Finger halten** = reiten. **Nach links oder rechts wischen** = Spur wechseln und Hindernissen ausweichen.
    - **Loslassen** = du springst in die Luft. **Tippe wieder**, wenn du über einem wilden Tier bist, dann fängt dich das Lasso auf seinen Rücken.
+   - Direkt nach einem Lasso-Fang bist du kurz **unverwundbar** (goldener Schimmer).
    - Reitest du ein wildes Tier **20 Sekunden**, gehört es dir, und du reitest weiter. Vorher abspringen und ein anderes fangen geht auch.
-   - Wilde Tiere **bocken**: Dann springt das Tier wild zwischen den Spuren hin und her und lässt sich nicht lenken, bis du in die Richtung des Pfeils wischst. Ein Balken zeigt, wie viel Zeit du hast. Läuft sie ab, wirft dich das Tier ab. Pass auch auf die Hindernisse auf! Tiere, die du noch nicht hast, und seltene Tiere bocken öfter und wilder.
+   - Wilde Tiere **bocken**: Dann springt das Tier wild zwischen den Spuren hin und her und lässt sich nicht lenken, bis du in die Richtung des Pfeils wischst. Ein Balken zeigt, wie viel Zeit du hast. Läuft sie ab, wirft dich das Tier ab. Beim Bocken weicht das Tier Hindernissen selbst aus. Tiere, die du noch nicht hast, und seltene Tiere bocken öfter und wilder.
    - Verloren hast du, wenn du gegen ein Hindernis reitest, mit dem Lasso danebenwirfst oder abgeworfen wirst.
    - Je weiter du kommst, desto schneller und schwerer wird es, aber seltene Tiere tauchen öfter auf.
    - **Tier-Köder** gibt es für jede Seltenheit (Häufig 40 $, Selten 120 $, Sehr selten 350 $, Legendär 900 $). Ein Köder lässt Tiere dieser Seltenheit viel öfter auftauchen.
