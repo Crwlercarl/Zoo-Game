@@ -74,6 +74,13 @@ var fang_gebiet := ""
 var serie_label: Label
 var koeder_schalter: CheckButton
 var netz_schalter: CheckButton
+var tier_koeder_knoepfe: Array[Button] = [] # Köder kaufen, je Seltenheit
+var koeder_wahl_knoepfe: Array[Button] = [] # ohne, Häufig, Selten, Sehr selten, Legendär
+var reittier_fenster: Control
+var reittier_titel: Label
+var reittier_liste: GridContainer
+var reittier_gebiet := 0
+var ritt: Control # der Lasso-Ritt (ritt.gd)
 var taeglich_knopf: Button
 var fang_rest := 0.0
 var fang_tempo := Vector2.ZERO
@@ -157,6 +164,11 @@ func _ready() -> void:
 	_baue_aquariat()
 	_baue_becken_popup()
 	_baue_wetter_anzeige()
+	_baue_reittier_wahl()
+	ritt = preload("res://scripts/ritt.gd").new()
+	ritt.spiel = spiel
+	ritt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	wurzel.add_child(ritt)
 	_baue_konfetti()
 	_baue_titel()
 	get_tree().root.size_changed.connect(_bildschirm_geaendert)
@@ -673,14 +685,14 @@ func _baue_expedition() -> void:
 	ausruestung.add_theme_constant_override("h_separation", 10)
 	ausruestung.add_theme_constant_override("v_separation", 8)
 	inhalt.add_child(ausruestung)
-	var koeder_kauf := _knopf("Köder kaufen\n%d $" % spiel.KOEDER_PREIS, spiel.koeder_kaufen)
+	var koeder_kauf := _knopf("Angelköder\n%d $" % spiel.KOEDER_PREIS, spiel.koeder_kaufen)
 	koeder_kauf.custom_minimum_size = Vector2(150, 64)
 	koeder_kauf.add_theme_font_size_override("font_size", 19)
 	ausruestung.add_child(koeder_kauf)
 	koeder_schalter = CheckButton.new()
 	koeder_schalter.add_theme_font_size_override("font_size", 19)
 	koeder_schalter.toggled.connect(func(an): spiel.koeder_an = an)
-	koeder_schalter.tooltip_text = "Köder: seltene Tiere doppelt so oft, Schimmer doppelt so oft"
+	koeder_schalter.tooltip_text = "Angelköder: seltene Fische doppelt so oft"
 	ausruestung.add_child(koeder_schalter)
 	var netz_kauf := _knopf("Netz kaufen\n%d $" % spiel.NETZ_PREIS, spiel.netz_kaufen)
 	netz_kauf.custom_minimum_size = Vector2(150, 64)
@@ -690,6 +702,39 @@ func _baue_expedition() -> void:
 	netz_schalter.add_theme_font_size_override("font_size", 19)
 	netz_schalter.toggled.connect(func(an): spiel.netz_an = an)
 	ausruestung.add_child(netz_schalter)
+	# Tier-Köder für den Lasso-Ritt: einer pro Seltenheit
+	var koeder_text := _label("Tier-Köder: Tiere der gewählten Seltenheit tauchen beim Ritt viel öfter auf.", 18)
+	koeder_text.add_theme_color_override("font_color", Color(0.75, 0.9, 0.75))
+	inhalt.add_child(koeder_text)
+	var kauf_reihe := HFlowContainer.new()
+	kauf_reihe.add_theme_constant_override("h_separation", 8)
+	kauf_reihe.add_theme_constant_override("v_separation", 8)
+	inhalt.add_child(kauf_reihe)
+	for stufe in 4:
+		var st: int = stufe
+		var b := _knopf("", func(): spiel.tier_koeder_kaufen(st))
+		b.custom_minimum_size = Vector2(150, 64)
+		b.add_theme_font_size_override("font_size", 17)
+		b.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[stufe])
+		kauf_reihe.add_child(b)
+		tier_koeder_knoepfe.append(b)
+	var wahl_reihe := HFlowContainer.new()
+	wahl_reihe.add_theme_constant_override("h_separation", 8)
+	wahl_reihe.add_theme_constant_override("v_separation", 8)
+	inhalt.add_child(wahl_reihe)
+	wahl_reihe.add_child(_label("Benutzen:", 18))
+	var gruppe := ButtonGroup.new()
+	for wahl in range(-1, 4):
+		var w: int = wahl
+		var b := _knopf("", func():
+			spiel.koeder_wahl = w
+			aktualisieren())
+		b.toggle_mode = true
+		b.button_group = gruppe
+		b.custom_minimum_size = Vector2(110, 52)
+		b.add_theme_font_size_override("font_size", 16)
+		wahl_reihe.add_child(b)
+		koeder_wahl_knoepfe.append(b)
 	# Tägliche Expedition
 	var taeglich := HBoxContainer.new()
 	taeglich.add_theme_constant_override("separation", 16)
@@ -1211,7 +1256,7 @@ func _baue_hilfe() -> void:
 		"1.  Tippe auf \"Bauen\" und baue ein Gehege direkt neben einen Weg.\n" +
 		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege. Pro Gehege nur eine Tierart!\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
-		"4.  Starte Expeditionen und tippe das Tier schnell an, um es zu fangen.\n" +
+		"4.  Expedition = Lasso-Ritt: Finger halten, wischen, loslassen und in der Luft tippen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
 		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
 		"7.  Im \"Markt\" verkaufst du Tiere. Baue einen Brut-Anbau ans Gehege: Dort bekommen Paare Babys.\n" +
@@ -1528,11 +1573,19 @@ func aktualisieren() -> void:
 	angel_knopf.disabled = not angeln_erlaubt or _minispiel_aktiv() or spiel.geld < FischDaten.ANGEL_PREIS
 	angel_knopf.text = "Angeln" if angeln_erlaubt else "Ab Level %d" % FischDaten.ANGEL_LEVEL
 	if expedition_fenster.visible:
-		serie_label.text = "Fang-Serie: x%d  –  seltene Tiere %d %% häufiger. Ein Fehlgriff setzt die Serie zurück." % [spiel.serie, roundi((spiel.serien_bonus() - 1.0) * 100.0)]
+		serie_label.text = "Lasso-Ritt: Reite auf einem Zoo-Tier. Finger halten = reiten, wischen = ausweichen, loslassen = springen, in der Luft tippen = Lasso. Reite ein wildes Tier 20 Sekunden, dann gehört es dir!"
 		koeder_schalter.set_pressed_no_signal(spiel.koeder_an)
-		koeder_schalter.text = "Köder benutzen (%d)" % spiel.koeder
+		koeder_schalter.text = "Angelköder benutzen (%d)" % spiel.koeder
 		netz_schalter.set_pressed_no_signal(spiel.netz_an)
-		netz_schalter.text = "Netz benutzen (%d)" % spiel.netze
+		netz_schalter.text = "Netz mitnehmen (%d)" % spiel.netze
+		for stufe in 4:
+			tier_koeder_knoepfe[stufe].text = "%s-Köder\n%d $  (hast %d)" % [TierDaten.SELTENHEIT_NAMEN[stufe], spiel.TIER_KOEDER_PREIS[stufe], spiel.tier_koeder[stufe]]
+		for i in koeder_wahl_knoepfe.size():
+			var wahl := i - 1
+			var b := koeder_wahl_knoepfe[i]
+			b.text = "Ohne" if wahl < 0 else "%s\n(%d)" % [TierDaten.SELTENHEIT_NAMEN[wahl], spiel.tier_koeder[wahl]]
+			b.disabled = wahl >= 0 and spiel.tier_koeder[wahl] <= 0
+			b.set_pressed_no_signal(spiel.koeder_wahl == wahl)
 		var frei: bool = spiel.taegliche_verfuegbar()
 		taeglich_knopf.disabled = not frei or _minispiel_aktiv()
 		taeglich_knopf.text = "Los!" if frei else "Morgen wieder"
@@ -1642,7 +1695,62 @@ func ist_ueber_ui(pos: Vector2) -> bool:
 
 
 func _minispiel_aktiv() -> bool:
-	return fang_aktiv or angel_phase != ""
+	return fang_aktiv or angel_phase != "" or (ritt != null and ritt.visible)
+
+
+## Kleines Konfetti, z.B. wenn beim Lasso-Ritt ein Tier gefangen wurde.
+func konfetti_klein() -> void:
+	var breite: float = wurzel.size.x
+	for i in 50:
+		_konfetti.append({
+			"pos": Vector2(breite / 2.0 + randf_range(-150, 150), wurzel.size.y * 0.3),
+			"tempo": Vector2(randf_range(-260, 260), randf_range(-420, -120)),
+			"farbe": Color.from_hsv(randf(), 0.75, 1.0), "winkel": randf() * TAU, "dreh": randf() * TAU,
+			"t": 0.0, "dauer": randf_range(1.2, 2.0), "schwer": true,
+		})
+
+
+## Fenster: Mit welchem Zoo-Tier willst du reiten?
+func _baue_reittier_wahl() -> void:
+	var teile := _fenster("Wähle dein Reittier")
+	reittier_fenster = teile[0]
+	reittier_titel = teile[2]
+	var inhalt: VBoxContainer = teile[1]
+	var text := _label("Nur Tiere aus deinen Gehegen können mit. Sie kommen danach wieder nach Hause.", 18)
+	text.add_theme_color_override("font_color", Color(0.8, 0.9, 0.8))
+	inhalt.add_child(text)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(640, 420)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inhalt.add_child(scroll)
+	reittier_liste = GridContainer.new()
+	reittier_liste.columns = 4
+	reittier_liste.add_theme_constant_override("h_separation", 10)
+	reittier_liste.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(reittier_liste)
+
+
+func zeige_reittier_wahl(gebiet: int) -> void:
+	reittier_gebiet = gebiet
+	reittier_titel.text = "Reittier für: %s  (%d $)" % [TierDaten.GEBIETE[gebiet]["name"], TierDaten.GEBIETE[gebiet]["kosten"]]
+	for kind in reittier_liste.get_children():
+		reittier_liste.remove_child(kind)
+		kind.queue_free()
+	reittier_liste.columns = 3 if hochformat else 4
+	for art in spiel.reittiere():
+		var feld := VBoxContainer.new()
+		feld.add_theme_constant_override("separation", 2)
+		feld.custom_minimum_size = Vector2(150, 0)
+		reittier_liste.add_child(feld)
+		feld.add_child(_tier_bild(art, Vector2(150, 90), 1.4))
+		var name := _label("%s\n%s" % [TierDaten.name_von(art).replace(" (schimmernd)", " *"), TierDaten.geschlecht_name(art)], 16)
+		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		feld.add_child(name)
+		var a: String = art
+		var los := _knopf("Reiten!", func(): spiel.ritt_starten(reittier_gebiet, a))
+		los.custom_minimum_size = Vector2(150, 54)
+		feld.add_child(los)
+	_oeffne(reittier_fenster)
 
 
 ## Ein kleines Bild, auf das ein Fisch gezeichnet wird.
@@ -2485,6 +2593,8 @@ func _konfetti_bewegen(delta: float) -> void:
 	for k in _konfetti:
 		k["t"] += delta
 		k["pos"] += k["tempo"] * delta
+		if k.get("schwer", false):
+			k["tempo"].y += 700.0 * delta
 		k["pos"].x += sin(k["t"] * 3.0 + k["dreh"]) * 40.0 * delta
 		k["winkel"] += delta * 2.0
 		k["dreh"] += delta * 8.0

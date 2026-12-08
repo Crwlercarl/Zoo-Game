@@ -12,11 +12,16 @@ Je mehr und je seltenere Tiere du hast, desto mehr Gäste kommen und desto mehr 
    Stände bringen Geld: Jeder neue Gast kauft an jedem Stand am Weg etwas. Ein zweiter Stand derselben Art bringt nur noch die Hälfte.
 2. Öffne die **Kiste** und setze deine Tiere ins Gehege. In jedem Gehege lebt nur **eine Tierart**. Sobald das erste Tier einzieht, verwandelt sich das Gehege in seinen **Lebensraum**: Weide mit Heuballen, Felsen, Teich mit Schilf, Wald, Sandbau, Steppe mit Akazie, Löwenfelsen, Wasserloch, Schneewald, Eisscholle, Bergfelsen, Dschungel mit Bach, Klettergarten oder Bambuswald.
 3. Gäste kommen durch den Eingang und zahlen Eintritt.
-4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast:
-   - **Spuren lesen:** Du wählst eine von drei Fährten. Große Spuren führen zu seltenen Tieren, die aber schneller sind. Glitzert es im Gebüsch, wartet dort ein schimmerndes Tier.
-   - **Fangen:** Tippe das Tier schnell an.
-   - **Fang-Serie:** Jeder Fang in Folge macht seltene Tiere wahrscheinlicher. Ein Fehlgriff setzt die Serie zurück.
-   - **Köder** (120 $) machen seltene und schimmernde Tiere doppelt so häufig. **Netze** (60 $) machen das Tier größer und langsamer und geben 3 Sekunden mehr Zeit.
+4. Starte eine **Expedition** in ein Biom, das du schon freigeschaltet hast. Das ist der **Lasso-Ritt**:
+   - Wähle ein **Reittier** aus einem deiner Gehege. Tiere in der Kiste können nicht mit.
+   - **Finger halten** = reiten. **Nach links oder rechts wischen** = Spur wechseln und Hindernissen ausweichen.
+   - **Loslassen** = du springst in die Luft. **Tippe wieder**, wenn du über einem wilden Tier bist, dann fängt dich das Lasso auf seinen Rücken.
+   - Reitest du ein wildes Tier **20 Sekunden**, gehört es dir, und du reitest weiter. Vorher abspringen und ein anderes fangen geht auch.
+   - Wilde Tiere **bocken**: Ein Pfeil zeigt, wohin du schnell wischen musst. Tiere, die du noch nicht hast, und seltene Tiere bocken öfter.
+   - Verloren hast du, wenn du gegen ein Hindernis reitest, mit dem Lasso danebenwirfst oder abgeworfen wirst.
+   - Je weiter du kommst, desto schneller und schwerer wird es, aber seltene Tiere tauchen öfter auf.
+   - **Tier-Köder** gibt es für jede Seltenheit (Häufig 40 $, Selten 120 $, Sehr selten 350 $, Legendär 900 $). Ein Köder lässt Tiere dieser Seltenheit viel öfter auftauchen.
+   - Das **Netz** (800 $) rettet dich einmal pro Ritt und ist danach verbraucht.
    - **Schimmernde Tiere** sind sehr selten und locken 4-mal so viele Gäste an.
    - **Tägliche Expedition:** Einmal am Tag gratis, mit garantiert sehr seltenem oder legendärem Tier.
 5. Seltene Tiere (blau, lila, gold) locken viel mehr Gäste an.
@@ -76,6 +81,7 @@ Dein Spielstand bleibt erhalten.
 | `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles gezeichnet wird. |
 | `scripts/hauptspiel.gd` | Geld, Preise, Expeditionen, Speichern und Steuerung. |
 | `scripts/oberflaeche.gd` | Knöpfe, Fenster, das Fang- und das Angel-Minispiel und die Innenansicht des Aquariats. |
+| `scripts/ritt.gd` | Der Lasso-Ritt: Reiten, Springen, Lasso, Bocken und Hindernisse. |
 | `.github/workflows/android-apk.yml` | Baut automatisch die APK für Android. |
 
 Die Datei `android/debug.keystore` ist ein Test-Schlüssel zum Signieren der APK.

@@ -3,8 +3,9 @@ extends Node2D
 
 const WEG_KOSTEN := 10 # muss zu TierDaten.BAUTEN passen
 const GEHEGE_KOSTEN := 300
-const KOEDER_PREIS := 120
-const NETZ_PREIS := 60
+const KOEDER_PREIS := 120 # Angelköder
+const NETZ_PREIS := 800 # das Netz rettet einmal pro Lasso-Ritt
+const TIER_KOEDER_PREIS := [40, 120, 350, 900] # Tier-Köder je Seltenheit
 const ALBUM_BELOHNUNG := 1000
 var BAU_MODI := ["bauen", "abriss"] # dazu kommen alle Bauten aus TierDaten.BAUTEN
 const EINTRITT := 8
@@ -32,6 +33,8 @@ var serie := 0 # Fänge in Folge
 var koeder := 0
 var netze := 0
 var koeder_an := true
+var tier_koeder: Array = [0, 0, 0, 0] # Köder für den Lasso-Ritt, je Seltenheit
+var koeder_wahl := -1 # welcher Tier-Köder beim nächsten Ritt benutzt wird (-1 = keiner)
 var netz_an := true
 var taeglich_datum := "" # an welchem Tag die tägliche Expedition geschafft wurde
 var album_belohnt: Array = [false, false, false, false]
@@ -112,6 +115,8 @@ func _neu_anlegen() -> void:
 	serie = 0
 	koeder = 0
 	netze = 0
+	tier_koeder = [0, 0, 0, 0]
+	koeder_wahl = -1
 	taeglich_datum = ""
 	album_belohnt = [false, false, false, false]
 	for i in welten.size():
@@ -799,8 +804,80 @@ func netz_kaufen() -> void:
 	netze += 1
 
 
-## Startet eine Expedition: Sofort geht die Spurensuche los.
+func tier_koeder_kaufen(stufe: int) -> void:
+	var preis: int = TIER_KOEDER_PREIS[stufe]
+	if geld < preis:
+		ui.meldung("Dieser Köder kostet %d $." % preis)
+		return
+	geld -= preis
+	tier_koeder[stufe] += 1
+	speichern()
+
+
+## Alle Tiere in Gehegen, auf denen man reiten kann (jede Art nur einmal).
+## Mamas im Brut-Anbau bleiben zu Hause.
+func reittiere() -> Array:
+	var liste: Array = []
+	for w in welten:
+		for nummer in w.gehege:
+			for t in w.gehege[nummer]["tiere"]:
+				if t["phase"] == "" and not liste.has(t["art"]):
+					liste.append(t["art"])
+	return liste
+
+
+## Expedition: Zuerst wählt man ein Reittier aus dem Zoo, dann startet der Lasso-Ritt.
 func expedition_starten(gebiet: int) -> void:
+	var kosten: int = TierDaten.GEBIETE[gebiet]["kosten"]
+	if not freigeschaltet[gebiet]:
+		ui.meldung("Schalte zuerst die Karte %s frei." % TierDaten.KARTEN[gebiet]["name"])
+		return
+	if geld < kosten:
+		ui.meldung("Nicht genug Geld!")
+		return
+	if reittiere().is_empty():
+		ui.meldung("Du brauchst ein Tier in einem Gehege, auf dem du reiten kannst.\nTiere in der Kiste können nicht mit.", 4.5)
+		return
+	ui.zeige_reittier_wahl(gebiet)
+
+
+func ritt_starten(gebiet: int, reittier: String) -> void:
+	var kosten: int = TierDaten.GEBIETE[gebiet]["kosten"]
+	if geld < kosten:
+		ui.meldung("Nicht genug Geld!")
+		return
+	geld -= kosten
+	var stufe := -1
+	if koeder_wahl >= 0 and tier_koeder[koeder_wahl] > 0:
+		stufe = koeder_wahl
+		tier_koeder[stufe] -= 1
+		if tier_koeder[stufe] <= 0:
+			koeder_wahl = -1
+	var mit_netz := netz_an and netze > 0
+	ui.schliesse_fenster()
+	ui.ritt.starten(gebiet, reittier, stufe, mit_netz)
+	speichern()
+
+
+## Das Netz hat beim Ritt gerettet und ist jetzt verbraucht.
+func netz_verbraucht() -> void:
+	netze = max(0, netze - 1)
+	speichern()
+
+
+func ritt_ergebnis(gefangen: Array, strecke: float) -> void:
+	xp_bekommen(int(strecke / 40.0))
+	if gefangen.is_empty():
+		serie = 0
+	speichern()
+
+
+func ritt_beendet() -> void:
+	ui.aktualisieren()
+
+
+## (Alt) Spurensuche-Expedition, wird nicht mehr benutzt.
+func _alte_expedition_starten(gebiet: int) -> void:
 	var kosten: int = TierDaten.GEBIETE[gebiet]["kosten"]
 	if not freigeschaltet[gebiet]:
 		ui.meldung("Schalte zuerst die Karte %s frei." % TierDaten.KARTEN[gebiet]["name"])
@@ -1205,6 +1282,8 @@ func speichern() -> void:
 		"koeder": koeder,
 		"netze": netze,
 		"koeder_an": koeder_an,
+		"tier_koeder": tier_koeder,
+		"koeder_wahl": koeder_wahl,
 		"netz_an": netz_an,
 		"taeglich_datum": taeglich_datum,
 		"album_belohnt": album_belohnt,
@@ -1256,6 +1335,11 @@ func laden() -> bool:
 	koeder = int(daten.get("koeder", 0))
 	netze = int(daten.get("netze", 0))
 	koeder_an = bool(daten.get("koeder_an", true))
+	tier_koeder = [0, 0, 0, 0]
+	var gespeicherte_koeder: Array = daten.get("tier_koeder", [])
+	for i in min(4, gespeicherte_koeder.size()):
+		tier_koeder[i] = max(0, int(gespeicherte_koeder[i]))
+	koeder_wahl = clampi(int(daten.get("koeder_wahl", -1)), -1, 3)
 	netz_an = bool(daten.get("netz_an", true))
 	taeglich_datum = str(daten.get("taeglich_datum", ""))
 	album_belohnt = [false, false, false, false]
