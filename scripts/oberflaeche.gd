@@ -18,6 +18,10 @@ var level_label: Label
 var sterne_bild: Control
 var auftraege_knopf: Button
 var auftraege_fenster: Control
+var reparatur_fenster: Control
+var reparatur_inhalt: VBoxContainer
+var pruefer_fenster: Control
+var pruefer_inhalt: VBoxContainer
 var zoo_fenster: Control
 var zoo_inhalt: VBoxContainer
 var zoo_reiter := {}
@@ -170,6 +174,12 @@ func _ready() -> void:
 	_baue_karten()
 	_baue_markt()
 	_baue_auftraege()
+	var rt := _fenster("Kaputt!")
+	reparatur_fenster = rt[0]
+	reparatur_inhalt = rt[1]
+	var pt := _fenster("Besuch vom Zoo-Prüfer")
+	pruefer_fenster = pt[0]
+	pruefer_inhalt = pt[1]
 	_baue_zoo_fenster()
 	_baue_kiste()
 	_baue_album()
@@ -1225,6 +1235,7 @@ func _geld_text(betrag: int) -> String:
 func _zoo_finanzen() -> void:
 	var farbe := Color(0.5, 1.0, 0.5) if spiel.geld >= 0 else Color(1.0, 0.45, 0.4)
 	zoo_inhalt.add_child(_zoo_zeile("Kontostand", "%d $" % spiel.geld, farbe, 24))
+	_zoo_pruefer()
 	zoo_inhalt.add_child(_zoo_ueberschrift("Preise"))
 	var namen := {"eintritt": "Eintritt", "essen": "Snack am Imbiss", "merch": "Souvenir"}
 	for art in ["eintritt", "essen", "merch"]:
@@ -1298,12 +1309,126 @@ func _zoo_finanzen() -> void:
 	zoo_inhalt.add_child(_zoo_zeile("Zusammen", "%d $" % (futter + lohn + unterhalt), Color(1.0, 0.6, 0.5), 21))
 
 
+## Der Zoo-Prüfer: letzte Bewertung und Einladen.
+func _zoo_pruefer() -> void:
+	zoo_inhalt.add_child(_zoo_ueberschrift("Zoo-Prüfer"))
+	if spiel.level < TierDaten.PRUEFER_LEVEL:
+		zoo_inhalt.add_child(_label("Ab Zoo-Level %d kommt ab und zu der Zoo-Prüfer und vergibt 1 bis 5 Sterne.\nGute Bewertungen bringen Geld und Erfahrung, schlechte kosten Strafe." % TierDaten.PRUEFER_LEVEL, 17))
+		return
+	var reihe := HBoxContainer.new()
+	reihe.add_theme_constant_override("separation", 12)
+	zoo_inhalt.add_child(reihe)
+	var text := ""
+	if not spiel.pruefer.is_empty():
+		text = spiel.pruefer_anzeige()
+	elif not spiel.pruefer_letzte.is_empty():
+		text = "Letzte Bewertung: %d von 5 Sternen" % int(spiel.pruefer_letzte["sterne"])
+	else:
+		text = "Der Prüfer war noch nicht da."
+	var l := _label(text, 19)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reihe.add_child(l)
+	var grund: String = spiel.pruefer_einladen_grund()
+	var knopf := _knopf("Prüfer einladen", func():
+		spiel.pruefer_einladen()
+		zoo_neu_fuellen())
+	knopf.custom_minimum_size = Vector2(200, 56)
+	knopf.disabled = grund != ""
+	reihe.add_child(knopf)
+	if grund != "" and spiel.pruefer.is_empty():
+		var g := _label(grund, 16)
+		g.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+		zoo_inhalt.add_child(g)
+
+
+## Fenster für einen kaputten Stand.
+func zeige_reparatur(nummer: int) -> void:
+	for kind in reparatur_inhalt.get_children().slice(1):
+		kind.get_parent().remove_child(kind)
+		kind.queue_free()
+	var stand: Dictionary = spiel.welt.staende[nummer]
+	var bau := TierDaten.bau_daten(stand["art"])
+	var l := _label("%s ist beim Sturm kaputtgegangen. Gäste können es nicht benutzen,\nbis es repariert ist. Wartungsarbeiter reparieren kaputte Sachen von allein." % bau["name"], 20)
+	reparatur_inhalt.add_child(l)
+	var kosten: int = spiel.reparatur_kosten(nummer)
+	var knopf := _knopf("Jetzt reparieren (%d $)" % kosten, func():
+		spiel.stand_reparieren(nummer)
+		reparatur_fenster.visible = false)
+	knopf.custom_minimum_size = Vector2(320, 64)
+	reparatur_inhalt.add_child(knopf)
+	_oeffne(reparatur_fenster)
+
+
+## Das Ergebnis vom Zoo-Prüfer mit Sternen und Bereichen.
+func zeige_pruefer(e: Dictionary) -> void:
+	for kind in pruefer_inhalt.get_children().slice(1):
+		kind.get_parent().remove_child(kind)
+		kind.queue_free()
+	var sterne: int = e["sterne"]
+	var sterne_bild := Control.new()
+	sterne_bild.custom_minimum_size = Vector2(760, 64)
+	sterne_bild.draw.connect(func():
+		for i in 5:
+			var m := Vector2(sterne_bild.size.x / 2 + (i - 2) * 66, 32)
+			var punkte := PackedVector2Array()
+			for k in 10:
+				var w := -PI / 2 + k * PI / 5
+				punkte.append(m + Vector2(cos(w), sin(w)) * (28.0 if k % 2 == 0 else 12.0))
+			sterne_bild.draw_colored_polygon(punkte, Color(1.0, 0.82, 0.2) if i < sterne else Color(0.35, 0.35, 0.38)))
+	pruefer_inhalt.add_child(sterne_bild)
+	var urteil: String = ["", "Das war gar nichts. Hier muss sich viel ändern!", "Nicht so gut. Da geht noch einiges.",
+		"Ein ordentlicher Zoo.", "Ein richtig schöner Zoo!", "Hervorragend! Einer der besten Zoos!"][sterne]
+	var u := _label("„%s“" % urteil, 24)
+	u.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pruefer_inhalt.add_child(u)
+	var raster := GridContainer.new()
+	raster.columns = 3
+	raster.add_theme_constant_override("h_separation", 14)
+	raster.add_theme_constant_override("v_separation", 6)
+	pruefer_inhalt.add_child(raster)
+	for t in e["teile"]:
+		var wert: float = t["wert"]
+		raster.add_child(_label(t["name"], 19))
+		var balken := ProgressBar.new()
+		balken.custom_minimum_size = Vector2(200, 20)
+		balken.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		balken.max_value = 1.0
+		balken.step = 0.01
+		balken.value = wert
+		balken.show_percentage = false
+		var fuell := StyleBoxFlat.new()
+		fuell.bg_color = Color(0.9, 0.3, 0.2) if wert < 0.5 else (Color(0.95, 0.75, 0.2) if wert < 0.8 else Color(0.35, 0.8, 0.35))
+		fuell.set_corner_radius_all(4)
+		balken.add_theme_stylebox_override("fill", fuell)
+		raster.add_child(balken)
+		var tipp := _label(t["tipp"] if wert < 0.8 else "Prima!", 16)
+		tipp.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4) if wert < 0.8 else Color(0.6, 1.0, 0.6))
+		tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tipp.custom_minimum_size.x = 330
+		raster.add_child(tipp)
+	var lohn := ""
+	if e["geld"] > 0:
+		lohn = "Belohnung: +%d $ und +%d Erfahrung" % [e["geld"], e["xp"]]
+	elif e["geld"] < 0:
+		lohn = "Strafe: %d $" % e["geld"]
+	else:
+		lohn = "Keine Belohnung diesmal."
+	var ll := _label(lohn, 21)
+	ll.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if e["geld"] >= 0 else Color(1.0, 0.5, 0.45))
+	pruefer_inhalt.add_child(ll)
+	_oeffne(pruefer_fenster)
+
+
 func _zoo_personal() -> void:
 	var w = spiel.welt
 	var kopf := _label("Personal auf der Karte \"%s\". Jede Karte braucht ihr eigenes Personal." % TierDaten.KARTEN[spiel.aktive_karte]["name"], 18)
 	kopf.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
 	zoo_inhalt.add_child(kopf)
-	for typ in ["pfleger", "wartung", "fuehrer"]:
+	var hoechstens := LevelZiele.personal_max(spiel.level)
+	var hinweis := _label("Auf Zoo-Level %d kannst du bis zu %d von jeder Sorte einstellen." % [spiel.level, hoechstens], 17)
+	hinweis.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	zoo_inhalt.add_child(hinweis)
+	for typ in ["pfleger", "wartung", "fuehrer", "tierarzt"]:
 		var d: Dictionary = w.PERSONAL[typ]
 		var reihe := HBoxContainer.new()
 		reihe.add_theme_constant_override("separation", 12)
@@ -1322,6 +1447,9 @@ func _zoo_personal() -> void:
 			if t == "pfleger":
 				bild.draw_rect(Rect2(m + Vector2(-12, -54), Vector2(24, 4)), hose.darkened(0.3))
 				bild.draw_rect(Rect2(m + Vector2(-7, -60), Vector2(14, 7)), hose.darkened(0.3))
+			elif t == "tierarzt":
+				bild.draw_rect(Rect2(m + Vector2(-3, -33), Vector2(6, 14)), Color(0.85, 0.15, 0.15))
+				bild.draw_rect(Rect2(m + Vector2(-7, -29), Vector2(14, 6)), Color(0.85, 0.15, 0.15))
 			elif t == "fuehrer":
 				bild.draw_line(m + Vector2(14, -20), m + Vector2(14, -62), Color(0.3, 0.3, 0.3), 2)
 				bild.draw_colored_polygon(PackedVector2Array([m + Vector2(14, -62), m + Vector2(30, -57), m + Vector2(14, -52)]), Color(1, 0.85, 0.15))
@@ -1344,6 +1472,9 @@ func _zoo_personal() -> void:
 			spiel.personal_einstellen(t)
 			zoo_neu_fuellen())
 		plus.custom_minimum_size = Vector2(130, 56)
+		plus.disabled = anzahl >= hoechstens or (typ == "tierarzt" and spiel.level < TierDaten.EREIGNIS_LEVEL)
+		if typ == "tierarzt" and spiel.level < TierDaten.EREIGNIS_LEVEL:
+			plus.text = "ab Level %d" % TierDaten.EREIGNIS_LEVEL
 		reihe.add_child(plus)
 		var minus := _knopf("Entlassen", func():
 			spiel.personal_entlassen(t)
@@ -1408,11 +1539,23 @@ func _zoo_gaeste() -> void:
 		zoo_inhalt.add_child(_zoo_zeile("Gäste gerade auf dieser Karte", "%d" % n))
 		zoo_inhalt.add_child(_zoo_zeile("Gute Laune", "%d %%" % roundi(laune / n * 100.0)))
 		zoo_inhalt.add_child(_zoo_zeile("Haben Hunger  /  müssen mal  /  sind müde", "%d  /  %d  /  %d" % [hunger, klo, muede]))
+	zoo_inhalt.add_child(_zoo_ueberschrift("Was die Gäste auf Level %d erwarten" % spiel.level))
+	var arten_jetzt: int = spiel.ziel_wert("arten")
+	var arten_ok: bool = arten_jetzt >= spiel.anspruch_arten()
+	zoo_inhalt.add_child(_zoo_zeile("Verschiedene Tierarten im ganzen Zoo", "%d von %d" % [arten_jetzt, spiel.anspruch_arten()],
+		Color(0.6, 1.0, 0.6) if arten_ok else Color(1.0, 0.6, 0.5)))
+	if spiel.anspruch_deko() > 0:
+		var deko_jetzt: int = spiel.deko_summe(w)
+		zoo_inhalt.add_child(_zoo_zeile("Deko auf dieser Karte (Punkte)", "%d von %d" % [deko_jetzt, spiel.anspruch_deko()],
+			Color(0.6, 1.0, 0.6) if deko_jetzt >= spiel.anspruch_deko() else Color(1.0, 0.6, 0.5)))
 	zoo_inhalt.add_child(_zoo_ueberschrift("Was die Gäste sagen"))
 	var tipps := {"hunger": "Baue einen Imbiss an den Weg, bei langen Wegen auch einen zweiten.", "klo": "Baue eine Toilette (Baumenü, Stände), bei langen Wegen auch eine zweite.",
 		"muede": "Stelle Parkbänke an die Wege.", "muell": "Stelle Mülleimer auf und stelle Wartungsarbeiter ein.",
 		"teuer": "Senke die Preise am Imbiss oder Souvenirstand (Finanzen).", "traurig": "Kümmere dich um unglückliche Tiere.",
-		"eintritt": "Senke den Eintritt (Finanzen)."}
+		"eintritt": "Senke den Eintritt (Finanzen).",
+		"langweilig": "Fange neue Tierarten und setze sie in Gehege.", "kahl": "Baue Deko an die Wege: Blumen, Bänke, Brunnen und Statuen.",
+		"krank": "Rufe den Tierarzt (Gehege antippen) oder stelle einen ein.", "ausbruch": "Tippe ausgebüxte Tiere an, um sie einzufangen.",
+		"kaputt": "Tippe kaputte Stände an, um sie zu reparieren, oder stelle Wartungsarbeiter ein."}
 	var liste: Array = []
 	for k in w.beschwerden:
 		if w.beschwerden[k] >= 0.8:
@@ -1429,7 +1572,8 @@ func _zoo_gaeste() -> void:
 		zoo_inhalt.add_child(reihe)
 		var bild := Control.new()
 		bild.custom_minimum_size = Vector2(36, 36)
-		var symbol: String = {"hunger": "hunger", "klo": "toilette", "muede": "muede", "muell": "muell", "teuer": "teuer", "traurig": "traurig", "eintritt": "teuer"}[k]
+		var symbol: String = {"hunger": "hunger", "klo": "toilette", "muede": "muede", "muell": "muell", "teuer": "teuer", "traurig": "traurig", "eintritt": "teuer",
+			"langweilig": "artgenossen", "kahl": "lebensraum", "krank": "krank", "ausbruch": "traurig", "kaputt": "traurig"}.get(k, "traurig")
 		bild.draw.connect(func(): Symbole.beduerfnis(bild, symbol, bild.size / 2, 1.1))
 		reihe.add_child(bild)
 		var l := _label("„%s“  %s" % [w.BESCHWERDE_TEXT[k], tipps[k]], 18)
@@ -1445,7 +1589,10 @@ func _baue_auftraege() -> void:
 
 
 func _auftraege_zustand() -> String:
-	return JSON.stringify([spiel.level, spiel.xp, spiel.auftraege])
+	var ziele: Array = []
+	for z in spiel.level_ziele():
+		ziele.append([z["wert"], z["fertig"]])
+	return JSON.stringify([spiel.level, spiel.xp, spiel.auftraege, ziele])
 
 
 func auftraege_neu_fuellen() -> void:
@@ -1464,9 +1611,50 @@ func auftraege_neu_fuellen() -> void:
 	balken.max_value = bedarf
 	balken.value = spiel.xp
 	auftraege_liste.add_child(balken)
-	var neu: Array = TierDaten.freischaltungen(spiel.level + 1)
-	if spiel.level < TierDaten.MAX_LEVEL and not neu.is_empty():
-		auftraege_liste.add_child(_label("Nächstes Level bringt: " + ", ".join(neu), 18))
+	if spiel.level < TierDaten.MAX_LEVEL:
+		# Level-Ziele mit Häkchen
+		var ziel_kasten := PanelContainer.new()
+		var zstil := StyleBoxFlat.new()
+		zstil.bg_color = Color(0.16, 0.22, 0.32)
+		zstil.set_corner_radius_all(12)
+		zstil.set_content_margin_all(10)
+		ziel_kasten.add_theme_stylebox_override("panel", zstil)
+		auftraege_liste.add_child(ziel_kasten)
+		var zspalte := VBoxContainer.new()
+		zspalte.add_theme_constant_override("separation", 4)
+		ziel_kasten.add_child(zspalte)
+		var zt := _label("Ziele für Level %d (dazu brauchst du die volle Erfahrung):" % (spiel.level + 1), 21)
+		zt.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		zspalte.add_child(zt)
+		for z in spiel.level_ziele():
+			var zreihe := HBoxContainer.new()
+			zreihe.add_theme_constant_override("separation", 10)
+			zspalte.add_child(zreihe)
+			var haken := Control.new()
+			haken.custom_minimum_size = Vector2(30, 30)
+			var fertig_z: bool = z["fertig"]
+			haken.draw.connect(func():
+				var m := haken.size / 2
+				if fertig_z:
+					haken.draw_circle(m, 13, Color(0.3, 0.75, 0.3))
+					haken.draw_polyline(PackedVector2Array([m + Vector2(-6, 0), m + Vector2(-1, 5), m + Vector2(7, -6)]), Color.WHITE, 3.5)
+				else:
+					haken.draw_arc(m, 12, 0, TAU, 24, Color(0.75, 0.8, 0.85), 2.5))
+			zreihe.add_child(haken)
+			var stand_text := "" if fertig_z else "   (%d / %d)" % [mini(z["wert"], z["ziel"]), z["ziel"]]
+			var zl := _label(z["text"] + stand_text, 19)
+			zl.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if fertig_z else Color(0.92, 0.92, 0.92))
+			zl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			zl.custom_minimum_size.x = 700
+			zreihe.add_child(zl)
+		var neu: Array = TierDaten.freischaltungen(spiel.level + 1)
+		var bringt := "Nächstes Level bringt: %d $" % ((spiel.level + 1) * 150)
+		if not neu.is_empty():
+			bringt += ", " + ", ".join(neu)
+		var bl := _label(bringt, 18)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bl.custom_minimum_size.x = 740
+		zspalte.add_child(bl)
 	auftraege_liste.add_child(_label("Erfahrung gibt es für Gäste, gefangene Tiere und erledigte Aufträge.", 18))
 	for i in spiel.auftraege.size():
 		var a: Dictionary = spiel.auftraege[i]
@@ -1809,6 +1997,7 @@ func zeige_gehege_info(nummer: int) -> void:
 				"artgenossen": "Zu allein! Setze weitere Tiere dieser Art ein." if not welt.einzelgaenger(welt.gehege_art(nummer)) else "Zu viele Tiere: Diese Art lebt lieber allein.",
 				"beschaeftigung": "Langeweile! Kaufe Spielzeug oder stelle Klettergerüst, Baumstamm, Felsen oder eine Höhle auf.",
 				"sauberkeit": "Schmutzig! Miste aus, oder stelle einen Tierpfleger ein.",
+				"krank": "Ein Tier ist krank! Rufe den Tierarzt, oder stelle einen ein (Zoo > Personal).",
 			}
 			var tipp := _label("Tipp: " + tipps[problem], 18)
 			tipp.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
@@ -1835,6 +2024,13 @@ func zeige_gehege_info(nummer: int) -> void:
 		misten.custom_minimum_size = Vector2(150, 60)
 		misten.disabled = mist <= 0.05
 		pflege.add_child(misten)
+		if welt.kranke_im_gehege(nummer) > 0:
+			var arzt := _knopf("Tierarzt rufen\n%d $" % spiel.tierarzt_kosten(), func():
+				spiel.tierarzt_rufen(nummer)
+				zeige_gehege_info(nummer))
+			arzt.custom_minimum_size = Vector2(170, 60)
+			arzt.add_theme_color_override("font_color", Color(1.0, 0.6, 0.55))
+			pflege.add_child(arzt)
 		if not g["spielzeug"]:
 			var spiel_knopf := _knopf("Spielzeug\n%d $" % TierDaten.SPIELZEUG_PREIS, func():
 				spiel.gehege_spielzeug(nummer)
@@ -1902,7 +2098,7 @@ func _baue_hilfe() -> void:
 		"7.  Im \"Markt\" verkaufst du Tiere. Baue einen Brut-Anbau ans Gehege: Dort bekommen Paare Babys.\n" +
 		"8.  Tiere brauchen Futter, Platz, Artgenossen, Beschäftigung und ein sauberes Gehege (Gehege antippen).\n     Fehlt etwas, zeigen sie es in einer Gedankenblase. Futter kostet jeden Tag Geld.\n" +
 		"9.  Gäste brauchen Imbiss, Toiletten, Bänke und Mülleimer. Unter \"Zoo\" stellst du Preise ein,\n     stellst Tierpfleger, Wartungsarbeiter und Zooführer ein und siehst Einnahmen und Ausgaben.\n" +
-		"10. Erledige \"Aufträge\" und sammle Erfahrung: Jedes Zoo-Level schaltet Neues frei.\n" +
+		"10. Sammle Erfahrung und schaffe die Level-Ziele (unter \"Aufträge\"): Jedes Zoo-Level schaltet Neues frei.\n     Mit jedem Level erwarten die Gäste mehr Tierarten und mehr Deko.\n     Ab Level 3 passieren Überraschungen (kranke Tiere, Ausbrüche, Sturm), ab Level 5 kommt der Zoo-Prüfer.\n" +
 		"11. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
 		"12. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
@@ -2173,9 +2369,14 @@ func aktualisieren() -> void:
 	gaeste_label.text = "Gäste: %d" % gaeste_jetzt
 	tiere_label.text = "Tiere: %d   Arten: %d/%d" % [anzahl, spiel.entdeckt.size() + spiel.fische_entdeckt.size(), TierDaten.TIERE.size() + FischDaten.FISCHE.size()]
 	wetter_knopf.text = "%s   %s" % [spiel.uhrzeit(), spiel.wetter_name()]
+	if spiel.pruefer_anzeige() != "":
+		wetter_knopf.text += "   ·   " + spiel.pruefer_anzeige()
 	wetter_bild.queue_redraw()
 	attr_label.text = "Beliebtheit: %d" % spiel.beliebtheit_gesamt()
-	level_label.text = "Level %d  (%d %%)" % [spiel.level, floori(100.0 * spiel.xp / TierDaten.xp_fuer_level(spiel.level))]
+	if spiel.level < TierDaten.MAX_LEVEL and spiel.xp >= TierDaten.xp_fuer_level(spiel.level):
+		level_label.text = "Level %d  (Ziele!)" % spiel.level
+	else:
+		level_label.text = "Level %d  (%d %%)" % [spiel.level, floori(100.0 * spiel.xp / TierDaten.xp_fuer_level(spiel.level))]
 	sterne_bild.queue_redraw()
 	var fertig: int = spiel.auftraege_fertig()
 	var auftrag_bild: Control = auftraege_knopf.get_meta("symbol_bild")

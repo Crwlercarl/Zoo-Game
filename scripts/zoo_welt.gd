@@ -85,6 +85,7 @@ func neue_karte(neues_biom: int = biom) -> void:
 	eingang = karte["eingang"]
 	muell.clear()
 	personal.clear()
+	ausbrecher.clear()
 	zufriedenheit = 70.0
 	beschwerden.clear()
 	_felder_alt = true
@@ -320,6 +321,8 @@ func _felder_berechnen() -> void:
 	_felder.clear()
 	var quellen := {}
 	for nummer in staende:
+		if staende[nummer].get("kaputt", false):
+			continue # kaputte Stände kann niemand benutzen
 		var art: String = staende[nummer]["art"]
 		var arten: Array = [art]
 		if art in ["blumen", "brunnen", "statue", "bank"]:
@@ -384,7 +387,11 @@ func pfad_zu(start: Vector2i, ziele: Array) -> Array:
 
 ## Wegkacheln direkt am Zaun eines Geheges.
 func wege_am_gehege(nummer: int) -> Array:
-	var r: Rect2i = gehege[nummer]["rect"]
+	return wege_am_rect(gehege[nummer]["rect"])
+
+
+## Wegkacheln direkt neben einem Rechteck (Gehege oder Stand).
+func wege_am_rect(r: Rect2i) -> Array:
 	var liste: Array = []
 	for x in range(r.position.x, r.end.x):
 		for q in [Vector2i(x, r.position.y - 1), Vector2i(x, r.end.y)]:
@@ -893,13 +900,15 @@ func glueck(nummer: int) -> int:
 	for k in BEDUERFNIS_GEWICHT:
 		punkte += float(b[k]) * BEDUERFNIS_GEWICHT[k]
 	punkte += deko_bei(nummer) / 3.0
+	if kranke_im_gehege(nummer) > 0:
+		punkte -= 25.0 # kranke Tiere sind unglücklich
 	return clampi(roundi(punkte), 0, 100)
 
 
 ## Was Tiere brauchen und wie viele Glückspunkte es höchstens gibt (zusammen 100, dazu Deko bis +10).
 const BEDUERFNIS_GEWICHT := {"futter": 30.0, "lebensraum": 20.0, "platz": 15.0, "artgenossen": 15.0, "beschaeftigung": 10.0, "sauberkeit": 10.0}
 const BEDUERFNIS_NAMEN := {"futter": "Futter", "lebensraum": "Lebensraum", "platz": "Platz", "artgenossen": "Artgenossen", "beschaeftigung": "Beschäftigung", "sauberkeit": "Sauberkeit"}
-const BEDUERFNIS_PROBLEM := {"futter": "Hunger!", "lebensraum": "Falscher Lebensraum", "platz": "Zu eng!", "artgenossen": "Einsam!", "beschaeftigung": "Langeweile!", "sauberkeit": "Schmutzig!"}
+const BEDUERFNIS_PROBLEM := {"futter": "Hunger!", "lebensraum": "Falscher Lebensraum", "platz": "Zu eng!", "artgenossen": "Einsam!", "beschaeftigung": "Langeweile!", "sauberkeit": "Schmutzig!", "krank": "Krank!"}
 ## Diese Tiere leben lieber allein, alle anderen gern in der Gruppe
 const EINZELGAENGER := ["tiger", "schneeleopard", "eisbaer", "faultier", "nashorn"]
 const PLATZ_PRO_TIER := 2.5 # freie Kacheln, die ein Tier zum Laufen braucht
@@ -944,6 +953,8 @@ func beduerfnisse(nummer: int) -> Dictionary:
 
 ## Das Bedürfnis, das am wenigsten erfüllt ist (gewichtet nach verlorenen Punkten).
 func groesstes_problem(nummer: int) -> String:
+	if kranke_im_gehege(nummer) > 0:
+		return "krank"
 	var b := beduerfnisse(nummer)
 	var schlimmstes := ""
 	var verlust := 0.0
@@ -965,7 +976,7 @@ func deko_bei(nummer: int) -> int:
 	var punkte := 0
 	for s in staende:
 		var daten := TierDaten.bau_daten(staende[s]["art"])
-		if daten.has("deko") and umkreis.intersects(staende[s]["rect"]):
+		if daten.has("deko") and umkreis.intersects(staende[s]["rect"]) and not staende[s].get("kaputt", false):
 			punkte += int(daten["deko"])
 	return min(punkte, TierDaten.DEKO_MAX)
 
@@ -1007,13 +1018,19 @@ func gast_spawnen() -> bool:
 		"von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + aussen_richtung(eingang),
 		"rest": randf_range(40.0, 70.0), "geht": false, "farbe": farbe,
 		"hunger": randf_range(0.0, 0.5), "klo": randf_range(0.0, 0.4), "muede": randf_range(0.0, 0.3),
-		"laune": spiel.gast_start_laune() if spiel else 0.75, "will": "", "will_pause": 0.0, "nutzt": 0.0, "nutzt_art": "",
+		"laune": spiel.gast_start_laune(self) if spiel else 0.75, "will": "", "will_pause": 0.0, "nutzt": 0.0, "nutzt_art": "",
 		"zeigt": "", "merch": false, "muell": false, "beklagt": {},
 		"versatz": Vector2(randf_range(-14, 14), randf_range(-14, 14)),
 		"haut": haut[randi() % haut.size()], "haare": haare[randi() % haare.size()], "hose": hosen[randi() % hosen.size()],
 		"kind": randf() < 0.3, "extra": "eis" if wurf < 0.2 else ("ballon" if wurf < 0.35 else ("hut" if wurf < 0.5 else "")),
 		"ballon": Color.from_hsv(randf(), 0.7, 1.0), "staunen": 0.0, "blase": "", "schritt": randf() * 10.0,
 	})
+	if spiel:
+		# Erfüllt der Zoo die Ansprüche der Gäste? Sonst beschweren sie sich.
+		var malus: Dictionary = spiel.anspruch_malus(self)
+		for k in malus:
+			if malus[k] > 0.04 and randf() < 0.5:
+				_beschweren(gaeste.back(), k)
 	return true
 
 
@@ -1058,6 +1075,7 @@ func _process(delta: float) -> void:
 	_tiere_bewegen(delta)
 	_gaeste_bewegen(delta)
 	_personal_bewegen(delta)
+	_ausbrecher_bewegen(delta)
 	# Ab und zu weht der Wind ein Stück Müll weg
 	if not muell.is_empty() and randf() < delta * 0.4:
 		var q: Vector2i = muell.keys()[randi() % muell.size()]
@@ -1077,8 +1095,9 @@ func _tiere_bewegen(delta: float) -> void:
 	for nummer in gehege:
 		# Futter wird langsam aufgegessen
 		if not gehege[nummer]["tiere"].is_empty():
-			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta / TierDaten.FUTTER_DAUER)
-			gehege[nummer]["mist"] = min(1.0, gehege[nummer]["mist"] + gehege[nummer]["tiere"].size() * delta / MIST_DAUER)
+			var tempo: float = spiel.tempo_faktor() if spiel else 1.0
+			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta * tempo / TierDaten.FUTTER_DAUER)
+			gehege[nummer]["mist"] = min(1.0, gehege[nummer]["mist"] + gehege[nummer]["tiere"].size() * delta * tempo / MIST_DAUER)
 		# Glückliche Tiere zeigen ab und zu ein Herzchen
 		var tiere: Array = gehege[nummer]["tiere"]
 		if not tiere.is_empty() and not nacht and randf() < delta * 0.25 and glueck(nummer) >= 75:
@@ -1130,7 +1149,7 @@ func _tiere_bewegen(delta: float) -> void:
 				tier["dauer"] = tier["warte"]
 				continue
 			tier["links"] = bild(ziel).x < bild(pos).x
-			tier["pos"] = pos.move_toward(ziel, 28.0 * delta)
+			tier["pos"] = pos.move_toward(ziel, (12.0 if tier.get("krank", false) else 28.0) * delta)
 
 
 const BEDARF_TEMPO := {"hunger": 1.0 / 60.0, "klo": 1.0 / 60.0, "muede": 1.0 / 55.0}
@@ -1139,7 +1158,10 @@ const BEDARF_BILD := {"hunger": "hunger", "klo": "toilette", "muede": "muede"}
 const BESCHWERDE_TEXT := {"hunger": "Ich habe so einen Hunger!",
 	"klo": "Ich muss ganz dringend! Wo ist ein Klo?", "muede": "Meine Füße tun weh, wo kann ich mich setzen?",
 	"muell": "Hier liegt so viel Müll herum.", "teuer": "Das ist mir zu teuer!",
-	"traurig": "Die Tiere sehen unglücklich aus.", "eintritt": "Der Eintritt ist viel zu teuer!"}
+	"traurig": "Die Tiere sehen unglücklich aus.", "eintritt": "Der Eintritt ist viel zu teuer!",
+	"langweilig": "Hier gibt es ja kaum verschiedene Tiere.", "kahl": "Der Zoo sieht so kahl aus. Wo sind Blumen und Brunnen?",
+	"krank": "Das arme Tier dort ist krank!", "ausbruch": "Hilfe, da läuft ein Tier frei herum!",
+	"kaputt": "Der Stand dort ist ja kaputt."}
 
 
 func _beschweren(gast: Dictionary, grund: String) -> void:
@@ -1151,14 +1173,15 @@ func _beschweren(gast: Dictionary, grund: String) -> void:
 
 func _gaeste_bewegen(delta: float) -> void:
 	var bleiben: Array = []
+	var tempo: float = spiel.tempo_faktor() if spiel else 1.0
 	for gast in gaeste:
 		gast["rest"] -= delta
 		if gast["rest"] <= 0.0 and not gast["geht"]:
 			gast["geht"] = true
-		# Bedürfnisse wachsen
+		# Bedürfnisse wachsen (nicht beim Zoo-Prüfer, der ist beschäftigt)
 		var zeigt := ""
-		for k in BEDARF_TEMPO:
-			gast[k] = min(1.0, gast[k] + BEDARF_TEMPO[k] * delta)
+		for k in ([] if gast.get("pruefer", false) else BEDARF_TEMPO.keys()):
+			gast[k] = min(1.0, gast[k] + BEDARF_TEMPO[k] * delta * tempo)
 			if gast[k] > 0.85:
 				zeigt = BEDARF_BILD[k]
 				if gast[k] >= 1.0:
@@ -1203,7 +1226,11 @@ func _gaeste_bewegen(delta: float) -> void:
 					if not gast["geht"] and gast["nutzt"] <= 0.0 and randf() < 0.12 and g >= 0:
 						gast["staunen"] = randf_range(1.5, 3.0)
 						var gl := glueck(g)
-						if gl < 40:
+						if kranke_im_gehege(g) > 0:
+							gast["blase"] = "traurig"
+							gast["laune"] -= 0.05
+							_beschweren(gast, "krank")
+						elif gl < 40:
 							gast["blase"] = "traurig"
 							gast["laune"] -= 0.06
 							_beschweren(gast, "traurig")
@@ -1214,6 +1241,8 @@ func _gaeste_bewegen(delta: float) -> void:
 			bleiben.append(gast)
 		else:
 			# Gast geht: Wie zufrieden war er?
+			if gast.get("pruefer", false):
+				continue
 			zufriedenheit = lerpf(zufriedenheit, gast["laune"] * 100.0, 0.06)
 			for k in beschwerden:
 				beschwerden[k] *= 0.97
@@ -1321,6 +1350,8 @@ const PERSONAL := {
 		"text": "Sammelt den Müll auf den Wegen ein."},
 	"fuehrer": {"name": "Zooführer", "lohn": 300, "hemd": Color(0.2, 0.4, 0.8), "hose": Color(0.22, 0.22, 0.28),
 		"text": "Erzählt Gästen spannende Dinge über die Tiere. Gäste in der Nähe bekommen gute Laune."},
+	"tierarzt": {"name": "Tierarzt", "lohn": 350, "hemd": Color(0.95, 0.95, 0.97), "hose": Color(0.35, 0.55, 0.75),
+		"text": "Heilt kranke Tiere ganz von allein. Gibt es ab Zoo-Level 3."},
 }
 const PERSONAL_TEMPO := 1.6
 
@@ -1340,7 +1371,7 @@ func personal_einstellen(typ: String) -> bool:
 	var haut := [Color(1.0, 0.86, 0.72), Color(0.93, 0.74, 0.58), Color(0.76, 0.55, 0.38), Color(0.5, 0.34, 0.22)]
 	var haare := [Color(0.2, 0.13, 0.08), Color(0.45, 0.28, 0.12), Color(0.95, 0.8, 0.4), Color(0.75, 0.3, 0.12)]
 	personal.append({"typ": typ, "von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + aussen_richtung(eingang),
-		"pfad": [], "auftrag": -1, "muell_ziel": Vector2i(-1, -1), "arbeit": 0.0,
+		"pfad": [], "auftrag": -1, "muell_ziel": Vector2i(-1, -1), "arbeit": 0.0, "reparatur": -1,
 		"farbe": d["hemd"], "hose": d["hose"], "haut": haut[randi() % haut.size()], "haare": haare[randi() % haare.size()],
 		"kind": false, "extra": "hut" if typ == "pfleger" else "", "ballon": Color.WHITE, "staunen": 0.0, "blase": "",
 		"zeigt": "", "schritt": randf() * 10.0, "versatz": Vector2(randf_range(-10, 10), randf_range(-10, 10)), "nutzt": 0.0})
@@ -1387,6 +1418,11 @@ func _personal_bewegen(delta: float) -> void:
 		if f["auftrag"] >= 0 and gehege.has(f["auftrag"]):
 			f["arbeit"] = 3.0
 			continue
+		if f.get("reparatur", -1) >= 0:
+			if staende.has(f["reparatur"]) and staende[f["reparatur"]].get("kaputt", false):
+				f["arbeit"] = 4.0
+				continue
+			f["reparatur"] = -1
 		if f["muell_ziel"] != Vector2i(-1, -1):
 			if muell.has(f["muell_ziel"]) and f["von"] == f["muell_ziel"]:
 				f["arbeit"] = 1.2
@@ -1430,11 +1466,44 @@ func _neue_arbeit(f: Dictionary) -> void:
 			if bester >= 0:
 				f["auftrag"] = bester
 				f["pfad"] = pfad_zu(f["von"], wege_am_gehege(bester))
-		"wartung":
+		"tierarzt":
 			var vergeben := {}
+			for anderer in personal:
+				if anderer != f and anderer["typ"] == "tierarzt" and anderer["auftrag"] >= 0:
+					vergeben[anderer["auftrag"]] = true
+			for nummer in gehege:
+				if kranke_im_gehege(nummer) > 0 and not vergeben.has(nummer):
+					var ziele := wege_am_gehege(nummer)
+					if ziele.has(f["von"]):
+						f["auftrag"] = nummer
+						f["arbeit"] = 3.0
+						return
+					var pfad := pfad_zu(f["von"], ziele)
+					if not pfad.is_empty():
+						f["auftrag"] = nummer
+						f["pfad"] = pfad
+						return
+		"wartung":
+			f["reparatur"] = -1
+			var vergeben := {}
+			var repariert := {}
 			for anderer in personal:
 				if anderer != f and anderer["typ"] == "wartung":
 					vergeben[anderer["muell_ziel"]] = true
+					repariert[anderer.get("reparatur", -1)] = true
+			# Kaputte Stände zuerst reparieren
+			for nummer in staende:
+				if staende[nummer].get("kaputt", false) and not repariert.has(nummer):
+					var ziele := wege_am_rect(staende[nummer]["rect"])
+					if ziele.has(f["von"]):
+						f["reparatur"] = nummer
+						f["arbeit"] = 4.0
+						return
+					var pfad := pfad_zu(f["von"], ziele)
+					if not pfad.is_empty():
+						f["reparatur"] = nummer
+						f["pfad"] = pfad
+						return
 			var ziele: Array = []
 			for q in muell:
 				if not vergeben.has(q) and kachel(q) == WEG:
@@ -1463,9 +1532,210 @@ func _arbeit_fertig(f: Dictionary) -> void:
 			g["mist"] = 0.0
 			if not g["tiere"].is_empty():
 				effekt_herz(g["tiere"][0]["pos"] + Vector2(0, -30))
+		"tierarzt":
+			var nummer: int = f["auftrag"]
+			f["auftrag"] = -1
+			if gehege.has(nummer) and kranke_im_gehege(nummer) > 0:
+				heilen(nummer)
+				if spiel:
+					spiel.ui.meldung("Dein Tierarzt hat die kranken Tiere geheilt.", 3.0)
 		"wartung":
+			if f.get("reparatur", -1) >= 0:
+				if staende.has(f["reparatur"]):
+					stand_reparieren(f["reparatur"])
+				f["reparatur"] = -1
+				return
 			muell.erase(f["muell_ziel"])
 			f["muell_ziel"] = Vector2i(-1, -1)
+
+
+# ---------------------------------------------------------------- Überraschungen
+
+var ausbrecher: Array = [] # ausgebüxte Tiere: das Tier selbst, dazu "aus_gehege", "aus_zeit" und "aus_kachel"
+const STURM_ZIELE := ["essen", "merch", "toilette", "bank", "muelleimer", "blumen", "brunnen", "statue"]
+
+
+func kranke_im_gehege(nummer: int) -> int:
+	var n := 0
+	for t in gehege[nummer]["tiere"]:
+		if t.get("krank", false):
+			n += 1
+	return n
+
+
+## Ein Tier im Gehege wird krank. Gibt die Tierart zurück (oder "", wenn keins krank werden kann).
+func krank_machen(nummer: int) -> String:
+	var moeglich: Array = []
+	for t in gehege[nummer]["tiere"]:
+		if t["phase"] == "" and not t.get("krank", false):
+			moeglich.append(t)
+	if moeglich.is_empty():
+		return ""
+	var t: Dictionary = moeglich[randi() % moeglich.size()]
+	t["krank"] = true
+	return t["art"]
+
+
+func heilen(nummer: int) -> void:
+	for t in gehege[nummer]["tiere"]:
+		if t.get("krank", false):
+			t.erase("krank")
+			effekt_herz(t["pos"] + Vector2(0, -30))
+
+
+## Ein Tier büxt aus dem Gehege aus und läuft auf den Wegen herum.
+func ausbrechen(nummer: int) -> String:
+	var wege := wege_am_gehege(nummer)
+	if wege.is_empty():
+		return ""
+	var moeglich: Array = []
+	for t in gehege[nummer]["tiere"]:
+		if t["phase"] == "":
+			moeglich.append(t)
+	if moeglich.is_empty():
+		return ""
+	var t: Dictionary = moeglich[randi() % moeglich.size()]
+	gehege[nummer]["tiere"].erase(t)
+	var start: Vector2i = wege[randi() % wege.size()]
+	t["pos"] = mitte_von(start)
+	t["ziel"] = t["pos"]
+	t["warte"] = 0.0
+	t["aktion"] = ""
+	t["dort"] = false
+	t["aus_gehege"] = nummer
+	t["aus_zeit"] = 0.0
+	t["aus_kachel"] = start
+	ausbrecher.append(t)
+	return t["art"]
+
+
+func _ausbrecher_bewegen(delta: float) -> void:
+	for i in range(ausbrecher.size() - 1, -1, -1):
+		var t: Dictionary = ausbrecher[i]
+		t["aus_zeit"] += delta
+		var pos: Vector2 = t["pos"]
+		if pos.distance_to(t["ziel"]) < 2.0:
+			var moeglich: Array = []
+			for n in _nachbarn(t["aus_kachel"]):
+				if kachel(n) == WEG:
+					moeglich.append(n)
+			if not moeglich.is_empty():
+				var n: Vector2i = moeglich[randi() % moeglich.size()]
+				t["aus_kachel"] = n
+				t["ziel"] = mitte_von(n) + Vector2(randf_range(-10, 10), randf_range(-10, 10))
+		t["links"] = bild(t["ziel"]).x < bild(pos).x
+		t["pos"] = pos.move_toward(t["ziel"], 45.0 * delta)
+		# Gäste in der Nähe erschrecken sich
+		var hier: Vector2i = t["aus_kachel"]
+		for gast in gaeste:
+			var g: Vector2i = gast["von"]
+			if absi(g.x - hier.x) + absi(g.y - hier.y) <= 1 and not gast.get("pruefer", false):
+				if not gast["beklagt"].has("ausbruch"):
+					gast["laune"] = maxf(0.0, gast["laune"] - 0.12)
+					_beschweren(gast, "ausbruch")
+					gast["blase"] = "!"
+					gast["staunen"] = 0.8
+		# Tierpfleger fangen es nach einer Weile ein, sonst geht es irgendwann von allein zurück
+		var pfleger := anzahl_personal("pfleger") > 0
+		if (pfleger and t["aus_zeit"] > 40.0) or t["aus_zeit"] > 120.0:
+			var name: String = TierDaten.TIERE[TierDaten.basis(t["art"])]["name"]
+			einfangen(i)
+			if spiel:
+				if pfleger:
+					spiel.ui.meldung("Dein Tierpfleger hat %s wieder eingefangen." % name, 3.5)
+				else:
+					zufriedenheit = maxf(0.0, zufriedenheit - 8.0)
+					spiel.ui.meldung("%s ist von allein zurück ins Gehege gelaufen.\nDie Gäste haben sich aber sehr erschreckt." % name, 4.5)
+
+
+## Welches ausgebüxte Tier liegt an diesem Punkt (Bild-Koordinaten)? -1 = keins.
+func ausbrecher_bei(p: Vector2) -> int:
+	for i in ausbrecher.size():
+		var mitte := bild(ausbrecher[i]["pos"]) + Vector2(0, -12)
+		if mitte.distance_to(p) < 48.0:
+			return i
+	return -1
+
+
+## Bringt ein ausgebüxtes Tier zurück. Gibt false zurück, wenn es in die Kiste musste.
+func einfangen(i: int) -> bool:
+	var t: Dictionary = ausbrecher[i]
+	ausbrecher.remove_at(i)
+	var nummer: int = t["aus_gehege"]
+	for k in ["aus_gehege", "aus_zeit", "aus_kachel"]:
+		t.erase(k)
+	if gehege.has(nummer):
+		var liste: Array = gehege[nummer]["tiere"]
+		if liste.is_empty() or TierDaten.basis(liste[0]["art"]) == TierDaten.basis(t["art"]):
+			t["pos"] = _zufallspunkt_fuer(nummer, t["art"])
+			t["ziel"] = t["pos"]
+			liste.append(t)
+			effekt_herz(t["pos"] + Vector2(0, -30))
+			return true
+	if spiel:
+		spiel.kiste.append(t["art"])
+	return false
+
+
+## Ein Sturm macht einen Stand oder eine Deko kaputt und weht Müll auf die Wege.
+func sturm_schaden() -> String:
+	var moeglich: Array = []
+	for nummer in staende:
+		if staende[nummer]["art"] in STURM_ZIELE and not staende[nummer].get("kaputt", false):
+			moeglich.append(nummer)
+	var wege: Array = []
+	for i in kacheln.size():
+		if kacheln[i] == WEG:
+			wege.append(i)
+	for k in mini(6, wege.size()):
+		var w: int = wege[randi() % wege.size()]
+		var q := Vector2i(w % BREITE, w / BREITE)
+		muell[q] = mini(3, muell.get(q, 0) + 1)
+	if moeglich.is_empty():
+		return ""
+	var nummer: int = moeglich[randi() % moeglich.size()]
+	staende[nummer]["kaputt"] = true
+	_felder_alt = true
+	return TierDaten.bau_daten(staende[nummer]["art"])["name"]
+
+
+func stand_reparieren(nummer: int) -> void:
+	staende[nummer].erase("kaputt")
+	_felder_alt = true
+	effekt_staub(staende[nummer]["rect"])
+
+
+func kaputte_staende() -> int:
+	var n := 0
+	for nummer in staende:
+		if staende[nummer].get("kaputt", false):
+			n += 1
+	return n
+
+
+# ---------------------------------------------------------------- Zoo-Prüfer
+
+## Der Zoo-Prüfer läuft wie ein Gast durch den Zoo, mit Klemmbrett und Hut.
+func pruefer_kommt(dauer: float) -> bool:
+	if kachel(eingang) != WEG:
+		return false
+	pruefer_geht()
+	gaeste.append({
+		"von": eingang, "nach": eingang, "t": 1.0, "vorher": eingang + aussen_richtung(eingang),
+		"rest": dauer, "geht": false, "farbe": Color(0.25, 0.27, 0.35),
+		"hunger": 0.0, "klo": 0.0, "muede": 0.0,
+		"laune": 0.7, "will": "", "will_pause": 9999.0, "nutzt": 0.0, "nutzt_art": "",
+		"zeigt": "", "merch": true, "muell": false, "beklagt": {},
+		"versatz": Vector2.ZERO, "haut": Color(0.93, 0.74, 0.58), "haare": Color(0.35, 0.3, 0.28), "hose": Color(0.18, 0.18, 0.22),
+		"kind": false, "extra": "hut", "ballon": Color.WHITE, "staunen": 0.0, "blase": "", "schritt": 0.0, "pruefer": true,
+	})
+	return true
+
+
+func pruefer_geht() -> void:
+	for i in range(gaeste.size() - 1, -1, -1):
+		if gaeste[i].get("pruefer", false):
+			gaeste.remove_at(i)
 
 
 # ---------------------------------------------------------------- Laternen & Licht
@@ -1556,6 +1826,15 @@ func _draw() -> void:
 		var tp: Vector2i = t
 		var text: String = ("Tor: " if offen else "Gesperrt: ") + TierDaten.KARTEN[ziel]["name"]
 		liste.append([tiefe(mitte_von(tp)), func(): _zeichne_tor(tp, text, offen)])
+	# Ausgebüxte Tiere auf den Wegen
+	for t in ausbrecher:
+		var at: Dictionary = t
+		liste.append([tiefe(at["pos"]), func():
+			var ap := bild(at["pos"])
+			_zeichne_tier_bewegt(at, ap, zeit)
+			var bp := ap + Vector2(0, -58 + sin(zeit * 6.0) * 3.0)
+			draw_circle(bp, 13, Color(0.9, 0.15, 0.1))
+			draw_string(_schrift, bp + Vector2(-13, 8), "!", HORIZONTAL_ALIGNMENT_CENTER, 26, 22, Color.WHITE)])
 	# Gäste
 	for gast in gaeste:
 		if gast["nutzt"] > 0.0 and gast["nutzt_art"] == "toilette":
@@ -1858,6 +2137,13 @@ func _gedankenblase(m: Vector2, problem: String, zeit: float) -> void:
 func _zeichne_tier_ganz(tier: Dictionary, zeit: float) -> void:
 	var fuss := bild(tier["pos"])
 	_zeichne_tier_bewegt(tier, fuss, zeit)
+	if tier.get("krank", false):
+		# Krank: kleines Schild mit rotem Kreuz
+		var kp := fuss + Vector2(0, -60 + sin(zeit * 3.0) * 2.0)
+		draw_circle(kp, 12, Color.WHITE)
+		draw_arc(kp, 12, 0, TAU, 20, Color(0.8, 0.15, 0.15), 2.0)
+		draw_rect(Rect2(kp + Vector2(-2.5, -7), Vector2(5, 14)), Color(0.85, 0.15, 0.15))
+		draw_rect(Rect2(kp + Vector2(-7, -2.5), Vector2(14, 5)), Color(0.85, 0.15, 0.15))
 	if tier["phase"] == "schwanger":
 		var h := fuss + Vector2(0, -50 - sin(zeit * 3.0) * 3)
 		_herz(h, 0.6, Color(1.0, 0.35, 0.5))
@@ -1955,6 +2241,15 @@ func _zeichne_gast(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 		draw_colored_polygon(PackedVector2Array([wb + Vector2(-5, 5), wb + Vector2(-1, 7), wb + Vector2(-9, 12)]), Color(1, 1, 1, 0.95))
 		draw_circle(wb, 10, Color(1, 1, 1, 0.95))
 		Symbole.beduerfnis(self, gast["zeigt"], wb, 0.6)
+	if gast.get("pruefer", false):
+		# Klemmbrett und Stift
+		var kb := pos + Vector2(9, -20)
+		draw_rect(Rect2(kb + Vector2(-5, -7), Vector2(11, 14)), Color(0.55, 0.38, 0.2))
+		draw_rect(Rect2(kb + Vector2(-4, -5), Vector2(9, 11)), Color(0.97, 0.97, 0.95))
+		for zeile in 3:
+			draw_line(kb + Vector2(-3, -3 + zeile * 3), kb + Vector2(3, -3 + zeile * 3), Color(0.4, 0.4, 0.5), 1.0)
+		var mp := pos + Vector2(0, -64 + sin(Time.get_ticks_msec() / 300.0) * 2.0)
+		_text_mit_rand(mp + Vector2(-60, 0), "Zoo-Prüfer", 15, Color(1.0, 0.9, 0.4), 120)
 	# Sprechblase beim Staunen
 	if gast["staunen"] > 0.0:
 		var bl := kopf + Vector2(10, -16) * k
@@ -1995,6 +2290,11 @@ func _zeichne_personal(f: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 			draw_colored_polygon(PackedVector2Array([b + Vector2(-5, 0), b + Vector2(5, 0), b + Vector2(3, -6), b + Vector2(-3, -6)]), Color(0.9, 0.75, 0.35))
 			# Weste mit Streifen
 			draw_line(pos + Vector2(-5, -12), pos + Vector2(5, -12), Color(1, 1, 0.6), 1.5)
+		"tierarzt":
+			# Rotes Kreuz auf dem Kittel und eine Arzttasche
+			draw_rect(Rect2(pos + Vector2(-1.5, -19), Vector2(3, 8)), Color(0.85, 0.15, 0.15))
+			draw_rect(Rect2(pos + Vector2(-4, -16.5), Vector2(8, 3)), Color(0.85, 0.15, 0.15))
+			draw_rect(Rect2(pos + Vector2(6, -10), Vector2(9, 7)), Color(0.4, 0.25, 0.15))
 		"fuehrer":
 			# Fähnchen, damit die Gruppe ihn findet
 			var stab := pos + Vector2(8, -42)
@@ -2288,6 +2588,17 @@ func _zeichne_aquariat(pr: Rect2, nummer: int, zeit: float) -> void:
 func _zeichne_stand_schild(nummer: int) -> void:
 	var stand: Dictionary = staende[nummer]
 	var daten := TierDaten.bau_daten(stand["art"])
+	if stand.get("kaputt", false):
+		var kr: Rect2i = stand["rect"]
+		var km := bild((Vector2(kr.position) + Vector2(kr.size) * 0.5) * KACHEL)
+		var t := Time.get_ticks_msec() / 1000.0
+		for i in 4:
+			var f := fmod(t * 0.5 + i * 0.25, 1.0)
+			draw_circle(km + Vector2(sin(i * 2.0 + t) * 8.0, -30 - f * 50), 8 + f * 10, Color(0.35, 0.35, 0.38, 0.55 * (1.0 - f)))
+		var sm := km + Vector2(0, -95)
+		draw_rect(Rect2(sm + Vector2(-56, -13), Vector2(112, 26)), Color(0.95, 0.55, 0.1, 0.95))
+		draw_string(_schrift, sm + Vector2(-56, 7), "Kaputt!", HORIZONTAL_ALIGNMENT_CENTER, 112, 18, Color.WHITE)
+		return
 	if daten.has("deko") or rect_am_weg(stand["rect"]):
 		return
 	var r: Rect2i = stand["rect"]
@@ -2474,11 +2785,18 @@ func als_daten() -> Dictionary:
 	for nummer in gehege:
 		var r: Rect2i = gehege[nummer]["rect"]
 		var arten := []
-		for tier in gehege[nummer]["tiere"]:
-			arten.append(tier["art"])
 		var zustand := []
-		for tier in gehege[nummer]["tiere"]:
-			zustand.append({"phase": tier["phase"], "rest": tier["rest"], "babys": tier["babys"]})
+		# Ausgebüxte Tiere werden so gespeichert, als wären sie schon wieder im Gehege
+		var alle: Array = gehege[nummer]["tiere"].duplicate()
+		for t in ausbrecher:
+			if t["aus_gehege"] == nummer:
+				alle.append(t)
+		for tier in alle:
+			arten.append(tier["art"])
+			var z := {"phase": tier["phase"], "rest": tier["rest"], "babys": tier["babys"]}
+			if tier.get("krank", false):
+				z["krank"] = true
+			zustand.append(z)
 		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten, "futter": gehege[nummer]["futter"],
 			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"],
 			"brut": gehege[nummer]["brut"], "paarung": gehege[nummer]["paarung"], "zustand": zustand,
@@ -2496,6 +2814,8 @@ func als_daten() -> Dictionary:
 		var eintrag := {"x": sr.position.x, "y": sr.position.y, "art": staende[nummer]["art"], "verdient": staende[nummer]["verdient"]}
 		if staende[nummer].has("becken"):
 			eintrag["becken"] = staende[nummer]["becken"]
+		if staende[nummer].get("kaputt", false):
+			eintrag["kaputt"] = true
 		stand_liste.append(eintrag)
 	var personal_liste := []
 	for f in personal:
@@ -2571,7 +2891,10 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 					continue
 				if not tier_einsetzen(nummer, art):
 					abgelehnt.append(art)
-				elif k < zustand.size() and zustand[k] is Dictionary and gehege[nummer]["brut"]:
+					continue
+				if k < zustand.size() and zustand[k] is Dictionary and bool(zustand[k].get("krank", false)):
+					gehege[nummer]["tiere"].back()["krank"] = true
+				if k < zustand.size() and zustand[k] is Dictionary and gehege[nummer]["brut"]:
 					var tier: Dictionary = gehege[nummer]["tiere"].back()
 					var phase := str(zustand[k].get("phase", ""))
 					if phase in ["schwanger", "aufzucht"] and brut_mutter(nummer) < 0:
@@ -2602,6 +2925,8 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 		var nummer := stand_bauen(Rect2i(int(st["x"]), int(st["y"]), groesse, groesse), art)
 		if nummer >= 0:
 			staende[nummer]["verdient"] = int(st.get("verdient", 0))
+			if bool(st.get("kaputt", false)):
+				staende[nummer]["kaputt"] = true
 			if art == "aquariat" and st.has("becken"):
 				var becken: Array = []
 				for b in st["becken"]:

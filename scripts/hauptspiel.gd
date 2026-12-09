@@ -10,8 +10,8 @@ const ALBUM_BELOHNUNG := 1000
 var BAU_MODI := ["bauen", "abriss"] # dazu kommen alle Bauten aus TierDaten.BAUTEN
 const STANDARD_PREISE := {"eintritt": 8, "essen": 4, "merch": 8}
 const PREIS_GRENZEN := {"eintritt": [0, 60], "essen": [1, 15], "merch": [2, 30]}
-const KONTEN := ["eintritt", "imbiss", "souvenir", "futter", "loehne", "unterhalt"]
-const KONTO_NAMEN := {"eintritt": "Eintritt", "imbiss": "Imbiss", "souvenir": "Souvenirs", "futter": "Futter", "loehne": "Löhne", "unterhalt": "Unterhalt"}
+const KONTEN := ["eintritt", "imbiss", "souvenir", "pruefer", "futter", "loehne", "unterhalt"]
+const KONTO_NAMEN := {"eintritt": "Eintritt", "imbiss": "Imbiss", "souvenir": "Souvenirs", "pruefer": "Zoo-Prüfer", "futter": "Futter", "loehne": "Löhne", "unterhalt": "Unterhalt"}
 const START_GELD := 1000
 const SPEICHER_PFAD := "user://spielstand.json"
 const ZOOM_MIN := 0.35
@@ -139,6 +139,10 @@ func _neu_anlegen() -> void:
 	aktive_karte = 0
 	xp = 0
 	level = 1
+	ziel_zaehler = {}
+	ziel_erreicht = {}
+	pruefer_bestes = 0
+	ereignis_neu_anlegen()
 	auftraege = []
 	_auftraege_auffuellen()
 	_kamera_merker.clear()
@@ -197,6 +201,7 @@ func _process(delta: float) -> void:
 						w.fuettern(nummer)
 		auftrag_zustand("gaeste", gaeste_jetzt)
 		auftrag_zustand("beliebt", beliebtheit_gesamt())
+		_level_pruefen()
 	# Jede Spielstunde: Löhne und Unterhalt bezahlen
 	_stunden_timer += delta
 	if _stunden_timer >= TAG_DAUER / 24.0:
@@ -212,6 +217,7 @@ func _process(delta: float) -> void:
 			ui.meldung("Dein Zoo hat Schulden! Prüfe unter \"Zoo\" die Finanzen:\nPreise anpassen oder Personal entlassen.", 6.0)
 		elif geld >= 0:
 			_pleite_gemeldet = false
+	_ereignisse(delta)
 	# Brut-Anbau: Paare bekommen Babys, die Mama zieht sie groß
 	for i in welten.size():
 		for nummer in welten[i].gehege:
@@ -268,6 +274,8 @@ func _neues_wetter() -> void:
 			ui.meldung(("Es schneit!" if aktive_karte == 2 else "Es regnet!") + " Weniger Gäste, aber Snacks verkaufen sich besser.\nDas Aquariat ist jetzt besonders beliebt.", 5.0)
 		"gewitter":
 			ui.meldung("Ein Gewitter! Viele Gäste bleiben zu Hause.\nIns Aquariat kommen sie trotzdem.", 5.0)
+			if level >= TierDaten.EREIGNIS_LEVEL:
+				_sturm_in = randf_range(10.0, 40.0)
 
 
 func regnet() -> bool:
@@ -472,6 +480,38 @@ func gehege_ausmisten(nummer: int) -> void:
 	ui.meldung("Schön sauber! Die Tiere freuen sich.", 1.5)
 
 
+func tierarzt_kosten() -> int:
+	return 150 + level * 30
+
+
+## Den Tierarzt rufen: heilt sofort alle kranken Tiere im Gehege.
+func tierarzt_rufen(nummer: int) -> void:
+	if welt.kranke_im_gehege(nummer) == 0:
+		return
+	var kosten := tierarzt_kosten()
+	if geld < kosten:
+		ui.meldung("Der Tierarzt kostet %d $." % kosten)
+		return
+	buchen("unterhalt", -kosten)
+	welt.heilen(nummer)
+	xp_bekommen(5)
+	ui.meldung("Der Tierarzt war da. Alle Tiere sind wieder gesund!", 2.5)
+
+
+func reparatur_kosten(nummer: int) -> int:
+	return maxi(30, int(TierDaten.bau_daten(welt.staende[nummer]["art"])["preis"]) / 4)
+
+
+func stand_reparieren(nummer: int) -> void:
+	var kosten := reparatur_kosten(nummer)
+	if geld < kosten:
+		ui.meldung("Die Reparatur kostet %d $." % kosten)
+		return
+	buchen("unterhalt", -kosten)
+	welt.stand_reparieren(nummer)
+	ui.meldung("Repariert! Alles funktioniert wieder.", 2.0)
+
+
 func gehege_spielzeug(nummer: int) -> void:
 	if level < TierDaten.SPIELZEUG_LEVEL:
 		ui.meldung("Spielzeug gibt es ab Zoo-Level %d." % TierDaten.SPIELZEUG_LEVEL)
@@ -575,9 +615,47 @@ func preis_meinung(art: String) -> String:
 	return "viel zu teuer"
 
 
-func gast_start_laune() -> float:
+func gast_start_laune(w = null) -> float:
 	var r := preis_verhaeltnis("eintritt")
-	return clampf(0.8 - max(0.0, r - 1.0) * 0.4 + (0.08 if r < 0.7 else 0.0), 0.3, 0.9)
+	var laune: float = 0.8 - max(0.0, r - 1.0) * 0.4 + (0.08 if r < 0.7 else 0.0)
+	if w != null:
+		var malus := anspruch_malus(w)
+		for k in malus:
+			laune -= malus[k]
+	return clampf(laune, 0.25, 0.9)
+
+
+# ---------------------------------------------------------------- Ansprüche der Gäste
+# Je höher das Zoo-Level, desto mehr erwarten die Gäste.
+
+## So viele verschiedene Tierarten wollen die Gäste im Zoo sehen.
+func anspruch_arten() -> int:
+	return 1 + level / 2
+
+
+## So viel Deko (Punkte von Blumen, Bänken, Brunnen, Statuen) wollen die Gäste auf einer Karte sehen.
+func anspruch_deko() -> int:
+	return (level - 1) * 5
+
+
+func deko_summe(w) -> int:
+	var summe := 0
+	for nummer in w.staende:
+		summe += int(TierDaten.bau_daten(w.staende[nummer]["art"]).get("deko", 0))
+	return summe
+
+
+## Um wie viel schlechter neue Gäste gelaunt sind, weil der Zoo ihre Ansprüche nicht erfüllt.
+func anspruch_malus(w) -> Dictionary:
+	var fehlen := maxi(0, anspruch_arten() - ziel_wert("arten"))
+	var bedarf := anspruch_deko()
+	var anteil := 1.0 if bedarf <= 0 else clampf(float(deko_summe(w)) / bedarf, 0.0, 1.0)
+	return {"langweilig": minf(0.3, fehlen * 0.08), "kahl": (1.0 - anteil) * 0.15}
+
+
+## Wie viel schneller Gäste Hunger bekommen und Tiere fressen und Mist machen (wächst mit dem Level).
+func tempo_faktor() -> float:
+	return 1.0 + 0.02 * (level - 1)
 
 
 ## Wie wahrscheinlich kauft ein Gast etwas? Hängt vom Preis ab.
@@ -620,8 +698,15 @@ func unterhalt_pro_tag() -> int:
 
 
 func personal_einstellen(typ: String) -> void:
-	if welt.anzahl_personal(typ) >= 6:
-		ui.meldung("Mehr passen auf dieser Karte nicht.")
+	if typ == "tierarzt" and level < TierDaten.EREIGNIS_LEVEL:
+		ui.meldung("Den Tierarzt gibt es ab Zoo-Level %d." % TierDaten.EREIGNIS_LEVEL)
+		return
+	var hoechstens := LevelZiele.personal_max(level)
+	if welt.anzahl_personal(typ) >= hoechstens:
+		if hoechstens < 6:
+			ui.meldung("Auf Zoo-Level %d kannst du %d davon pro Karte haben.\nMit höheren Levels werden es mehr." % [level, hoechstens])
+		else:
+			ui.meldung("Mehr passen auf dieser Karte nicht.")
 		return
 	if not welt.personal_einstellen(typ):
 		ui.meldung("Baue zuerst einen Weg am Eingang.")
@@ -666,18 +751,347 @@ func sterne() -> int:
 func xp_bekommen(menge: int) -> void:
 	if level >= TierDaten.MAX_LEVEL:
 		return
-	xp += menge
-	while level < TierDaten.MAX_LEVEL and xp >= TierDaten.xp_fuer_level(level):
-		xp -= TierDaten.xp_fuer_level(level)
-		level += 1
-		var bonus := level * 100
-		geld += bonus
-		var neu: Array = TierDaten.freischaltungen(level)
-		var text := "Zoo-Level %d erreicht! +%d $" % [level, bonus]
-		if not neu.is_empty():
-			text += "\nNeu: " + ", ".join(neu)
-		ui.meldung(text, 6.0)
-		ui.konfetti()
+	# Mehr als fürs nächste Level gibt es nicht: Dann fehlen nur noch die Level-Ziele
+	xp = mini(xp + menge, TierDaten.xp_fuer_level(level))
+	_level_pruefen()
+
+
+# ---------------------------------------------------------------- Level-Ziele
+
+var ziel_zaehler := {} # mitgezählte Ziele im aktuellen Level, z.B. "babys" -> 2
+var ziel_erreicht := {} # Nummer des Ziels -> true (einmal geschafft bleibt geschafft)
+var pruefer_bestes := 0 # beste Prüfer-Bewertung im aktuellen Level
+var _ziele_gemeldet := false
+
+
+## Wo man bei einem Level-Ziel gerade steht.
+func ziel_wert(typ: String) -> int:
+	match typ:
+		"tiere", "arten", "glueck":
+			var tiere := 0
+			var arten := {}
+			var froh := 0
+			for w in welten:
+				for nummer in w.gehege:
+					var liste: Array = w.gehege[nummer]["tiere"]
+					tiere += liste.size()
+					for t in liste:
+						arten[TierDaten.basis(t["art"])] = true
+					if not liste.is_empty() and w.glueck(nummer) >= 70:
+						froh += 1
+			return {"tiere": tiere, "arten": arten.size(), "glueck": froh}[typ]
+		"stand":
+			var n := 0
+			for w in welten:
+				for nummer in w.staende:
+					if w.staende[nummer]["art"] == "essen":
+						n += 1
+			return n
+		"gaeste":
+			var n := 0
+			for w in welten:
+				n += w.gaeste.size()
+			return n
+		"personal":
+			var n := 0
+			for w in welten:
+				n += w.personal.size()
+			return n
+		"sterne":
+			return sterne()
+		"gewinn":
+			var heute := 0
+			var gestern := 0
+			for k in buchung_heute:
+				heute += int(buchung_heute[k])
+			for k in buchung_gestern:
+				gestern += int(buchung_gestern[k])
+			return maxi(heute, gestern)
+		"karte":
+			return freigeschaltet.count(true)
+		"zufrieden":
+			return roundi(zufriedenheit_gesamt())
+		"pruefer":
+			return pruefer_bestes
+	return int(ziel_zaehler.get(typ, 0))
+
+
+## Wie zufrieden die Gäste im ganzen Zoo sind (Durchschnitt der Karten mit Gästen).
+func zufriedenheit_gesamt() -> float:
+	var summe := 0.0
+	var n := 0
+	for i in welten.size():
+		if freigeschaltet[i] and not welten[i].gehege.is_empty():
+			summe += welten[i].zufriedenheit
+			n += 1
+	return summe / n if n > 0 else 0.0
+
+
+## Die Ziele fürs nächste Level mit Stand: {"typ", "ziel", "text", "wert", "fertig"}.
+func level_ziele() -> Array:
+	var liste := LevelZiele.fuer_level(level)
+	for i in liste.size():
+		var z: Dictionary = liste[i]
+		z["wert"] = ziel_wert(z["typ"])
+		z["fertig"] = ziel_erreicht.has(str(i)) or z["wert"] >= z["ziel"]
+	return liste
+
+
+## Prüft, ob neue Ziele geschafft sind und ob das nächste Level erreicht ist.
+func _level_pruefen() -> void:
+	if level >= TierDaten.MAX_LEVEL or ui == null:
+		return
+	var alle := true
+	var ziele := level_ziele()
+	for i in ziele.size():
+		var z: Dictionary = ziele[i]
+		if z["fertig"] and not ziel_erreicht.has(str(i)):
+			ziel_erreicht[str(i)] = true
+			ui.meldung("Level-Ziel geschafft: %s!" % z["text"], 3.5)
+		if not z["fertig"]:
+			alle = false
+	if xp < TierDaten.xp_fuer_level(level):
+		return
+	if not alle:
+		if not _ziele_gemeldet:
+			_ziele_gemeldet = true
+			ui.meldung("Deine Erfahrung reicht für Level %d!\nJetzt fehlen nur noch die Level-Ziele (unter \"Aufträge\")." % (level + 1), 6.0)
+		return
+	xp = 0
+	level += 1
+	ziel_zaehler = {}
+	ziel_erreicht = {}
+	pruefer_bestes = 0
+	_ziele_gemeldet = false
+	var bonus := level * 150
+	geld += bonus
+	var neu: Array = TierDaten.freischaltungen(level)
+	var text := "Zoo-Level %d erreicht! +%d $" % [level, bonus]
+	if not neu.is_empty():
+		text += "\nNeu: " + ", ".join(neu)
+	text += "\nDie Gäste erwarten jetzt etwas mehr von deinem Zoo."
+	ui.meldung(text, 7.0)
+	ui.konfetti()
+
+
+# ---------------------------------------------------------------- Überraschungen
+
+var _ereignis_timer := 0.0 # bis zur nächsten Überraschung
+var _sturm_in := -1.0 # Sekunden, bis der Sturm etwas kaputt macht (-1 = kein Sturm)
+var pruefer := {} # {} = kein Prüfer, sonst {"phase": "angekuendigt"/"da", "rest": Sekunden}
+var _pruefer_pause := 0.0 # bis sich der Prüfer von allein wieder anmeldet
+var pruefer_letzte := {} # das letzte Prüfer-Ergebnis
+
+
+func ereignis_neu_anlegen() -> void:
+	_ereignis_timer = randf_range(200.0, 320.0)
+	_sturm_in = -1.0
+	pruefer = {}
+	_pruefer_pause = TAG_DAUER * 0.6
+	pruefer_letzte = {}
+
+
+func _ereignisse(delta: float) -> void:
+	if level < TierDaten.EREIGNIS_LEVEL:
+		return
+	_ereignis_timer -= delta
+	if _ereignis_timer <= 0.0:
+		# Je höher das Level, desto öfter passiert etwas
+		_ereignis_timer = randf_range(220.0, 380.0) * (1.0 - minf(0.4, level * 0.02))
+		_zufalls_ereignis()
+	if _sturm_in >= 0.0:
+		_sturm_in -= delta
+		if _sturm_in < 0.0:
+			_sturm()
+	_pruefer_schritt(delta)
+
+
+func _zufalls_ereignis() -> void:
+	# Unglückliche Tiere büxen gern aus, in schmutzigen Gehegen werden Tiere eher krank
+	var ungluecklich: Array = []
+	var krank_gewicht: Array = []
+	for i in welten.size():
+		if not freigeschaltet[i]:
+			continue
+		var w = welten[i]
+		for nummer in w.gehege:
+			var g: Dictionary = w.gehege[nummer]
+			if g["tiere"].is_empty():
+				continue
+			if w.glueck(nummer) < 60 and not w.wege_am_gehege(nummer).is_empty():
+				ungluecklich.append([i, nummer])
+			krank_gewicht.append([i, nummer, 0.3 + float(g["mist"]) + (1.0 - float(g["futter"]))])
+	if krank_gewicht.is_empty():
+		return
+	var wurf := randf()
+	if wurf < 0.2:
+		_sturm()
+	elif wurf < 0.55 and not ungluecklich.is_empty():
+		var wahl: Array = ungluecklich[randi() % ungluecklich.size()]
+		var art: String = welten[wahl[0]].ausbrechen(wahl[1])
+		if art != "":
+			var name: String = TierDaten.TIERE[TierDaten.basis(art)]["name"]
+			ui.meldung("Achtung! %s ist ausgebüxt (%s)!\nTippe schnell auf das Tier, um es einzufangen.\nUnglückliche Tiere büxen leichter aus." % [name, TierDaten.KARTEN[wahl[0]]["name"]], 6.0)
+	else:
+		var summe := 0.0
+		for e in krank_gewicht:
+			summe += e[2]
+		var r := randf() * summe
+		for e in krank_gewicht:
+			r -= e[2]
+			if r <= 0.0:
+				var w = welten[e[0]]
+				var art: String = w.krank_machen(e[1])
+				if art != "":
+					var name: String = TierDaten.TIERE[TierDaten.basis(art)]["name"]
+					var hilfe := "Dein Tierarzt kümmert sich darum." if w.anzahl_personal("tierarzt") > 0 else "Tippe auf das Gehege und rufe den Tierarzt."
+					ui.meldung("Oh nein! %s ist krank (%s).\n%s Saubere Gehege und volle Näpfe halten Tiere gesund." % [name, TierDaten.KARTEN[e[0]]["name"], hilfe], 6.0)
+				break
+
+
+func _sturm() -> void:
+	var kaputt: Array = []
+	for i in welten.size():
+		if freigeschaltet[i] and randf() < 0.6:
+			var name: String = welten[i].sturm_schaden()
+			if name != "":
+				kaputt.append("%s (%s)" % [name, TierDaten.KARTEN[i]["name"]])
+	var text := "Ein heftiger Sturm fegt über den Zoo und weht Müll auf die Wege!"
+	if not kaputt.is_empty():
+		text += "\nKaputt: " + ", ".join(kaputt) + ".\nTippe darauf, um zu reparieren, oder lass es die Wartungsarbeiter machen."
+	ui.meldung(text, 6.0)
+
+
+# ---------------------------------------------------------------- Zoo-Prüfer
+
+const PRUEFER_DAUER := 45.0 # so lange schaut sich der Prüfer um
+
+
+## Der Prüfer meldet sich an und kommt nach "in" Sekunden.
+func pruefer_ankuendigen(in_sek: float) -> void:
+	pruefer = {"phase": "angekuendigt", "rest": in_sek}
+	ui.meldung("Der Zoo-Prüfer hat sich angemeldet! Er kommt in etwa %d Minuten.\nMach deinen Zoo schön: glückliche, gesunde Tiere, saubere Wege, zufriedene Gäste." % maxi(1, roundi(in_sek / 60.0)), 7.0)
+
+
+## Kann man den Prüfer gerade einladen? Gibt "" zurück oder den Grund, warum nicht.
+func pruefer_einladen_grund() -> String:
+	if level < TierDaten.PRUEFER_LEVEL:
+		return "Der Zoo-Prüfer kommt ab Zoo-Level %d." % TierDaten.PRUEFER_LEVEL
+	if not pruefer.is_empty():
+		return "Der Prüfer ist schon angemeldet."
+	if _pruefer_pause > TAG_DAUER * 0.9:
+		return "Der Prüfer war gerade erst da. In %d Minuten kannst du ihn wieder einladen." % ceili((_pruefer_pause - TAG_DAUER * 0.9) / 60.0)
+	return ""
+
+
+func pruefer_einladen() -> void:
+	var grund := pruefer_einladen_grund()
+	if grund != "":
+		ui.meldung(grund)
+		return
+	pruefer_ankuendigen(60.0)
+
+
+## Text für die Anzeige oben links, z.B. "Prüfer in 1:20".
+func pruefer_anzeige() -> String:
+	if pruefer.is_empty():
+		return ""
+	if pruefer["phase"] == "da":
+		return "Prüfer ist da!"
+	var r := maxi(0, ceili(pruefer["rest"]))
+	return "Prüfer in %d:%02d" % [r / 60, r % 60]
+
+
+func _pruefer_schritt(delta: float) -> void:
+	if level < TierDaten.PRUEFER_LEVEL:
+		return
+	if pruefer.is_empty():
+		_pruefer_pause -= delta
+		if _pruefer_pause <= 0.0:
+			pruefer_ankuendigen(TAG_DAUER * 0.25)
+		return
+	pruefer["rest"] -= delta
+	if pruefer["rest"] > 0.0:
+		return
+	if pruefer["phase"] == "angekuendigt":
+		if tageszeit >= NACHT_START:
+			pruefer["rest"] = 15.0 # nachts kommt er nicht, er wartet bis morgen früh
+			return
+		pruefer = {"phase": "da", "rest": PRUEFER_DAUER}
+		welt.pruefer_kommt(PRUEFER_DAUER + 20.0)
+		ui.meldung("Der Zoo-Prüfer ist da und schaut sich alles genau an!", 4.0)
+	else:
+		for w in welten:
+			w.pruefer_geht()
+		pruefer = {}
+		_pruefer_pause = TAG_DAUER * randf_range(1.5, 2.2)
+		var ergebnis := pruefer_bewerten()
+		pruefer_letzte = ergebnis
+		pruefer_bestes = maxi(pruefer_bestes, int(ergebnis["sterne"]))
+		if ergebnis["geld"] != 0:
+			buchen("pruefer", ergebnis["geld"])
+		if ergebnis["xp"] > 0:
+			xp_bekommen(ergebnis["xp"])
+		ui.zeige_pruefer(ergebnis)
+		_level_pruefen()
+
+
+## Wie gut ist der Zoo? Fünf Bereiche, zusammen 1 bis 5 Sterne.
+func pruefer_bewerten() -> Dictionary:
+	var muell_stuecke := 0
+	var mist := 0.0
+	var gehege_anzahl := 0
+	var kranke := 0
+	var ausgebuext := 0
+	var kaputt := 0
+	var deko_anteil := 0.0
+	var karten := 0
+	for i in welten.size():
+		if not freigeschaltet[i]:
+			continue
+		var w = welten[i]
+		for q in w.muell:
+			muell_stuecke += int(w.muell[q])
+		for nummer in w.gehege:
+			if not w.gehege[nummer]["tiere"].is_empty():
+				mist += float(w.gehege[nummer]["mist"])
+				gehege_anzahl += 1
+				kranke += w.kranke_im_gehege(nummer)
+		ausgebuext += w.ausbrecher.size()
+		kaputt += w.kaputte_staende()
+		if not w.gehege.is_empty():
+			karten += 1
+			deko_anteil += 1.0 if anspruch_deko() <= 0 else clampf(float(deko_summe(w)) / anspruch_deko(), 0.0, 1.0)
+	var mist_schnitt := mist / gehege_anzahl if gehege_anzahl > 0 else 0.0
+	var tiere := clampf((durchschnitt_glueck() - 40.0) / 55.0, 0.0, 1.0)
+	var sauber := clampf(1.0 - clampf(muell_stuecke / 15.0, 0.0, 1.0) * 0.6 - mist_schnitt * 0.6, 0.0, 1.0)
+	var gaeste := clampf(zufriedenheit_gesamt() / 100.0, 0.0, 1.0)
+	var sicher := clampf(1.0 - kranke * 0.3 - ausgebuext * 0.5 - kaputt * 0.2, 0.0, 1.0)
+	var angebot := clampf(float(ziel_wert("arten")) / anspruch_arten(), 0.0, 1.0) * 0.6 + (deko_anteil / karten if karten > 0 else 0.0) * 0.4
+	if gehege_anzahl == 0:
+		tiere = 0.0
+		angebot = 0.0
+	var teile := [
+		["Glückliche Tiere", tiere, 30, "Füttern, ausmisten, Gehege passend gestalten."],
+		["Sauberkeit", sauber, 20, "Müll auf den Wegen und Mist in den Gehegen wegmachen."],
+		["Zufriedene Gäste", gaeste, 20, "Imbiss, Toiletten, Bänke und faire Preise."],
+		["Gesundheit und Sicherheit", sicher, 15, "Kranke Tiere heilen, ausgebüxte einfangen, Kaputtes reparieren."],
+		["Tierarten und Deko", angebot, 15, "So viele Arten und so viel Deko, wie die Gäste erwarten."],
+	]
+	var punkte := 0.0
+	for t in teile:
+		punkte += t[1] * t[2]
+	var anteil := punkte / 100.0
+	var sterne := 1
+	for grenze in [0.5, 0.65, 0.8, 0.92]:
+		if anteil >= grenze:
+			sterne += 1
+	var geld_neu: int = {5: level * 250, 4: level * 120, 3: level * 40, 2: 0, 1: -level * 60}[sterne]
+	var xp_neu: int = {5: 120, 4: 60, 3: 25, 2: 0, 1: 0}[sterne]
+	var liste: Array = []
+	for t in teile:
+		liste.append({"name": t[0], "wert": t[1], "tipp": t[3]})
+	return {"sterne": sterne, "punkte": roundi(punkte), "teile": liste, "geld": geld_neu, "xp": xp_neu}
 
 
 # ---------------------------------------------------------------- Aufträge
@@ -743,6 +1157,8 @@ func _auftraege_auffuellen() -> void:
 
 ## Zählt bei Aufträgen hoch (z.B. "fangen", 1).
 func auftrag_ereignis(typ: String, menge: int) -> void:
+	if typ in LevelZiele.ZAEHLER:
+		ziel_zaehler[typ] = int(ziel_zaehler.get(typ, 0)) + menge
 	for a in auftraege:
 		if a["typ"] == typ and a["stand"] < a["ziel"]:
 			a["stand"] = min(a["ziel"], a["stand"] + menge)
@@ -1327,13 +1743,24 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 	var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(bildschirm_pos))
 	match modus:
 		"ansehen":
+			var aus: int = welt.ausbrecher_bei(bildschirm_zu_welt(bildschirm_pos))
+			if aus >= 0:
+				var name: String = TierDaten.TIERE[TierDaten.basis(welt.ausbrecher[aus]["art"])]["name"]
+				if welt.einfangen(aus):
+					ui.meldung("Eingefangen! %s ist wieder im Gehege." % name, 2.5)
+				else:
+					ui.meldung("Eingefangen! %s wartet in der Kiste, weil das Gehege weg ist." % name, 3.0)
+				xp_bekommen(10)
+				return
 			var nummer: int = welt.gehege_bei(p)
 			if nummer >= 0:
 				ui.zeige_gehege_info(nummer)
 			elif welt.stand_bei(p) >= 0:
 				var stand: Dictionary = welt.staende[welt.stand_bei(p)]
 				var bau := TierDaten.bau_daten(stand["art"])
-				if stand["art"] == "aquariat":
+				if stand.get("kaputt", false):
+					ui.zeige_reparatur(welt.stand_bei(p))
+				elif stand["art"] == "aquariat":
 					ui.zeige_aquariat(welt.stand_bei(p))
 				elif bau.has("einnahme"):
 					var am_weg: bool = welt.rect_am_weg(stand["rect"])
@@ -1648,6 +2075,13 @@ func speichern() -> void:
 		"album_belohnt": album_belohnt,
 		"xp": xp,
 		"level": level,
+		"ziel_zaehler": ziel_zaehler,
+		"ziel_erreicht": ziel_erreicht,
+		"pruefer_bestes": pruefer_bestes,
+		"pruefer": pruefer,
+		"pruefer_pause": _pruefer_pause,
+		"pruefer_letzte": pruefer_letzte,
+		"ereignis_timer": _ereignis_timer,
 		"auftraege": auftraege,
 		"fisch_eimer": fisch_eimer,
 		"fische_entdeckt": fische_entdeckt.keys(),
@@ -1720,7 +2154,19 @@ func laden() -> bool:
 	for i in min(4, belohnt.size()):
 		album_belohnt[i] = bool(belohnt[i])
 	level = clampi(int(daten.get("level", 1)), 1, TierDaten.MAX_LEVEL)
-	xp = int(daten.get("xp", 0))
+	ziel_zaehler = daten.get("ziel_zaehler", {}) if daten.get("ziel_zaehler") is Dictionary else {}
+	ziel_erreicht = daten.get("ziel_erreicht", {}) if daten.get("ziel_erreicht") is Dictionary else {}
+	pruefer_bestes = int(daten.get("pruefer_bestes", 0))
+	_ziele_gemeldet = false
+	ereignis_neu_anlegen()
+	if daten.get("pruefer") is Dictionary and daten["pruefer"].get("phase", "") == "angekuendigt":
+		pruefer = {"phase": "angekuendigt", "rest": float(daten["pruefer"].get("rest", 60.0))}
+	elif daten.get("pruefer") is Dictionary and daten["pruefer"].get("phase", "") == "da":
+		pruefer = {"phase": "angekuendigt", "rest": 20.0} # war gerade da: kommt gleich nochmal
+	_pruefer_pause = float(daten.get("pruefer_pause", _pruefer_pause))
+	_ereignis_timer = float(daten.get("ereignis_timer", _ereignis_timer))
+	pruefer_letzte = daten.get("pruefer_letzte", {}) if daten.get("pruefer_letzte") is Dictionary else {}
+	xp = clampi(int(daten.get("xp", 0)), 0, TierDaten.xp_fuer_level(level))
 	auftraege = []
 	for a in daten.get("auftraege", []):
 		if a is Dictionary and a.has("typ") and a["typ"] in AUFTRAG_VORLAGEN:

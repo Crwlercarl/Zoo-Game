@@ -142,6 +142,8 @@ const DEKO_MAX := 30
 
 # ---------------------------------------------------------------- Zoo-Level
 const MAX_LEVEL := 20
+const EREIGNIS_LEVEL := 3 # ab hier gibt es Überraschungen (kranke Tiere, Ausbrüche, Sturm) und den Tierarzt
+const PRUEFER_LEVEL := 5 # ab hier kommt der Zoo-Prüfer
 const FANG_XP := [10, 25, 60, 150]
 
 
@@ -169,6 +171,13 @@ static func freischaltungen(l: int) -> Array:
 	for i in range(FischDaten.BECKEN_START, FischDaten.BECKEN_MAX):
 		if FischDaten.BECKEN_LEVEL[i] == l:
 			liste.append("Aquarium-Becken %d" % (i + 1))
+	if l == EREIGNIS_LEVEL:
+		liste.append("Tierarzt")
+		liste.append("Überraschungen im Zoo")
+	if l == PRUEFER_LEVEL:
+		liste.append("Zoo-Prüfer")
+	if l > 1 and LevelZiele.personal_max(l) > LevelZiele.personal_max(l - 1):
+		liste.append("bis zu %d Mitarbeiter je Sorte" % LevelZiele.personal_max(l))
 	return liste
 
 

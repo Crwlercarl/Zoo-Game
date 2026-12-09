@@ -86,6 +86,9 @@ static func zeichne(z: CanvasItem, symbol: String, m: Vector2, g: float, farbe: 
 ## Kleine Bilder für Bedürfnisse (Tiere und Gäste), etwa 24 Pixel groß.
 static func beduerfnis(z: CanvasItem, was: String, m: Vector2, g: float) -> void:
 	match was:
+		"krank":
+			z.draw_rect(Rect2(m + Vector2(-3, -9) * g, Vector2(6, 18) * g), Color(0.85, 0.15, 0.15))
+			z.draw_rect(Rect2(m + Vector2(-9, -3) * g, Vector2(18, 6) * g), Color(0.85, 0.15, 0.15))
 		"futter", "hunger":
 			# Keule
 			z.draw_line(m + Vector2(-7, 7) * g, m + Vector2(2, -2) * g, Color(0.95, 0.9, 0.8), 3.5 * g)
