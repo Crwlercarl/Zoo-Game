@@ -25,18 +25,12 @@ static func zeichne(ziel: CanvasItem, art: String, pos: Vector2, g: float, blick
 			_elefant(ziel, pos, s, d)
 		"nashorn":
 			_nashorn(ziel, pos, s, d)
-		"erdmaennchen":
-			_erdmaennchen(ziel, pos, s, d)
 		"flamingo":
 			_flamingo(ziel, pos, s, d)
-		"polarfuchs":
-			_fuchs(ziel, pos, s, d)
 		"rentier":
 			_rentier(ziel, pos, s, d)
 		"robbe":
 			_robbe(ziel, pos, s, d)
-		"pinguin":
-			_pinguin(ziel, pos, s, d)
 		"eisbaer":
 			_baer(ziel, pos, s, d, false)
 		"panda":
@@ -45,10 +39,30 @@ static func zeichne(ziel: CanvasItem, art: String, pos: Vector2, g: float, blick
 			_faultier(ziel, pos, s, d)
 		"gorilla":
 			_gorilla(ziel, pos, s, d)
-		"papagei":
-			_papagei(ziel, pos, s, d)
 		"affe":
 			_affe(ziel, pos, s, d)
+		"kuh":
+			_kuh(ziel, pos, s, d)
+		"pferd":
+			_pferd(ziel, pos, s, d)
+		"nilpferd":
+			_nilpferd(ziel, pos, s, d)
+		"bueffel":
+			_bueffel(ziel, pos, s, d)
+		"strauss":
+			_strauss(ziel, pos, s, d)
+		"elch":
+			_elch(ziel, pos, s, d)
+		"walross":
+			_walross(ziel, pos, s, d)
+		"moschusochse":
+			_moschusochse(ziel, pos, s, d)
+		"orangutan":
+			_orangutan(ziel, pos, s, d)
+		"tapir":
+			_tapir(ziel, pos, s, d)
+		"krokodil":
+			_krokodil(ziel, pos, s, d)
 		_:
 			return false
 	return true
@@ -462,41 +476,6 @@ static func _nashorn(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void
 	ziel.draw_arc(maul + Vector2(0, kr * 0.05), kr * 0.3, PI * 0.25, PI * 0.75, 8, rand, max(1.0, dicke * 0.7))
 
 
-## Ein aufrecht stehendes, wachsames Erdmännchen.
-static func _erdmaennchen(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
-	var dicke := _dicke(s)
-	var fell := Color(0.85, 0.68, 0.45)
-	var hell := Color(0.97, 0.88, 0.7)
-	var rand := Color(0.35, 0.22, 0.12)
-	_schatten(ziel, pos, s, 0.7)
-	# Schwanz als Stütze
-	var ansatz := pos + Vector2(-d * s * 0.25, s * 0.6)
-	_kurve(ziel, ansatz, ansatz + Vector2(-d * s * 0.6, s * 0.35), ansatz + Vector2(-d * s * 0.95, s * 0.2), s * 0.12, s * 0.06, fell, rand, dicke, 10)
-	ziel.draw_circle(ansatz + Vector2(-d * s * 0.95, s * 0.2), s * 0.07, Color(0.25, 0.15, 0.08))
-	# Füße
-	for x in [-0.2, 0.2]:
-		_ellr(ziel, pos + Vector2(s * float(x) + d * s * 0.05, s * 0.95), s * 0.18, s * 0.09, fell, rand, dicke)
-	var koerper := pos + Vector2(0, s * 0.25)
-	_ellr(ziel, koerper, s * 0.45, s * 0.72, fell, rand, dicke)
-	_ell(ziel, koerper + Vector2(d * s * 0.06, s * 0.08), s * 0.28, s * 0.55, hell)
-	# Pfötchen vor dem Bauch
-	for x in [-0.15, 0.15]:
-		_ellr(ziel, koerper + Vector2(s * float(x) + d * s * 0.08, -s * 0.2), s * 0.09, s * 0.14, fell, rand, dicke * 0.8)
-	var kopf := pos + Vector2(d * s * 0.05, -s * 0.75)
-	var kr := s * 0.45
-	for seite in [-1.0, 1.0]:
-		_ohr_rund(ziel, kopf + Vector2(float(seite) * kr * 0.8, -kr * 0.2), kr * 0.18, fell, Color(0.3, 0.2, 0.12), rand, dicke)
-	_ellr(ziel, kopf, kr * 0.85, kr * 0.75, fell, rand, dicke)
-	_ell(ziel, kopf + Vector2(0, kr * 0.3), kr * 0.6, kr * 0.4, hell)
-	# Dunkle Augenringe
-	for seite in [-1.0, 1.0]:
-		_ell(ziel, kopf + Vector2(d * kr * 0.08 + float(seite) * kr * 0.36, -kr * 0.08), kr * 0.32, kr * 0.3, Color(0.35, 0.22, 0.12))
-	_augen(ziel, kopf, kr, d, Color(0.25, 0.15, 0.08), rand, dicke, 0.36, 0.22, -0.08)
-	var nase := kopf + Vector2(d * kr * 0.12, kr * 0.42)
-	_ellr(ziel, nase, kr * 0.13, kr * 0.09, SCHWARZ, rand, dicke * 0.4)
-	ziel.draw_arc(nase + Vector2(0, kr * 0.08), kr * 0.18, PI * 0.2, PI * 0.8, 6, rand, max(1.0, dicke * 0.6))
-
-
 ## Ein rosa Flamingo, der auf einem Bein steht.
 static func _flamingo(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
 	var dicke := _dicke(s)
@@ -546,37 +525,6 @@ static func _flamingo(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> voi
 
 
 # ------------------------------------------------------------------ Eiswelt
-
-## Ein weißer Polarfuchs mit riesigem Puschelschwanz.
-static func _fuchs(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
-	var dicke := _dicke(s)
-	var fell := Color(0.97, 0.97, 0.99)
-	var schatten := Color(0.84, 0.88, 0.95)
-	var rand := Color(0.45, 0.5, 0.6)
-	_schatten(ziel, pos, s, 1.1)
-	# Puschelschwanz
-	var schwanz := pos + Vector2(-d * s * 1.0, -s * 0.15)
-	_ellr(ziel, schwanz, s * 0.55, s * 0.32, fell, rand, dicke, d * 0.6)
-	_ell(ziel, schwanz + Vector2(-d * s * 0.2, -s * 0.15), s * 0.25, s * 0.18, schatten, d * 0.6)
-	_beine(ziel, pos, s, d, [-0.5, 0.45, -0.3, 0.65], 0.15, 0.7, 0.18, fell, Color(0, 0, 0, 0), Color(0, 0, 0, 0), rand, dicke, true)
-	_ellr(ziel, pos, s * 0.75, s * 0.42, fell, rand, dicke)
-	_ell(ziel, pos + Vector2(-d * s * 0.1, -s * 0.15), s * 0.45, s * 0.15, schatten)
-	var kopf := pos + Vector2(d * s * 0.7, -s * 0.65)
-	var kr := s * 0.45
-	for seite in [-1.0, 1.0]:
-		_ohr_spitz(ziel, kopf, kr, seite, fell, Color(0.75, 0.8, 0.9), rand, dicke, 0.95, 0.28, 0.55)
-	_ellr(ziel, kopf, kr * 0.95, kr * 0.8, fell, rand, dicke)
-	# Flauschige Wangen
-	for seite in [-1.0, 1.0]:
-		var sw: float = seite
-		var w := kopf + Vector2(sw * kr * 0.85, kr * 0.3)
-		_poly(ziel, PackedVector2Array([w + Vector2(-sw * kr * 0.2, -kr * 0.25), w + Vector2(sw * kr * 0.3, kr * 0.05), w + Vector2(-sw * kr * 0.15, kr * 0.25)]), fell, rand, dicke * 0.6)
-	_ell(ziel, kopf, kr * 0.9, kr * 0.75, fell)
-	_augen(ziel, kopf, kr, d, Color(0.85, 0.6, 0.2), rand, dicke, 0.36, 0.24, -0.1)
-	var spitze := kopf + Vector2(d * kr * 0.2, kr * 0.5)
-	_poly(ziel, PackedVector2Array([spitze + Vector2(-kr * 0.3, -kr * 0.2), spitze + Vector2(kr * 0.3, -kr * 0.2), spitze + Vector2(d * kr * 0.05, kr * 0.15)]), fell, fell, 0.0)
-	_ellr(ziel, spitze + Vector2(d * kr * 0.03, kr * 0.02), kr * 0.13, kr * 0.09, SCHWARZ, rand, dicke * 0.4)
-	ziel.draw_arc(spitze + Vector2(d * kr * 0.03, kr * 0.12), kr * 0.15, PI * 0.2, PI * 0.8, 6, rand, max(1.0, dicke * 0.6))
 
 
 ## Ein Rentier mit großem Geweih und hellem Brustfell.
@@ -652,36 +600,6 @@ static func _robbe(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
 			var a := maul + Vector2(sw * kr * 0.25, kr * (0.0 + k * 0.08))
 			ziel.draw_line(a, a + Vector2(sw * kr * 0.45, kr * (k - 1) * 0.1), rand, max(1.0, dicke * 0.4))
 	_ellr(ziel, maul + Vector2(0, -kr * 0.08), kr * 0.13, kr * 0.09, SCHWARZ, rand, dicke * 0.4)
-
-
-## Ein kleiner Pinguin mit weißem Bauch und orangen Füßen.
-static func _pinguin(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
-	var dicke := _dicke(s)
-	var schwarz := Color(0.15, 0.17, 0.24)
-	var weiss := Color(0.98, 0.98, 0.97)
-	var orange := Color(1.0, 0.6, 0.15)
-	var rand := Color(0.05, 0.06, 0.1)
-	_schatten(ziel, pos, s, 0.75)
-	for x in [-0.22, 0.22]:
-		_ellr(ziel, pos + Vector2(s * float(x) + d * s * 0.08, s * 0.95), s * 0.2, s * 0.08, orange, rand, dicke * 0.7)
-	var koerper := pos + Vector2(0, s * 0.15)
-	_ellr(ziel, koerper, s * 0.62, s * 0.85, schwarz, rand, dicke)
-	_ell(ziel, koerper + Vector2(d * s * 0.06, s * 0.12), s * 0.45, s * 0.68, weiss)
-	# Flügel
-	for seite in [-1.0, 1.0]:
-		var sw: float = seite
-		_ellr(ziel, koerper + Vector2(sw * s * 0.62, s * 0.05), s * 0.13, s * 0.42, schwarz, rand, dicke, -sw * 0.35)
-	var kopf := pos + Vector2(d * s * 0.04, -s * 0.75)
-	var kr := s * 0.48
-	_ellr(ziel, kopf, kr, kr * 0.9, schwarz, rand, dicke)
-	# Helles Gesicht in Herzform
-	for seite in [-1.0, 1.0]:
-		_ell(ziel, kopf + Vector2(float(seite) * kr * 0.33 + d * kr * 0.08, kr * 0.12), kr * 0.38, kr * 0.45, weiss)
-	_augen(ziel, kopf, kr, d, Color(0.25, 0.2, 0.35), rand, dicke, 0.33, 0.2, 0.0)
-	var sb := kopf + Vector2(d * kr * 0.08, kr * 0.35)
-	_poly(ziel, PackedVector2Array([sb + Vector2(-kr * 0.18, 0), sb + Vector2(kr * 0.18, 0), sb + Vector2(0, kr * 0.3)]), orange, rand, dicke * 0.6)
-	for seite in [-1.0, 1.0]:
-		ziel.draw_circle(kopf + Vector2(float(seite) * kr * 0.55 + d * kr * 0.08, kr * 0.35), kr * 0.1, Color(1.0, 0.55, 0.6, 0.7))
 
 
 ## Bären: Eisbär oder Panda.
@@ -810,52 +728,6 @@ static func _gorilla(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void
 	ziel.draw_arc(nase + Vector2(0, kr * 0.12), kr * 0.25, PI * 0.2, PI * 0.8, 8, rand, max(1.0, dicke * 0.7))
 
 
-## Ein bunter Papagei auf einer Sitzstange.
-static func _papagei(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
-	var dicke := _dicke(s)
-	var gruen := Color(0.2, 0.75, 0.3)
-	var rot := Color(0.95, 0.25, 0.2)
-	var gelb := Color(1.0, 0.82, 0.2)
-	var blau := Color(0.2, 0.45, 0.9)
-	var rand := Color(0.1, 0.25, 0.12)
-	_schatten(ziel, pos, s, 0.7)
-	# Sitzstange
-	var stange := pos + Vector2(0, s * 0.45)
-	ziel.draw_line(stange + Vector2(0, 0), pos + Vector2(0, s * 1.0), Color(0.3, 0.2, 0.1), s * 0.12 + dicke)
-	ziel.draw_line(stange + Vector2(0, 0), pos + Vector2(0, s * 1.0), Color(0.55, 0.38, 0.2), s * 0.12)
-	ziel.draw_line(stange + Vector2(-s * 0.7, 0), stange + Vector2(s * 0.7, 0), Color(0.3, 0.2, 0.1), s * 0.14 + dicke)
-	ziel.draw_line(stange + Vector2(-s * 0.7, 0), stange + Vector2(s * 0.7, 0), Color(0.55, 0.38, 0.2), s * 0.14)
-	# Lange Schwanzfedern
-	var k := pos + Vector2(-d * s * 0.15, s * 0.2)
-	for i in 3:
-		var f := k + Vector2(-d * s * (0.15 + i * 0.08), s * 0.75)
-		_poly(ziel, PackedVector2Array([k + Vector2(-s * 0.08, 0), k + Vector2(s * 0.08, 0), f]), [rot, blau, gelb][i], rand, dicke * 0.6)
-	var koerper := pos + Vector2(0, -s * 0.05)
-	_ellr(ziel, koerper, s * 0.42, s * 0.55, gruen, rand, dicke, -d * 0.2)
-	_ell(ziel, koerper + Vector2(d * s * 0.1, s * 0.1), s * 0.25, s * 0.35, gruen.lightened(0.2), -d * 0.2)
-	# Flügel mit blauen und gelben Federn
-	var fl := koerper + Vector2(-d * s * 0.15, s * 0.05)
-	_ellr(ziel, fl, s * 0.24, s * 0.45, gruen.darkened(0.1), rand, dicke, d * 0.3)
-	_ell(ziel, fl + Vector2(-d * s * 0.05, s * 0.2), s * 0.16, s * 0.25, blau, d * 0.3)
-	_ell(ziel, fl + Vector2(0, -s * 0.12), s * 0.15, s * 0.1, gelb, d * 0.3)
-	# Füße um die Stange
-	for x in [-0.1, 0.12]:
-		ziel.draw_circle(stange + Vector2(s * float(x), -s * 0.05), s * 0.07, Color(0.45, 0.45, 0.48))
-	var kopf := pos + Vector2(d * s * 0.12, -s * 0.72)
-	var kr := s * 0.38
-	_ellr(ziel, kopf, kr, kr * 0.95, rot, rand, dicke)
-	_ell(ziel, kopf + Vector2(d * kr * 0.35, kr * 0.05), kr * 0.45, kr * 0.5, Color(1.0, 0.95, 0.9))
-	var auge := kopf + Vector2(d * kr * 0.35, -kr * 0.05)
-	ziel.draw_circle(auge, kr * 0.22, gelb)
-	ziel.draw_circle(auge, kr * 0.13, SCHWARZ)
-	ziel.draw_circle(auge + Vector2(-kr * 0.04, -kr * 0.05), kr * 0.05, Color.WHITE)
-	# Krummer Schnabel
-	var sb := kopf + Vector2(d * kr * 0.8, kr * 0.15)
-	_poly(ziel, PackedVector2Array([sb + Vector2(-d * kr * 0.1, -kr * 0.35), sb + Vector2(d * kr * 0.45, -kr * 0.15),
-		sb + Vector2(d * kr * 0.35, kr * 0.4), sb + Vector2(-d * kr * 0.05, kr * 0.2)]), Color(0.95, 0.9, 0.75), rand, dicke * 0.7)
-	_poly(ziel, PackedVector2Array([sb + Vector2(-d * kr * 0.05, kr * 0.15), sb + Vector2(d * kr * 0.2, kr * 0.2), sb + Vector2(0, kr * 0.4)]), SCHWARZ, rand, dicke * 0.4)
-
-
 ## Ein frecher kleiner Affe mit Ringelschwanz.
 static func _affe(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
 	var dicke := _dicke(s)
@@ -895,3 +767,406 @@ static func _affe(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
 	for seite in [-1.0, 1.0]:
 		ziel.draw_circle(nase + Vector2(float(seite) * kr * 0.07, 0), kr * 0.04, rand)
 	ziel.draw_arc(nase + Vector2(0, kr * 0.08), kr * 0.25, PI * 0.15, PI * 0.85, 8, rand, max(1.0, dicke * 0.7))
+
+
+# ------------------------------------------------------------------ Große Tiere (neu)
+
+## Kopf eines Huftiers: Kopf, Schnauze mit Nasenlöchern, Augen. Gibt die Kopfmitte zurück.
+static func _huftier_kopf(ziel: CanvasItem, kopf: Vector2, kr: float, d: float, fell: Color, maul: Color, rand: Color, dicke: float,
+		iris := Color(0.3, 0.18, 0.1), lang := 0.6) -> void:
+	_ellr(ziel, kopf, kr * 0.72, kr * 0.82, fell, rand, dicke)
+	var m := kopf + Vector2(d * kr * 0.12, kr * lang)
+	_ellr(ziel, m, kr * 0.52, kr * 0.38, maul, rand, dicke)
+	if TierDaten.pose != "hinten":
+		for seite in [-1.0, 1.0]:
+			ziel.draw_circle(m + Vector2(float(seite) * kr * 0.2, -kr * 0.05), kr * 0.07, rand)
+		ziel.draw_arc(m + Vector2(0, kr * 0.05), kr * 0.22, PI * 0.25, PI * 0.75, 8, rand, max(1.0, dicke * 0.6))
+	_augen(ziel, kopf, kr, d, iris, rand, dicke, 0.34, 0.23, -0.12)
+
+
+## Eine gefleckte Kuh mit Hörnchen, rosa Schnauze und Euter.
+static func _kuh(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.98, 0.97, 0.94)
+	var fleck := Color(0.15, 0.14, 0.15)
+	var rosa := Color(0.98, 0.72, 0.75)
+	var rand := Color(0.15, 0.13, 0.14)
+	_schatten(ziel, pos, s, 1.1)
+	var ansatz := pos + Vector2(-d * s * 0.95, -s * 0.25)
+	_kurve(ziel, ansatz, ansatz + Vector2(-d * s * 0.15, s * 0.3), ansatz + Vector2(-d * s * 0.1, s * 0.7), s * 0.05, s * 0.04, fell, rand, dicke, 8)
+	_ell(ziel, ansatz + Vector2(-d * s * 0.1, s * 0.78), s * 0.09, s * 0.13, fleck)
+	_beine(ziel, pos, s, d, [-0.62, 0.55, -0.4, 0.78], 0.2, 0.8, 0.22, fell, Color(0, 0, 0, 0), Color(0.3, 0.25, 0.22), rand, dicke)
+	_ellr(ziel, pos, s * 1.0, s * 0.55, fell, rand, dicke)
+	for p in [[-0.5, -0.15, 0.28, 0.2], [0.15, -0.25, 0.22, 0.16], [-0.1, 0.18, 0.2, 0.14], [0.55, 0.1, 0.16, 0.13]]:
+		_ell(ziel, pos + Vector2(d * s * float(p[0]), s * float(p[1])), s * float(p[2]), s * float(p[3]), fleck, 0.3)
+	# Euter
+	_ellr(ziel, pos + Vector2(-d * s * 0.2, s * 0.5), s * 0.2, s * 0.13, rosa, rand, dicke * 0.7)
+	var kopf := pos + Vector2(d * s * 1.0, -s * 0.55)
+	var kr := s * 0.48
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		# Hörnchen und Ohren
+		var h := kopf + Vector2(sw * kr * 0.42, -kr * 0.7)
+		ziel.draw_line(h, h + Vector2(sw * kr * 0.25, -kr * 0.32), rand, kr * 0.22)
+		ziel.draw_line(h, h + Vector2(sw * kr * 0.25, -kr * 0.32), Color(0.95, 0.9, 0.75), kr * 0.13)
+		_ellr(ziel, kopf + Vector2(sw * kr * 0.92, -kr * 0.3), kr * 0.36, kr * 0.16, fell, rand, dicke, sw * 0.3)
+	_huftier_kopf(ziel, kopf, kr, d, fell, rosa, rand, dicke)
+	_ell(ziel, kopf + Vector2(-d * kr * 0.3, -kr * 0.4), kr * 0.25, kr * 0.2, fleck)
+
+
+## Ein Pferd mit Mähne, langem Schweif und schlankem Kopf.
+static func _pferd(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.62, 0.38, 0.2)
+	var haar := Color(0.22, 0.14, 0.08)
+	var rand := Color(0.2, 0.11, 0.05)
+	var koerper := pos + Vector2(0, -s * 0.15)
+	_schatten(ziel, pos, s, 1.05)
+	var ansatz := koerper + Vector2(-d * s * 0.85, -s * 0.2)
+	_kurve(ziel, ansatz, ansatz + Vector2(-d * s * 0.45, s * 0.2), ansatz + Vector2(-d * s * 0.3, s * 0.9), s * 0.14, s * 0.08, haar, rand, dicke, 10)
+	_beine(ziel, koerper, s, d, [-0.55, 0.5, -0.35, 0.72], 0.2, 0.95, 0.18, fell, Color(0, 0, 0, 0), Color(0.18, 0.14, 0.12), rand, dicke)
+	for x in [-0.55, 0.5, -0.35, 0.72]:
+		ziel.draw_rect(Rect2(koerper + Vector2(d * s * float(x) - s * 0.09, s * 0.95), Vector2(s * 0.18, s * 0.06)), Color(0.98, 0.95, 0.9))
+	_ellr(ziel, koerper, s * 0.92, s * 0.48, fell, rand, dicke)
+	var kopf := koerper + Vector2(d * s * 1.05, -s * 1.05)
+	var kr := s * 0.4
+	_kurve(ziel, koerper + Vector2(d * s * 0.5, -s * 0.15), koerper + Vector2(d * s * 0.85, -s * 0.55), kopf + Vector2(-d * kr * 0.2, kr * 0.3), s * 0.3, s * 0.2, fell, rand, dicke, 10)
+	# Mähne
+	for k in 6:
+		var p := (koerper + Vector2(d * s * 0.45, -s * 0.4)).lerp(kopf + Vector2(-d * kr * 0.5, -kr * 0.6), k / 5.0)
+		_ell(ziel, p + Vector2(-d * s * 0.1, 0), s * 0.12, s * 0.18, haar, -d * 0.5)
+	for seite in [-1.0, 1.0]:
+		_ohr_spitz(ziel, kopf, kr, seite, fell, fell.darkened(0.3), rand, dicke, 0.8, 0.2, 0.4)
+	_ellr(ziel, kopf, kr * 0.7, kr * 0.8, fell, rand, dicke)
+	var maul := kopf + Vector2(d * kr * 0.35, kr * 0.75)
+	_ellr(ziel, maul, kr * 0.5, kr * 0.45, fell.lightened(0.12), rand, dicke)
+	ziel.draw_circle(maul + Vector2(d * kr * 0.2, -kr * 0.05), kr * 0.07, rand)
+	ziel.draw_arc(maul + Vector2(0, kr * 0.1), kr * 0.2, PI * 0.25, PI * 0.75, 8, rand, max(1.0, dicke * 0.6))
+	# Blesse und Stirnhaar
+	_ell(ziel, kopf + Vector2(d * kr * 0.1, kr * 0.15), kr * 0.12, kr * 0.4, Color(0.98, 0.95, 0.9))
+	_ell(ziel, kopf + Vector2(0, -kr * 0.7), kr * 0.3, kr * 0.2, haar)
+	_augen(ziel, kopf, kr, d, Color(0.3, 0.18, 0.1), rand, dicke, 0.34, 0.23, -0.15)
+
+
+## Ein dickes Nilpferd mit riesigem Maul und kleinen Öhrchen.
+static func _nilpferd(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.6, 0.52, 0.62)
+	var bauch := Color(0.85, 0.66, 0.68)
+	var rand := Color(0.25, 0.2, 0.27)
+	_schatten(ziel, pos, s, 1.2)
+	ziel.draw_line(pos + Vector2(-d * s * 1.0, -s * 0.1), pos + Vector2(-d * s * 1.12, s * 0.15), rand, dicke * 2.5)
+	_beine(ziel, pos, s, d, [-0.6, 0.5, -0.35, 0.75], 0.35, 0.65, 0.32, fell, Color(0, 0, 0, 0), Color(0, 0, 0, 0), rand, dicke)
+	_ellr(ziel, pos, s * 1.08, s * 0.62, fell, rand, dicke)
+	_ell(ziel, pos + Vector2(0, s * 0.35), s * 0.75, s * 0.2, bauch)
+	var kopf := pos + Vector2(d * s * 0.95, -s * 0.35)
+	var kr := s * 0.55
+	for seite in [-1.0, 1.0]:
+		_ohr_rund(ziel, kopf + Vector2(float(seite) * kr * 0.5 - d * kr * 0.1, -kr * 0.75), kr * 0.14, fell, bauch, rand, dicke)
+	_ellr(ziel, kopf, kr * 0.8, kr * 0.75, fell, rand, dicke)
+	# Riesige Schnauze
+	var maul := kopf + Vector2(d * kr * 0.35, kr * 0.55)
+	_ellr(ziel, maul, kr * 0.85, kr * 0.55, fell.lightened(0.08), rand, dicke)
+	_ell(ziel, maul + Vector2(0, kr * 0.25), kr * 0.65, kr * 0.22, bauch)
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		ziel.draw_circle(maul + Vector2(sw * kr * 0.35, -kr * 0.3), kr * 0.1, rand)
+		# Zähnchen
+		_poly(ziel, PackedVector2Array([maul + Vector2(sw * kr * 0.45 - kr * 0.07, kr * 0.2), maul + Vector2(sw * kr * 0.45 + kr * 0.07, kr * 0.2),
+			maul + Vector2(sw * kr * 0.45, kr * 0.42)]), Color(0.98, 0.96, 0.9), rand, dicke * 0.5)
+	ziel.draw_arc(maul + Vector2(0, kr * 0.05), kr * 0.55, PI * 0.15, PI * 0.85, 10, rand, max(1.0, dicke * 0.7))
+	_augen(ziel, kopf + Vector2(-d * kr * 0.15, -kr * 0.15), kr, d, Color(0.35, 0.22, 0.2), rand, dicke, 0.3, 0.2, -0.2)
+
+
+## Ein schwerer Kaffernbüffel mit großen, geschwungenen Hörnern.
+static func _bueffel(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.28, 0.22, 0.2)
+	var hell := Color(0.4, 0.33, 0.3)
+	var horn := Color(0.6, 0.55, 0.5)
+	var rand := Color(0.08, 0.06, 0.06)
+	_schatten(ziel, pos, s, 1.1)
+	var ansatz := pos + Vector2(-d * s * 0.95, -s * 0.25)
+	_kurve(ziel, ansatz, ansatz + Vector2(-d * s * 0.15, s * 0.3), ansatz + Vector2(-d * s * 0.1, s * 0.7), s * 0.05, s * 0.04, fell, rand, dicke, 8)
+	_ell(ziel, ansatz + Vector2(-d * s * 0.1, s * 0.78), s * 0.08, s * 0.13, rand)
+	_beine(ziel, pos, s, d, [-0.62, 0.55, -0.4, 0.78], 0.2, 0.8, 0.24, fell, Color(0, 0, 0, 0), rand, rand, dicke)
+	_ellr(ziel, pos, s * 1.0, s * 0.56, fell, rand, dicke)
+	# Kräftiger Buckel
+	_ellr(ziel, pos + Vector2(d * s * 0.4, -s * 0.35), s * 0.5, s * 0.35, fell, rand, dicke)
+	_ell(ziel, pos + Vector2(d * s * 0.4, -s * 0.2), s * 0.45, s * 0.3, fell)
+	_ell(ziel, pos + Vector2(-d * s * 0.2, -s * 0.2), s * 0.4, s * 0.15, hell)
+	var kopf := pos + Vector2(d * s * 1.0, -s * 0.2)
+	var kr := s * 0.48
+	# Hörner: von der Stirn zur Seite, dann nach oben
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		var a := kopf + Vector2(sw * kr * 0.2, -kr * 0.6)
+		var b := a + Vector2(sw * kr * 1.0, kr * 0.25)
+		var c := a + Vector2(sw * kr * 1.15, -kr * 0.55)
+		_kurve(ziel, a, b, c, kr * 0.2, kr * 0.07, horn, rand, dicke, 10)
+	_ell(ziel, kopf + Vector2(0, -kr * 0.62), kr * 0.4, kr * 0.16, horn)
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		_ellr(ziel, kopf + Vector2(sw * kr * 0.85, -kr * 0.1), kr * 0.32, kr * 0.15, fell, rand, dicke, sw * 0.2)
+	_huftier_kopf(ziel, kopf, kr, d, fell, hell, rand, dicke, Color(0.45, 0.25, 0.12), 0.55)
+
+
+## Ein großer Strauß auf langen Beinen mit flauschigem Gefieder.
+static func _strauss(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var feder := Color(0.18, 0.16, 0.17)
+	var weiss := Color(0.97, 0.96, 0.94)
+	var haut := Color(0.92, 0.7, 0.66)
+	var rand := Color(0.06, 0.05, 0.06)
+	_schatten(ziel, pos, s, 0.75)
+	var koerper := pos + Vector2(0, -s * 1.1)
+	# Zwei lange Beine mit Knie
+	for k in 2:
+		var x := (-0.18 if k == 0 else 0.2)
+		var oben := koerper + Vector2(d * s * x, s * 0.25)
+		var knie := oben + Vector2(d * s * 0.12, s * 0.6)
+		var fuss := pos + Vector2(d * s * (x + 0.02), s * 0.95)
+		var f := haut.darkened(0.12 if k == 0 else 0.0)
+		_kurve(ziel, oben, knie, fuss, s * 0.1, s * 0.06, f, rand, dicke, 8)
+		_ellr(ziel, fuss + Vector2(d * s * 0.1, 0), s * 0.15, s * 0.06, f, rand, dicke)
+	# Gefieder
+	_ellr(ziel, koerper, s * 0.8, s * 0.5, feder, rand, dicke)
+	for i in 4:
+		_ell(ziel, koerper + Vector2(-d * s * (0.55 + i * 0.08), -s * (0.25 - i * 0.12)), s * 0.22, s * 0.12, weiss, -d * 0.4)
+	for i in 3:
+		ziel.draw_arc(koerper + Vector2(d * s * (-0.2 + i * 0.25), -s * 0.05), s * 0.22, PI * 0.2, PI * 0.8, 6, feder.lightened(0.2), max(1.0, dicke * 0.6))
+	var kopf := koerper + Vector2(d * s * 0.75, -s * 1.3)
+	var kr := s * 0.3
+	_kurve(ziel, koerper + Vector2(d * s * 0.5, -s * 0.2), koerper + Vector2(d * s * 0.85, -s * 0.6), kopf + Vector2(0, kr * 0.5), s * 0.12, s * 0.09, haut, rand, dicke, 12)
+	_ellr(ziel, kopf, kr * 0.85, kr * 0.8, haut.lightened(0.05), rand, dicke)
+	ziel.draw_circle(kopf + Vector2(-d * kr * 0.2, -kr * 0.6), kr * 0.3, Color(0.4, 0.35, 0.33))
+	# Breiter Schnabel
+	var schnabel := kopf + Vector2(d * kr * 0.9, kr * 0.25)
+	_poly(ziel, PackedVector2Array([kopf + Vector2(d * kr * 0.4, kr * 0.05), schnabel, kopf + Vector2(d * kr * 0.4, kr * 0.5)]), Color(0.95, 0.75, 0.5), rand, dicke * 0.7)
+	_augen(ziel, kopf, kr, d, Color(0.35, 0.2, 0.1), rand, dicke, 0.3, 0.3, -0.1)
+
+
+## Ein Elch mit großem Schaufelgeweih und hängender Nase.
+static func _elch(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.36, 0.25, 0.17)
+	var beine := Color(0.6, 0.5, 0.4)
+	var geweih := Color(0.85, 0.75, 0.55)
+	var rand := Color(0.14, 0.08, 0.04)
+	var koerper := pos + Vector2(0, -s * 0.15)
+	_schatten(ziel, pos, s, 1.05)
+	_beine(ziel, koerper, s, d, [-0.55, 0.5, -0.35, 0.72], 0.2, 0.95, 0.17, beine, Color(0, 0, 0, 0), Color(0.2, 0.16, 0.12), rand, dicke)
+	_ellr(ziel, koerper, s * 0.95, s * 0.5, fell, rand, dicke)
+	_ellr(ziel, koerper + Vector2(d * s * 0.45, -s * 0.35), s * 0.45, s * 0.3, fell, rand, dicke)
+	_ell(ziel, koerper + Vector2(d * s * 0.45, -s * 0.22), s * 0.42, s * 0.28, fell)
+	var kopf := koerper + Vector2(d * s * 1.05, -s * 0.75)
+	var kr := s * 0.42
+	_kurve(ziel, koerper + Vector2(d * s * 0.6, -s * 0.2), koerper + Vector2(d * s * 0.9, -s * 0.5), kopf, s * 0.28, s * 0.22, fell, rand, dicke, 8)
+	# Bart unter dem Kinn
+	_ell(ziel, kopf + Vector2(0, kr * 1.1), kr * 0.15, kr * 0.35, fell.darkened(0.2))
+	# Schaufelgeweih
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		var basis := kopf + Vector2(sw * kr * 0.4, -kr * 0.65)
+		var schaufel := basis + Vector2(sw * kr * 1.0, -kr * 0.45)
+		ziel.draw_line(basis, schaufel, rand, kr * 0.28)
+		var punkte := PackedVector2Array([basis + Vector2(sw * kr * 0.4, 0), schaufel + Vector2(sw * kr * 0.55, kr * 0.15),
+			schaufel + Vector2(sw * kr * 0.6, -kr * 0.4), schaufel + Vector2(sw * kr * 0.2, -kr * 0.7), schaufel + Vector2(-sw * kr * 0.2, -kr * 0.6),
+			schaufel + Vector2(-sw * kr * 0.35, -kr * 0.25)])
+		_poly(ziel, punkte, geweih, rand, dicke)
+		for k in 3:
+			var z := schaufel + Vector2(sw * kr * (0.6 - k * 0.3), -kr * (0.45 + k * 0.08))
+			ziel.draw_line(z, z + Vector2(sw * kr * 0.1, -kr * 0.25), rand, kr * 0.16)
+			ziel.draw_line(z, z + Vector2(sw * kr * 0.1, -kr * 0.25), geweih, kr * 0.09)
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		_ellr(ziel, kopf + Vector2(sw * kr * 0.85, -kr * 0.2), kr * 0.35, kr * 0.15, fell, rand, dicke, sw * 0.3)
+	_ellr(ziel, kopf, kr * 0.7, kr * 0.8, fell, rand, dicke)
+	# Große, hängende Nase
+	var nase := kopf + Vector2(d * kr * 0.4, kr * 0.7)
+	_ellr(ziel, nase, kr * 0.6, kr * 0.48, fell.lightened(0.12), rand, dicke)
+	if TierDaten.pose != "hinten":
+		ziel.draw_circle(nase + Vector2(d * kr * 0.3, 0), kr * 0.08, rand)
+		ziel.draw_arc(nase + Vector2(0, kr * 0.15), kr * 0.25, PI * 0.25, PI * 0.75, 8, rand, max(1.0, dicke * 0.6))
+	_augen(ziel, kopf, kr, d, Color(0.3, 0.18, 0.1), rand, dicke, 0.32, 0.22, -0.15)
+
+
+## Ein großes Walross mit langen Stoßzähnen und Schnurrbart.
+static func _walross(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.66, 0.46, 0.36)
+	var hell := Color(0.82, 0.62, 0.5)
+	var rand := Color(0.3, 0.18, 0.12)
+	_schatten(ziel, pos, s, 1.25)
+	# Schwanzflossen hinten
+	for seite in [-1.0, 1.0]:
+		_ellr(ziel, pos + Vector2(-d * s * 1.15, s * 0.7 + float(seite) * s * 0.08), s * 0.3, s * 0.1, fell.darkened(0.15), rand, dicke, float(seite) * 0.4)
+	_ellr(ziel, pos + Vector2(0, s * 0.3), s * 1.15, s * 0.6, fell, rand, dicke)
+	_ell(ziel, pos + Vector2(d * s * 0.1, s * 0.55), s * 0.8, s * 0.22, hell)
+	for i in 3:
+		ziel.draw_arc(pos + Vector2(-d * s * (0.2 + i * 0.3), s * 0.25), s * 0.3, PI * 1.3, PI * 1.7, 6, rand, max(1.0, dicke * 0.5))
+	# Vorderflosse
+	_ellr(ziel, pos + Vector2(d * s * 0.45, s * 0.85), s * 0.3, s * 0.12, fell.darkened(0.15), rand, dicke, d * 0.3)
+	var kopf := pos + Vector2(d * s * 0.85, -s * 0.3)
+	var kr := s * 0.55
+	_ellr(ziel, kopf, kr * 0.85, kr * 0.8, fell, rand, dicke)
+	# Lange Stoßzähne
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		var z := kopf + Vector2(sw * kr * 0.25 + d * kr * 0.1, kr * 0.55)
+		_poly(ziel, PackedVector2Array([z + Vector2(-kr * 0.09, 0), z + Vector2(kr * 0.09, 0), z + Vector2(sw * kr * 0.05, kr * 1.1)]),
+			Color(0.98, 0.96, 0.88), rand, dicke * 0.7)
+	# Dicker Schnurrbart
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		_ellr(ziel, kopf + Vector2(sw * kr * 0.3 + d * kr * 0.1, kr * 0.4), kr * 0.36, kr * 0.28, hell, rand, dicke * 0.6)
+		for k in 3:
+			var p := kopf + Vector2(sw * kr * (0.15 + k * 0.15) + d * kr * 0.1, kr * 0.45)
+			ziel.draw_circle(p, kr * 0.035, rand)
+	ziel.draw_circle(kopf + Vector2(d * kr * 0.1, kr * 0.15), kr * 0.12, rand)
+	_augen(ziel, kopf, kr, d, Color(0.3, 0.18, 0.1), rand, dicke, 0.3, 0.18, -0.25)
+
+
+## Ein zotteliger Moschusochse mit langem Fell und gebogenen Hörnern.
+static func _moschusochse(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.32, 0.22, 0.15)
+	var hell := Color(0.72, 0.62, 0.48)
+	var horn := Color(0.88, 0.84, 0.74)
+	var rand := Color(0.12, 0.07, 0.04)
+	_schatten(ziel, pos, s, 1.1)
+	# Kurze helle Beine unter dem langen Fell
+	_beine(ziel, pos, s, d, [-0.55, 0.5, -0.35, 0.7], 0.55, 0.45, 0.2, hell, Color(0, 0, 0, 0), Color(0.2, 0.18, 0.16), rand, dicke)
+	_ellr(ziel, pos + Vector2(0, -s * 0.05), s * 1.0, s * 0.58, fell, rand, dicke)
+	# Fellrock mit Zotteln
+	var rock := PackedVector2Array()
+	for i in 11:
+		var x := -0.95 + i * 0.19
+		rock.append(pos + Vector2(d * s * x, s * (0.62 + (0.08 if i % 2 == 0 else 0.0))))
+	rock.append(pos + Vector2(d * s * 0.95, s * 0.1))
+	rock.append(pos + Vector2(-d * s * 0.95, s * 0.1))
+	ziel.draw_colored_polygon(rock, fell)
+	for i in 10:
+		var x := -0.85 + i * 0.19
+		ziel.draw_line(pos + Vector2(d * s * x, s * 0.25), pos + Vector2(d * s * (x + 0.03), s * 0.65), fell.lightened(0.15), max(1.0, dicke * 0.7))
+	# Heller Sattel
+	_ell(ziel, pos + Vector2(-d * s * 0.05, -s * 0.45), s * 0.45, s * 0.15, hell)
+	var kopf := pos + Vector2(d * s * 0.95, -s * 0.15)
+	var kr := s * 0.45
+	for seite in [-1.0, 1.0]:
+		var sw: float = seite
+		var a := kopf + Vector2(sw * kr * 0.15, -kr * 0.7)
+		var b := a + Vector2(sw * kr * 0.9, kr * 0.05)
+		var c := a + Vector2(sw * kr * 0.75, kr * 0.75)
+		_kurve(ziel, a, b, c, kr * 0.22, kr * 0.08, horn, rand, dicke, 10)
+	_ell(ziel, kopf + Vector2(0, -kr * 0.7), kr * 0.5, kr * 0.2, horn)
+	_ellr(ziel, kopf, kr * 0.72, kr * 0.85, fell, rand, dicke)
+	_ell(ziel, kopf + Vector2(0, kr * 0.95), kr * 0.45, kr * 0.4, fell)
+	var m := kopf + Vector2(d * kr * 0.1, kr * 0.55)
+	_ellr(ziel, m, kr * 0.45, kr * 0.32, hell, rand, dicke)
+	if TierDaten.pose != "hinten":
+		for seite in [-1.0, 1.0]:
+			ziel.draw_circle(m + Vector2(float(seite) * kr * 0.17, -kr * 0.05), kr * 0.06, rand)
+	_augen(ziel, kopf, kr, d, Color(0.35, 0.2, 0.1), rand, dicke, 0.33, 0.2, -0.05)
+
+
+## Ein Orang-Utan mit orangem Zottelfell, langen Armen und Backenwülsten.
+static func _orangutan(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var fell := Color(0.82, 0.42, 0.15)
+	var dunkel := Color(0.65, 0.3, 0.1)
+	var haut := Color(0.45, 0.32, 0.28)
+	var rand := Color(0.3, 0.12, 0.04)
+	_schatten(ziel, pos, s, 1.0)
+	_beine(ziel, pos, s, d, [-0.4, -0.15], 0.3, 0.6, 0.25, fell, Color(0, 0, 0, 0), Color(0, 0, 0, 0), rand, dicke, true)
+	_ellr(ziel, pos + Vector2(-d * s * 0.05, -s * 0.05), s * 0.6, s * 0.6, fell, rand, dicke)
+	# Lange, zottelige Arme bis zum Boden
+	for x in [0.3, 0.55]:
+		var schulter := pos + Vector2(d * s * float(x), -s * 0.45)
+		var hand := pos + Vector2(d * s * (float(x) + 0.25), s * 0.9)
+		_kurve(ziel, schulter, schulter + Vector2(d * s * 0.4, s * 0.4), hand, s * 0.18, s * 0.14, fell, rand, dicke, 10)
+		for k in 3:
+			var p := schulter.lerp(hand, 0.25 + k * 0.2) + Vector2(d * s * 0.12, 0)
+			_ell(ziel, p + Vector2(-d * s * 0.15, s * 0.05), s * 0.06, s * 0.13, dunkel, d * 0.4)
+		_ellr(ziel, hand + Vector2(0, s * 0.05), s * 0.15, s * 0.09, haut, rand, dicke)
+	for i in 5:
+		_ell(ziel, pos + Vector2(d * s * (-0.45 + i * 0.2), s * 0.45), s * 0.07, s * 0.16, dunkel)
+	var kopf := pos + Vector2(d * s * 0.45, -s * 0.85)
+	var kr := s * 0.45
+	# Breite Backenwülste
+	_ellr(ziel, kopf + Vector2(0, kr * 0.1), kr * 1.05, kr * 0.7, haut.lightened(0.15), rand, dicke)
+	_ellr(ziel, kopf + Vector2(0, -kr * 0.35), kr * 0.6, kr * 0.5, fell, rand, dicke)
+	_ellr(ziel, kopf + Vector2(d * kr * 0.05, kr * 0.15), kr * 0.6, kr * 0.62, haut, rand, dicke * 0.6)
+	_augen(ziel, kopf, kr, d, Color(0.4, 0.22, 0.1), rand, dicke, 0.25, 0.17, -0.05)
+	var maul := kopf + Vector2(d * kr * 0.05, kr * 0.45)
+	_ell(ziel, maul, kr * 0.35, kr * 0.2, haut.lightened(0.25))
+	if TierDaten.pose != "hinten":
+		for seite in [-1.0, 1.0]:
+			ziel.draw_circle(maul + Vector2(float(seite) * kr * 0.08, -kr * 0.1), kr * 0.04, rand)
+		ziel.draw_arc(maul + Vector2(0, kr * 0.02), kr * 0.2, PI * 0.2, PI * 0.8, 8, rand, max(1.0, dicke * 0.6))
+
+
+## Ein Schabrackentapir: schwarz-weiß mit kurzem Rüssel.
+static func _tapir(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var schwarz := Color(0.18, 0.17, 0.19)
+	var weiss := Color(0.93, 0.92, 0.9)
+	var rand := Color(0.05, 0.05, 0.06)
+	_schatten(ziel, pos, s, 1.1)
+	_beine(ziel, pos, s, d, [-0.6, 0.5, -0.38, 0.72], 0.25, 0.75, 0.22, schwarz, Color(0, 0, 0, 0), Color(0, 0, 0, 0), rand, dicke)
+	_ellr(ziel, pos, s * 1.0, s * 0.55, schwarz, rand, dicke)
+	# Weißer Sattel in der Mitte
+	var sattel := PackedVector2Array()
+	for i in 13:
+		var w := PI + i * PI / 12.0
+		sattel.append(pos + Vector2(-d * s * 0.2 + cos(w) * s * 0.45, sin(w) * s * 0.53))
+	sattel.append(pos + Vector2(-d * s * 0.2 + s * 0.45 * d, s * 0.2))
+	sattel.append(pos + Vector2(-d * s * 0.2 - s * 0.45 * d, s * 0.2))
+	ziel.draw_colored_polygon(sattel, weiss)
+	var kopf := pos + Vector2(d * s * 0.95, -s * 0.3)
+	var kr := s * 0.45
+	for seite in [-1.0, 1.0]:
+		var o := kopf + Vector2(float(seite) * kr * 0.5 - d * kr * 0.2, -kr * 0.7)
+		_ohr_rund(ziel, o, kr * 0.22, schwarz, weiss, rand, dicke)
+	_ellr(ziel, kopf, kr * 0.75, kr * 0.75, schwarz, rand, dicke)
+	# Kurzer, beweglicher Rüssel
+	var r0 := kopf + Vector2(d * kr * 0.5, kr * 0.2)
+	_kurve(ziel, r0, r0 + Vector2(d * kr * 0.6, kr * 0.1), r0 + Vector2(d * kr * 0.75, kr * 0.6), kr * 0.25, kr * 0.15, schwarz, rand, dicke, 10)
+	ziel.draw_circle(r0 + Vector2(d * kr * 0.75, kr * 0.65), kr * 0.07, Color(0.4, 0.4, 0.42))
+	_augen(ziel, kopf, kr, d, Color(0.3, 0.2, 0.15), rand, dicke, 0.3, 0.2, -0.15)
+
+
+## Ein langes Krokodil mit Zackenrücken und vielen Zähnen.
+static func _krokodil(ziel: CanvasItem, pos: Vector2, s: float, d: float) -> void:
+	var dicke := _dicke(s)
+	var gruen := Color(0.35, 0.52, 0.25)
+	var bauch := Color(0.8, 0.82, 0.55)
+	var rand := Color(0.12, 0.2, 0.08)
+	_schatten(ziel, pos + Vector2(0, -s * 0.1), s, 1.6)
+	# Kurze, krumme Beine
+	for x in [-0.55, 0.45, -0.3, 0.7]:
+		var o := pos + Vector2(d * s * float(x), s * 0.5)
+		_ellr(ziel, o + Vector2(d * s * 0.08, s * 0.2), s * 0.15, s * 0.22, gruen.darkened(0.1), rand, dicke)
+		_ellr(ziel, o + Vector2(d * s * 0.15, s * 0.4), s * 0.16, s * 0.07, gruen.darkened(0.1), rand, dicke)
+	# Langer Schwanz
+	var s0 := pos + Vector2(-d * s * 0.7, s * 0.3)
+	_kurve(ziel, s0, s0 + Vector2(-d * s * 0.6, s * 0.15), s0 + Vector2(-d * s * 1.15, -s * 0.15), s * 0.3, s * 0.06, gruen, rand, dicke, 14)
+	_ellr(ziel, pos + Vector2(0, s * 0.3), s * 0.95, s * 0.38, gruen, rand, dicke)
+	_ell(ziel, pos + Vector2(0, s * 0.5), s * 0.7, s * 0.14, bauch)
+	# Zacken auf dem Rücken
+	for i in 9:
+		var x := -1.5 + i * 0.3
+		var oben := pos + Vector2(d * s * x, s * (0.0 if absf(x) < 0.9 else 0.12 + (absf(x) - 0.9) * 0.3))
+		ziel.draw_colored_polygon(PackedVector2Array([oben + Vector2(-s * 0.08, s * 0.05), oben + Vector2(s * 0.08, s * 0.05), oben + Vector2(0, -s * 0.13)]), gruen.darkened(0.3))
+	# Lange Schnauze mit Zähnen
+	var kopf := pos + Vector2(d * s * 0.95, s * 0.15)
+	var kr := s * 0.4
+	_ellr(ziel, kopf + Vector2(d * kr * 1.0, kr * 0.3), kr * 1.1, kr * 0.35, gruen, rand, dicke)
+	for i in 6:
+		var z := kopf + Vector2(d * kr * (0.2 + i * 0.3), kr * 0.6)
+		ziel.draw_colored_polygon(PackedVector2Array([z + Vector2(-kr * 0.07, -kr * 0.05), z + Vector2(kr * 0.07, -kr * 0.05), z + Vector2(0, kr * 0.12)]), Color.WHITE)
+	ziel.draw_line(kopf + Vector2(d * kr * 0.1, kr * 0.48), kopf + Vector2(d * kr * 2.0, kr * 0.45), rand, max(1.0, dicke * 0.8))
+	ziel.draw_circle(kopf + Vector2(d * kr * 1.95, kr * 0.05), kr * 0.07, rand)
+	_ellr(ziel, kopf, kr * 0.65, kr * 0.55, gruen, rand, dicke)
+	# Augen oben auf dem Kopf
+	_augen(ziel, kopf + Vector2(0, -kr * 0.25), kr, d, Color(0.85, 0.7, 0.15), rand, dicke, 0.3, 0.22, 0.0)

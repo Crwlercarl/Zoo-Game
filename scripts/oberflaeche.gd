@@ -1491,7 +1491,7 @@ func _safari_fuellen() -> void:
 		tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tipp.custom_minimum_size.x = 760
 		safari_inhalt.add_child(tipp)
-	var info := _label("Pflanzenfresser fressen Gras, Löwen jagen Zebras, Giraffen, Flamingos und Erdmännchen.\nSatte Paare bekommen Babys, wenn im Unterschlupf Platz ist. Hungrige Tiere wandern ab.", 15)
+	var info := _label("Pflanzenfresser fressen Gras, Löwen jagen Zebras, Strauße, Büffel, Giraffen und Flamingos.\nSatte Paare bekommen Babys, wenn im Unterschlupf Platz ist. Hungrige Tiere wandern ab.", 15)
 	info.add_theme_color_override("font_color", Color(0.75, 0.8, 0.75))
 	safari_inhalt.add_child(info)
 
@@ -3690,7 +3690,7 @@ func _zeichne_titel() -> void:
 		z.draw_rect(Rect2(x - 5, fy - 36, 10, 40), Color(0.5, 0.32, 0.16))
 		x += 70.0
 	# Tiere hüpfen vor dem Zaun
-	var tiere := ["kaninchen", "loewe", "pinguin", "elefant", "panda", "giraffe", "flamingo", "affe"]
+	var tiere := ["kuh", "loewe", "walross", "elefant", "panda", "giraffe", "nilpferd", "affe"]
 	var anzahl := 5 if g.x < g.y else 8
 	for i in anzahl:
 		var art: String = tiere[i]

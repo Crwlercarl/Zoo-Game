@@ -5,19 +5,18 @@ extends RefCounted
 
 # Welche Tierart wohnt in welchem Lebensraum?
 const VON_TIER := {
-	"kaninchen": "weide", "schaf": "weide", "esel": "weide", "pfau": "weide",
+	"schaf": "weide", "esel": "weide", "pfau": "weide", "kuh": "weide", "pferd": "weide",
 	"ziege": "fels", "alpaka": "fels",
-	"ente": "teich", "flamingo": "teich",
+	"flamingo": "teich",
 	"weisser_hirsch": "wald",
-	"erdmaennchen": "sand",
-	"zebra": "steppe", "giraffe": "steppe",
+	"zebra": "steppe", "giraffe": "steppe", "strauss": "steppe", "bueffel": "steppe",
 	"loewe": "loewenfels",
-	"elefant": "wasserloch", "nashorn": "wasserloch",
-	"polarfuchs": "schnee", "rentier": "schnee",
-	"robbe": "eis", "pinguin": "eis", "eisbaer": "eis",
+	"elefant": "wasserloch", "nashorn": "wasserloch", "nilpferd": "wasserloch",
+	"rentier": "schnee", "elch": "schnee", "moschusochse": "schnee",
+	"robbe": "eis", "eisbaer": "eis", "walross": "eis",
 	"schneeleopard": "schneefels",
-	"faultier": "dschungel", "gorilla": "dschungel", "papagei": "dschungel", "tiger": "dschungel",
-	"affe": "kletter",
+	"faultier": "dschungel", "gorilla": "dschungel", "tiger": "dschungel", "tapir": "dschungel", "krokodil": "dschungel",
+	"affe": "kletter", "orangutan": "kletter",
 	"panda": "bambus",
 }
 

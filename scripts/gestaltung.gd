@@ -31,7 +31,7 @@ const OBJEKTE := {
 const OBJEKT_REIHE := ["laubbaum", "nadelbaum", "akazie", "urwaldbaum", "bambus", "busch", "felsen", "baumstamm", "unterstand", "hoehle", "kletterbaum"]
 
 # Diese Tiere gehen auch ins Wasser
-const SCHWIMMER := ["ente", "flamingo", "robbe", "pinguin", "eisbaer", "elefant", "nashorn", "tiger"]
+const SCHWIMMER := ["flamingo", "robbe", "eisbaer", "elefant", "nashorn", "tiger", "nilpferd", "walross", "krokodil", "tapir", "elch", "bueffel"]
 
 # Wünsche je Lebensraum: Anteil der Bodenarten und Anzahl der Dinge
 const WUENSCHE := {

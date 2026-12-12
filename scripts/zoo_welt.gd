@@ -808,7 +808,7 @@ func napf_pos(nummer: int) -> Vector2:
 
 ## Der Ball liegt in der Mitte und rollt, wenn ein Tier damit spielt.
 ## Kletter-Tiere klettern gern auf Kletterbäume und Baumstämme. Gibt Vector2.INF zurück, wenn keiner da ist.
-const KLETTERER := ["affe", "gorilla", "faultier", "panda", "schneeleopard", "papagei", "ziege"]
+const KLETTERER := ["affe", "gorilla", "faultier", "panda", "schneeleopard", "orangutan", "ziege"]
 func _kletterplatz(nummer: int, art: String) -> Vector2:
 	if not KLETTERER.has(TierDaten.basis(art)):
 		return Vector2.INF
@@ -2261,7 +2261,21 @@ func _zeichne_tier_ganz(tier: Dictionary, zeit: float) -> void:
 
 
 ## Ein kleiner Mensch mit Kleidung, der läuft, staunt und manchmal Eis oder einen Ballon hat.
+const MENSCH_GROESSE := 1.7 # Gäste und Personal sind so groß wie echte Menschen neben den Tieren
+
+
+## Malt etwas um den Fußpunkt "pos" herum größer.
+func _gross_um(pos: Vector2, faktor: float) -> void:
+	draw_set_transform(pos * (1.0 - faktor), 0.0, Vector2(faktor, faktor))
+
+
 func _zeichne_gast(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
+	_gross_um(pos, MENSCH_GROESSE)
+	_zeichne_gast_innen(gast, pos, richtung)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _zeichne_gast_innen(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 	var k := 0.75 if gast["kind"] else 1.0
 	var steht: bool = gast["staunen"] > 0.0 or richtung.length() < 1.0
 	var schwung := 0.0 if steht else sin(gast["schritt"])
@@ -2364,6 +2378,12 @@ func _zeichne_gast(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 
 ## Personal sieht aus wie Gäste, aber mit Arbeitskleidung und Werkzeug.
 func _zeichne_personal(f: Dictionary, pos: Vector2, richtung: Vector2) -> void:
+	_gross_um(pos, MENSCH_GROESSE)
+	_zeichne_personal_innen(f, pos, richtung)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _zeichne_personal_innen(f: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 	var war_regen := regen
 	regen = false # Personal arbeitet ohne Schirm
 	_zeichne_gast(f, pos, richtung)
@@ -2794,9 +2814,8 @@ func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 	elif laeuft:
 		pose = "lauf_a" if fmod(takt * 6.0, 2.0) < 1.0 else "lauf_b"
 		match b:
-			"kaninchen", "erdmaennchen":
-				hoch = abs(sin(takt * 9.0)) * 8.0
-				pose = "stehen"
+			"strauss":
+				hoch = abs(sin(takt * 8.0)) * 3.0
 			"robbe":
 				pose = "stehen"
 				if not im_wasser:
@@ -2804,7 +2823,7 @@ func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 					var r := sin(takt * 7.0)
 					skala = Vector2(1.0 + 0.12 * r, 1.0 - 0.1 * r)
 					hoch = max(0.0, r) * 3.0
-			"ente", "pinguin":
+			"krokodil", "walross":
 				drehen = sin(takt * 10.0) * 0.12
 			_:
 				hoch = abs(sin(takt * 6.0 * PI)) * 1.5
@@ -3197,7 +3216,7 @@ func safari_schritt(delta: float) -> Array:
 			t["dauer"] = t["warte"]
 			continue
 		t["links"] = bild(t["ziel"]).x < bild(t["pos"]).x
-		var tempo := 22.0 if b in ["elefant", "nashorn"] else 28.0
+		var tempo := 22.0 if b in ["elefant", "nashorn", "nilpferd"] else (36.0 if b == "strauss" else 28.0)
 		t["pos"] = t["pos"].move_toward(t["ziel"], tempo * delta)
 	if not weg.is_empty():
 		var bleiben: Array = []
@@ -3283,7 +3302,7 @@ func oeko_bericht() -> Dictionary:
 		elif gras > 0.85 and pflanzen > 0:
 			tipps.append("Es gibt viel Gras: Hier ist noch Platz für mehr Pflanzenfresser.")
 		if fleisch > 0 and hunger_f / fleisch > 0.6:
-			tipps.append("Die Löwen haben Hunger! Es gibt zu wenig Beute (Zebras, Giraffen, Flamingos, Erdmännchen).")
+			tipps.append("Die Löwen haben Hunger! Es gibt zu wenig Beute (Zebras, Strauße, Büffel, Giraffen, Flamingos).")
 		elif fleisch > 0 and beute < fleisch * 3:
 			tipps.append("Zu viele Löwen für so wenig Beute. Mehr Beutetiere oder weniger Löwen!")
 		if fleisch == 0 and pflanzen >= 6:

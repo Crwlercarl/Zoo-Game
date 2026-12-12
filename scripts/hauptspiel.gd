@@ -122,8 +122,8 @@ func _ready() -> void:
 
 func _neu_anlegen() -> void:
 	geld = START_GELD
-	kiste = ["kaninchen|m", "kaninchen|w"]
-	entdeckt = {"kaninchen": true}
+	kiste = ["ziege|m", "ziege|w"]
+	entdeckt = {"ziege": true}
 	gaeste_gesamt = 0
 	buchung_heute = {}
 	buchung_gestern = {}
@@ -2038,7 +2038,7 @@ func _safari_einsetzen(p: Vector2i) -> void:
 	auftrag_ereignis("einsetzen", 1)
 	einsetz_index = -1
 	if Safari.fleischfresser(art):
-		ui.meldung("%s läuft jetzt frei herum! Löwen jagen Zebras, Giraffen, Flamingos und Erdmännchen.\nAchte darauf, dass genug Beute da ist." % TierDaten.name_von(art), 5.5)
+		ui.meldung("%s läuft jetzt frei herum! Löwen jagen Zebras, Strauße, Büffel, Giraffen und Flamingos.\nAchte darauf, dass genug Beute da ist." % TierDaten.name_von(art), 5.5)
 	else:
 		ui.meldung("%s läuft jetzt frei herum und frisst Gras.\nTippe auf den Unterschlupf, um das Ökosystem zu sehen." % TierDaten.name_von(art), 5.0)
 	modus_setzen("ansehen")
@@ -2201,6 +2201,7 @@ func speichern() -> void:
 		"xp": xp,
 		"level": level,
 		"safari_umbau": true,
+		"grosse_tiere": true,
 		"ziel_zaehler": ziel_zaehler,
 		"ziel_erreicht": ziel_erreicht,
 		"pruefer_bestes": pruefer_bestes,
@@ -2355,6 +2356,13 @@ func laden() -> bool:
 	aktive_karte = clampi(int(daten.get("aktiv", 0)), 0, welten.size() - 1)
 	if not freigeschaltet[aktive_karte]:
 		aktive_karte = 0
+	if not daten.has("grosse_tiere"):
+		# Die kleinen Tiere gibt es nicht mehr: voller Preis zurück
+		var zurueck := _kleine_tiere_erstatten(daten)
+		if zurueck[0] > 0:
+			geld += zurueck[1]
+			var text := "Neu: Größere Tiere! Kuh, Pferd, Strauß, Büffel, Nilpferd, Elch, Walross, Moschusochse, Tapir, Krokodil und Orang-Utan sind neu.\nKaninchen, Enten, Erdmännchen, Papageien, Polarfüchse und Pinguine gibt es nicht mehr: Für deine %d Tiere bekommst du %d $." % zurueck
+			_brut_erstattung = text if _brut_erstattung == "" else _brut_erstattung + "\n" + text
 	if not daten.has("safari_umbau"):
 		# Die Savanne ist jetzt eine Safari: Gehege und Fußwege-Stände verschwinden
 		var umbau: Dictionary = welten[Safari.KARTE].safari_umbau()
@@ -2365,6 +2373,33 @@ func laden() -> bool:
 			var text := "Neu: Die Savanne ist jetzt eine Safari! Tiere laufen frei herum und Gäste fahren im Jeep.\nGehege und Stände dort sind weg: Du bekommst %d $ zurück, die Tiere warten in der Kiste.\nBaue Unterschlüpfe und setze die Tiere ein. Deine Wege sind jetzt Jeep-Spuren." % int(umbau["geld"])
 			_brut_erstattung = text if _brut_erstattung == "" else _brut_erstattung + "\n" + text
 	return true
+
+
+## Zählt die entfernten kleinen Tiere in einem alten Spielstand: [Anzahl, Geld].
+func _kleine_tiere_erstatten(daten: Dictionary) -> Array:
+	var arten: Array = []
+	arten.append_array(daten.get("kiste", []))
+	for k in daten.get("karten", []):
+		if not (k is Dictionary) or not (k.get("welt") is Dictionary):
+			continue
+		for g in k["welt"].get("gehege", []):
+			if g is Dictionary:
+				arten.append_array(g.get("tiere", []))
+				for z in g.get("zustand", []):
+					if z is Dictionary:
+						arten.append_array(z.get("babys", []))
+		for w in k["welt"].get("safari", []):
+			if w is Dictionary:
+				arten.append(w.get("art", ""))
+	var anzahl := 0
+	var summe := 0
+	for a in arten:
+		var art := str(a)
+		var b := TierDaten.basis(art)
+		if TierDaten.ENTFERNTE_TIERE.has(b):
+			anzahl += 1
+			summe += TierDaten.SELTENHEIT_PREIS[TierDaten.ENTFERNTE_TIERE[b]] * int(TierDaten.VARIANTE_FAKTOR.get(TierDaten.variante(art), 1))
+	return [anzahl, summe]
 
 
 func _notification(was: int) -> void:

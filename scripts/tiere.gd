@@ -17,6 +17,8 @@ const SELTENHEIT_GEWICHT := [60, 28, 10, 2]
 const SELTENHEIT_WERT := [2, 6, 15, 40]
 # Wie viel Geld ein Tier auf dem Markt bringt
 const SELTENHEIT_PREIS := [12, 45, 160, 650]
+# Diese kleinen Tiere gibt es nicht mehr (zu klein neben den Menschen). Seltenheit für die Erstattung.
+const ENTFERNTE_TIERE := {"kaninchen": 0, "ente": 0, "erdmaennchen": 0, "papagei": 0, "polarfuchs": 0, "pinguin": 1}
 # Brut-Anbau: So viele Sekunden dauert es (je Seltenheit), bis ein glückliches Paar
 # ein Baby erwartet, wie lange die Mama schwanger ist und wie lange sie die Jungen großzieht.
 const PAARUNG_ZEIT := [20.0, 35.0, 60.0, 100.0]
@@ -32,44 +34,49 @@ const SELTENHEIT_TEMPO := [170.0, 260.0, 360.0, 470.0]
 
 # "groesse" bestimmt, wie gross das Tier im Gehege gezeichnet wird.
 const TIERE := {
-	"kaninchen": {"name": "Kaninchen", "seltenheit": 0, "farbe": Color(0.97, 0.97, 0.97), "groesse": 0.75},
-	"ziege": {"name": "Ziege", "seltenheit": 0, "farbe": Color(0.88, 0.78, 0.58), "groesse": 0.85},
-	"ente": {"name": "Ente", "seltenheit": 0, "farbe": Color(0.3, 0.6, 0.25), "groesse": 0.7},
-	"schaf": {"name": "Schaf", "seltenheit": 0, "farbe": Color(1.0, 1.0, 1.0), "groesse": 0.8},
-	"pfau": {"name": "Pfau", "seltenheit": 1, "farbe": Color(0.15, 0.45, 0.85), "groesse": 0.7},
+	"ziege": {"name": "Ziege", "seltenheit": 0, "farbe": Color(0.88, 0.78, 0.58), "groesse": 0.75},
+	"schaf": {"name": "Schaf", "seltenheit": 0, "farbe": Color(1.0, 1.0, 1.0), "groesse": 0.75},
+	"pfau": {"name": "Pfau", "seltenheit": 1, "farbe": Color(0.15, 0.45, 0.85), "groesse": 0.65},
 	"esel": {"name": "Esel", "seltenheit": 1, "farbe": Color(0.6, 0.58, 0.55), "groesse": 0.9},
 	"alpaka": {"name": "Alpaka", "seltenheit": 2, "farbe": Color(0.93, 0.85, 0.7), "groesse": 0.95},
-	"weisser_hirsch": {"name": "Weißer Hirsch", "seltenheit": 3, "farbe": Color(0.98, 0.97, 0.93), "groesse": 1.1},
-	"erdmaennchen": {"name": "Erdmännchen", "seltenheit": 0, "farbe": Color(0.8, 0.62, 0.38), "groesse": 0.5},
-	"zebra": {"name": "Zebra", "seltenheit": 1, "farbe": Color(0.92, 0.92, 0.92), "groesse": 1.0},
+	"weisser_hirsch": {"name": "Weißer Hirsch", "seltenheit": 3, "farbe": Color(0.98, 0.97, 0.93), "groesse": 1.05},
+	"zebra": {"name": "Zebra", "seltenheit": 0, "farbe": Color(0.92, 0.92, 0.92), "groesse": 1.0},
 	"flamingo": {"name": "Flamingo", "seltenheit": 1, "farbe": Color(1.0, 0.5, 0.65), "groesse": 0.75},
-	"giraffe": {"name": "Giraffe", "seltenheit": 2, "farbe": Color(0.95, 0.75, 0.3), "groesse": 1.25},
-	"loewe": {"name": "Löwe", "seltenheit": 2, "farbe": Color(0.85, 0.6, 0.25), "groesse": 1.05},
-	"elefant": {"name": "Elefant", "seltenheit": 2, "farbe": Color(0.6, 0.6, 0.65), "groesse": 1.4},
-	"nashorn": {"name": "Nashorn", "seltenheit": 3, "farbe": Color(0.5, 0.5, 0.55), "groesse": 1.3},
-	"polarfuchs": {"name": "Polarfuchs", "seltenheit": 0, "farbe": Color(0.96, 0.96, 0.98), "groesse": 0.6},
+	"giraffe": {"name": "Giraffe", "seltenheit": 2, "farbe": Color(0.95, 0.75, 0.3), "groesse": 1.6},
+	"loewe": {"name": "Löwe", "seltenheit": 2, "farbe": Color(0.85, 0.6, 0.25), "groesse": 1.0},
+	"elefant": {"name": "Elefant", "seltenheit": 2, "farbe": Color(0.6, 0.6, 0.65), "groesse": 1.9},
+	"nashorn": {"name": "Nashorn", "seltenheit": 3, "farbe": Color(0.5, 0.5, 0.55), "groesse": 1.45},
 	"rentier": {"name": "Rentier", "seltenheit": 1, "farbe": Color(0.55, 0.42, 0.3), "groesse": 1.0},
-	"robbe": {"name": "Robbe", "seltenheit": 0, "farbe": Color(0.45, 0.45, 0.5), "groesse": 0.8},
-	"pinguin": {"name": "Pinguin", "seltenheit": 1, "farbe": Color(0.15, 0.15, 0.2), "groesse": 0.6},
-	"eisbaer": {"name": "Eisbär", "seltenheit": 2, "farbe": Color(0.97, 0.97, 1.0), "groesse": 1.3},
-	"schneeleopard": {"name": "Schneeleopard", "seltenheit": 3, "farbe": Color(0.88, 0.88, 0.85), "groesse": 1.0},
+	"robbe": {"name": "Robbe", "seltenheit": 0, "farbe": Color(0.45, 0.45, 0.5), "groesse": 0.85},
+	"eisbaer": {"name": "Eisbär", "seltenheit": 2, "farbe": Color(0.97, 0.97, 1.0), "groesse": 1.35},
+	"schneeleopard": {"name": "Schneeleopard", "seltenheit": 3, "farbe": Color(0.88, 0.88, 0.85), "groesse": 0.9},
 	"faultier": {"name": "Faultier", "seltenheit": 0, "farbe": Color(0.55, 0.47, 0.38), "groesse": 0.7},
 	"gorilla": {"name": "Gorilla", "seltenheit": 2, "farbe": Color(0.22, 0.22, 0.24), "groesse": 1.2},
-	"papagei": {"name": "Papagei", "seltenheit": 0, "farbe": Color(0.2, 0.8, 0.3), "groesse": 0.5},
-	"affe": {"name": "Affe", "seltenheit": 1, "farbe": Color(0.55, 0.38, 0.22), "groesse": 0.8},
+	"affe": {"name": "Affe", "seltenheit": 1, "farbe": Color(0.55, 0.38, 0.22), "groesse": 0.7},
 	"tiger": {"name": "Tiger", "seltenheit": 2, "farbe": Color(1.0, 0.55, 0.1), "groesse": 1.1},
-	"panda": {"name": "Panda", "seltenheit": 3, "farbe": Color(0.98, 0.98, 0.98), "groesse": 1.1},
+	"panda": {"name": "Panda", "seltenheit": 3, "farbe": Color(0.98, 0.98, 0.98), "groesse": 1.05},
+	"kuh": {"name": "Kuh", "seltenheit": 0, "farbe": Color(0.98, 0.97, 0.94), "groesse": 1.15},
+	"pferd": {"name": "Pferd", "seltenheit": 1, "farbe": Color(0.62, 0.38, 0.2), "groesse": 1.15},
+	"strauss": {"name": "Strauß", "seltenheit": 0, "farbe": Color(0.18, 0.16, 0.17), "groesse": 1.0},
+	"bueffel": {"name": "Büffel", "seltenheit": 1, "farbe": Color(0.28, 0.22, 0.2), "groesse": 1.2},
+	"nilpferd": {"name": "Nilpferd", "seltenheit": 2, "farbe": Color(0.6, 0.52, 0.62), "groesse": 1.5},
+	"moschusochse": {"name": "Moschusochse", "seltenheit": 0, "farbe": Color(0.32, 0.22, 0.15), "groesse": 1.15},
+	"walross": {"name": "Walross", "seltenheit": 1, "farbe": Color(0.66, 0.46, 0.36), "groesse": 1.4},
+	"elch": {"name": "Elch", "seltenheit": 2, "farbe": Color(0.36, 0.25, 0.17), "groesse": 1.35},
+	"tapir": {"name": "Tapir", "seltenheit": 0, "farbe": Color(0.18, 0.17, 0.19), "groesse": 1.05},
+	"krokodil": {"name": "Krokodil", "seltenheit": 1, "farbe": Color(0.35, 0.52, 0.25), "groesse": 1.3},
+	"orangutan": {"name": "Orang-Utan", "seltenheit": 2, "farbe": Color(0.82, 0.42, 0.15), "groesse": 1.0},
 }
 
 const GEBIETE := [
 	{"name": "Bauernhof-Land", "kosten": 60,
-		"tiere": ["kaninchen", "ziege", "ente", "schaf", "pfau", "esel", "alpaka", "weisser_hirsch"]},
+		"tiere": ["ziege", "schaf", "kuh", "pfau", "esel", "pferd", "alpaka", "weisser_hirsch"]},
 	{"name": "Savanne", "kosten": 200,
-		"tiere": ["erdmaennchen", "zebra", "flamingo", "giraffe", "loewe", "elefant", "nashorn"]},
+		"tiere": ["zebra", "strauss", "flamingo", "bueffel", "giraffe", "loewe", "elefant", "nilpferd", "nashorn"]},
 	{"name": "Eiswelt", "kosten": 350,
-		"tiere": ["robbe", "polarfuchs", "pinguin", "rentier", "eisbaer", "schneeleopard"]},
+		"tiere": ["robbe", "moschusochse", "rentier", "walross", "eisbaer", "elch", "schneeleopard"]},
 	{"name": "Dschungel", "kosten": 500,
-		"tiere": ["papagei", "faultier", "affe", "tiger", "gorilla", "panda"]},
+		"tiere": ["faultier", "tapir", "affe", "krokodil", "tiger", "gorilla", "orangutan", "panda"]},
 ]
 
 
@@ -377,14 +384,10 @@ static func zeichne_glanz(ziel: CanvasItem, art: String, pos: Vector2, skala: fl
 ## Nur das Tier selbst (ohne Glanz, Sterne, Krone und Zeichen). "g" = fertige Größe.
 static func zeichne_koerper(ziel: CanvasItem, b: String, pos: Vector2, g: float, blick_links: bool) -> void:
 	match b:
-		"kaninchen":
-			_zeichne_kaninchen(ziel, pos, g, blick_links)
 		"ziege":
 			_zeichne_ziege(ziel, pos, g, blick_links)
 		"schaf":
 			_zeichne_schaf(ziel, pos, g, blick_links)
-		"ente":
-			_zeichne_ente(ziel, pos, g, blick_links)
 		"esel":
 			_zeichne_esel(ziel, pos, g, blick_links)
 		"pfau":
@@ -432,7 +435,6 @@ static func zeichne_schmuck(ziel: CanvasItem, art: String, pos: Vector2, skala: 
 			k + Vector2(0, -w * 1.1), k + Vector2(w * 0.4, -w * 0.4), k + Vector2(w, -w * 0.9), k + Vector2(w, 0)]), Color(1.0, 0.8, 0.1))
 	if mit_zeichen:
 		zeichne_geschlecht(ziel, pos + Vector2(15.0, -20.0) * skala, skala, geschlecht(art))
-
 
 
 ## Kleines Zeichen: blau mit Pfeil = Männchen, rosa mit Kreuz = Weibchen.
@@ -503,134 +505,6 @@ static func _ellipse(ziel: CanvasItem, mitte: Vector2, rx: float, ry: float, far
 static func _ellipse_rand(ziel: CanvasItem, mitte: Vector2, rx: float, ry: float, farbe: Color, rand: Color, dicke: float, winkel := 0.0) -> void:
 	_ellipse(ziel, mitte, rx + dicke, ry + dicke, rand, winkel)
 	_ellipse(ziel, mitte, rx, ry, farbe, winkel)
-
-
-## Ein niedliches, flauschiges Kaninchen (weiß mit graubraunen Flecken).
-static func _zeichne_kaninchen(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
-	var s := 14.0 * g
-	var d := -1.0 if blick_links else 1.0
-	var weiss := Color(0.98, 0.98, 0.97)
-	var fleck := Color(0.62, 0.57, 0.52)
-	var rand := Color(0.45, 0.42, 0.4)
-	var rosa := Color(1.0, 0.55, 0.7)
-	var dicke: float = max(1.0, s * 0.08)
-	# Schatten
-	_ellipse(ziel, pos + Vector2(0, s * 0.95), s * 1.0, s * 0.3, Color(0, 0, 0, 0.18))
-	# Puschelschwanz
-	var schwanz := pos + Vector2(-d * s * 0.85, s * 0.25)
-	ziel.draw_circle(schwanz, s * 0.36 + dicke, rand)
-	ziel.draw_circle(schwanz, s * 0.36, weiss)
-	for i in 5:
-		var a := TAU * i / 5.0
-		ziel.draw_circle(schwanz + Vector2(cos(a), sin(a)) * s * 0.3, s * 0.12, weiss)
-	# Körper mit Fleck
-	_ellipse_rand(ziel, pos + Vector2(0, s * 0.2), s * 0.8, s * 0.75, weiss, rand, dicke)
-	_ellipse(ziel, pos + Vector2(-d * s * 0.32, s * 0.12), s * 0.42, s * 0.38, fleck)
-	# Pfoten
-	for x in [-0.32, 0.32]:
-		_ellipse_rand(ziel, pos + Vector2(s * x + d * s * 0.1, s * 0.88), s * 0.24, s * 0.15, weiss, rand, dicke * 0.8)
-	# Kopf-Position
-	var kopf := pos + Vector2(d * s * 0.25, -s * 0.7)
-	var kr := s * 0.62
-	# Lange Ohren mit dunklen Spitzen (hinter dem Kopf)
-	for seite in [-1.0, 1.0]:
-		var winkel: float = seite * 0.28 + d * 0.12
-		var basis: Vector2 = kopf + Vector2(seite * kr * 0.42, -kr * 0.55)
-		var richtung := Vector2(0, -1).rotated(winkel)
-		var mitte := basis + richtung * s * 0.55
-		_ellipse_rand(ziel, mitte, s * 0.17, s * 0.62, weiss, rand, dicke, winkel)
-		_ellipse(ziel, mitte + richtung * s * 0.42, s * 0.14, s * 0.22, fleck, winkel)
-		_ellipse(ziel, mitte + richtung * s * 0.02, s * 0.07, s * 0.36, Color(1.0, 0.8, 0.85), winkel)
-	# Kopf, flauschig
-	ziel.draw_circle(kopf, kr + dicke, rand)
-	ziel.draw_circle(kopf, kr, weiss)
-	for i in 7:
-		var a := PI * 0.15 + PI * 0.7 * i / 6.0
-		ziel.draw_circle(kopf + Vector2(cos(a), sin(a)) * kr * 0.85, kr * 0.22, weiss)
-	# Fleck um ein Auge
-	_ellipse(ziel, kopf + Vector2(-d * kr * 0.38, -kr * 0.12), kr * 0.38, kr * 0.32, fleck, -0.3 * d)
-	if pose == "hinten":
-		return
-	# Große Augen mit Glanzpunkt
-	for seite in [-1.0, 1.0]:
-		var auge: Vector2 = kopf + Vector2(d * kr * 0.12 + seite * kr * 0.36, -kr * 0.1)
-		if _auge_zu(ziel, auge, kr * 0.2, rand):
-			continue
-		ziel.draw_circle(auge, kr * 0.2, Color(0.08, 0.08, 0.1))
-		ziel.draw_circle(auge + Vector2(-kr * 0.06, -kr * 0.07), kr * 0.07, Color.WHITE)
-	# Bäckchen
-	for seite in [-1.0, 1.0]:
-		ziel.draw_circle(kopf + Vector2(d * kr * 0.12 + seite * kr * 0.55, kr * 0.25), kr * 0.13, Color(1.0, 0.6, 0.7, 0.45))
-	# Nase, Zähne und Schnurrhaare
-	var nase := kopf + Vector2(d * kr * 0.12, kr * 0.22)
-	ziel.draw_colored_polygon(PackedVector2Array([nase + Vector2(-kr * 0.12, -kr * 0.06), nase + Vector2(kr * 0.12, -kr * 0.06), nase + Vector2(0, kr * 0.08)]), rosa)
-	ziel.draw_rect(Rect2(nase + Vector2(-kr * 0.09, kr * 0.13), Vector2(kr * 0.18, kr * 0.16)), Color.WHITE)
-	ziel.draw_line(nase + Vector2(0, kr * 0.13), nase + Vector2(0, kr * 0.29), rand, max(1.0, dicke * 0.5))
-	if s > 8.0:
-		for seite in [-1.0, 1.0]:
-			for k in [-0.08, 0.06]:
-				ziel.draw_line(nase + Vector2(seite * kr * 0.2, kr * 0.04), nase + Vector2(seite * kr * 0.75, kr * (0.04 + k * 2.0)), Color(0.5, 0.5, 0.5, 0.8), 1.0)
-
-
-## Eine fröhliche Stockente mit grünem Kopf, Federschopf und großen Augen.
-static func _zeichne_ente(ziel: CanvasItem, pos: Vector2, g: float, blick_links: bool) -> void:
-	var s := 14.0 * g
-	var d := -1.0 if blick_links else 1.0
-	var rand := Color(0.3, 0.25, 0.2)
-	var dicke: float = max(1.0, s * 0.07)
-	var gruen := Color(0.27, 0.6, 0.25)
-	var beige := Color(0.9, 0.86, 0.78)
-	var grau := Color(0.6, 0.55, 0.48)
-	var brust := Color(0.78, 0.38, 0.15)
-	var schnabel := Color(0.98, 0.72, 0.2)
-	# Schatten
-	_ellipse(ziel, pos + Vector2(0, s * 0.75), s * 1.1, s * 0.28, Color(0, 0, 0, 0.18))
-	# Schwanzfedern hinten, nach oben
-	var hinten := pos + Vector2(-d * s * 0.8, -s * 0.35)
-	for i in 3:
-		var w: float = -d * (0.25 + i * 0.3)
-		_ellipse_rand(ziel, hinten + Vector2(-d * s * 0.08 * i, s * 0.05 * i), s * 0.15, s * 0.42, grau if i == 1 else beige, rand, dicke, w)
-	# Körper
-	_ellipse_rand(ziel, pos + Vector2(0, s * 0.15), s * 1.0, s * 0.62, beige, rand, dicke)
-	# Rotbraune Brust vorne
-	_ellipse(ziel, pos + Vector2(d * s * 0.55, s * 0.12), s * 0.48, s * 0.58, brust)
-	# Flügel mit grauen Federspitzen
-	var fluegel := pos + Vector2(-d * s * 0.2, s * 0.02)
-	_ellipse_rand(ziel, fluegel, s * 0.68, s * 0.42, beige.lightened(0.05), rand, dicke * 0.8, -d * 0.12)
-	for i in 3:
-		_ellipse(ziel, fluegel + Vector2(-d * s * (0.4 + i * 0.1), s * (-0.05 + i * 0.13)), s * 0.28, s * 0.09, grau, -d * 0.35)
-	# Hals mit weißem Ring
-	var hals := pos + Vector2(d * s * 0.55, -s * 0.45)
-	_ellipse_rand(ziel, hals, s * 0.26, s * 0.42, gruen, rand, dicke)
-	_ellipse(ziel, hals + Vector2(0, s * 0.3), s * 0.27, s * 0.09, Color.WHITE)
-	# Kopf
-	var kopf := pos + Vector2(d * s * 0.6, -s * 1.05)
-	var kr := s * 0.55
-	# Federschopf
-	for k in [-1.0, 1.0]:
-		var spitze: Vector2 = kopf + Vector2(-d * kr * 0.35 + k * kr * 0.2, -kr * 1.55)
-		var feder := PackedVector2Array([kopf + Vector2(-kr * 0.3, -kr * 0.7), spitze, kopf + Vector2(kr * 0.3, -kr * 0.7)])
-		ziel.draw_colored_polygon(feder, gruen.darkened(0.1))
-		ziel.draw_polyline(feder, rand, dicke)
-	ziel.draw_circle(kopf, kr + dicke, rand)
-	ziel.draw_circle(kopf, kr, gruen)
-	ziel.draw_circle(kopf + Vector2(-kr * 0.25, -kr * 0.3), kr * 0.3, gruen.lightened(0.12))
-	if pose == "hinten":
-		return
-	# Große Augen: weiß, blaue Iris, Pupille, Glanz
-	for seite in [-1.0, 1.0]:
-		var auge: Vector2 = kopf + Vector2(d * kr * 0.15 + seite * kr * 0.32, -kr * 0.15)
-		if _auge_zu(ziel, auge, kr * 0.26, rand):
-			continue
-		_ellipse(ziel, auge, kr * 0.26, kr * 0.32, Color.WHITE)
-		ziel.draw_circle(auge + Vector2(d * kr * 0.06, kr * 0.04), kr * 0.18, Color(0.2, 0.5, 0.95))
-		ziel.draw_circle(auge + Vector2(d * kr * 0.08, kr * 0.05), kr * 0.1, Color(0.05, 0.05, 0.1))
-		ziel.draw_circle(auge + Vector2(d * kr * 0.02, -kr * 0.04), kr * 0.05, Color.WHITE)
-	# Breiter, lachender Schnabel
-	var sp := kopf + Vector2(d * kr * 0.55, kr * 0.35)
-	_ellipse_rand(ziel, sp + Vector2(0, kr * 0.12), kr * 0.5, kr * 0.2, schnabel.darkened(0.1), rand, dicke * 0.8, d * 0.1)
-	_ellipse(ziel, sp + Vector2(0, kr * 0.13), kr * 0.3, kr * 0.09, Color(0.95, 0.5, 0.55), d * 0.1)
-	_ellipse_rand(ziel, sp, kr * 0.58, kr * 0.16, schnabel, rand, dicke * 0.8, -d * 0.08)
 
 
 ## Eine freundliche Ziege mit gebogenen Hörnern und orangem Schopf.
@@ -1074,7 +948,6 @@ static func _zeichne_hirsch(ziel: CanvasItem, pos: Vector2, g: float, blick_link
 			continue
 		ziel.draw_circle(auge, kr * 0.16, Color(0.12, 0.15, 0.2))
 		ziel.draw_circle(auge + Vector2(-kr * 0.04, -kr * 0.05), kr * 0.06, Color.WHITE)
-
 
 
 ## Ein fröhliches, flauschiges Schaf mit dunklem Gesicht und Schlappohren.

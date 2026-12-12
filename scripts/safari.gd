@@ -10,11 +10,11 @@ const REVIER := 7.0 # so weit (in Kacheln) laufen Tiere von ihrem Unterschlupf w
 const JUNG_DAUER := 120.0 # so lange ist ein Jungtier klein
 
 # Wie viel Gras ein Pflanzenfresser frisst (ein Zebra = 1)
-const GRAS_BEDARF := {"erdmaennchen": 0.25, "flamingo": 0.35, "zebra": 1.0, "giraffe": 1.3, "nashorn": 1.6, "elefant": 2.2}
+const GRAS_BEDARF := {"flamingo": 0.35, "strauss": 0.5, "zebra": 1.0, "bueffel": 1.3, "giraffe": 1.3, "nashorn": 1.6, "nilpferd": 1.8, "elefant": 2.2}
 # Wen ein Fleischfresser jagt
-const BEUTE := {"loewe": ["zebra", "flamingo", "erdmaennchen", "giraffe"]}
+const BEUTE := {"loewe": ["zebra", "flamingo", "strauss", "bueffel", "giraffe"]}
 # Sekunden zwischen zwei Babys eines Paares (wenn es satt ist)
-const BABY_ZEIT := {"erdmaennchen": 150.0, "flamingo": 170.0, "zebra": 190.0, "giraffe": 260.0,
+const BABY_ZEIT := {"strauss": 150.0, "flamingo": 170.0, "bueffel": 220.0, "nilpferd": 330.0, "zebra": 190.0, "giraffe": 260.0,
 	"nashorn": 320.0, "elefant": 360.0, "loewe": 300.0}
 
 # Gras: wächst nach, aber nur auf Wiese (nicht auf Sand, Stein oder der Spur)
