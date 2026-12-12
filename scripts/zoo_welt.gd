@@ -56,6 +56,8 @@ var gestalten_gehege := -1
 # Besucher und Personal
 var spiel # das Hauptspiel (für Geld und Preise)
 var muell := {} # Vector2i -> Anzahl Müllstücke auf dem Weg
+var bodenarten := {} # Vector2i -> "sand", "fels" ...: gemalter Boden auf der Wiese (sonst Gras)
+var pfade := {} # Vector2i -> true: Diese Wege sind nur Graspfade (Wiese, auf der Gäste laufen dürfen)
 var zufriedenheit := 70.0 # wie zufrieden die Gäste beim Gehen waren (0 bis 100)
 var beschwerden := {} # Grund -> wie oft sich Gäste zuletzt beschwert haben
 var personal: Array = [] # Tierpfleger, Wartungsarbeiter und Zooführer auf dieser Karte
@@ -84,6 +86,8 @@ func neue_karte(neues_biom: int = biom) -> void:
 	var karte: Dictionary = TierDaten.KARTEN[biom]
 	eingang = karte["eingang"]
 	muell.clear()
+	pfade.clear()
+	bodenarten.clear()
 	personal.clear()
 	ausbrecher.clear()
 	zufriedenheit = 70.0
@@ -166,6 +170,9 @@ func _setze(p: Vector2i, art: int) -> void:
 	_felder_alt = true
 	if art != WEG:
 		muell.erase(p)
+		pfade.erase(p)
+	if art != GRAS and art != WEG:
+		bodenarten.erase(p)
 
 
 ## Welche Kachel liegt an dieser Stelle auf dem (schrägen) Bild?
@@ -213,14 +220,33 @@ func groesse_in_pixeln() -> Vector2:
 
 # ---------------------------------------------------------------- Bauen
 
-func kann_weg_bauen(p: Vector2i) -> bool:
-	return kachel(p) == GRAS
+## Malt den Boden einer Wiesen- oder Graspfad-Kachel ("gras" = wieder normales Gras).
+## Gibt true zurück, wenn sich etwas geändert hat.
+func boden_malen(p: Vector2i, typ: String) -> bool:
+	if not (kachel(p) == GRAS or pfade.has(p)):
+		return false
+	if typ == "gras":
+		return bodenarten.erase(p)
+	if bodenarten.get(p, "") == typ:
+		return false
+	bodenarten[p] = typ
+	return true
 
 
-func weg_bauen(p: Vector2i) -> bool:
-	if not kann_weg_bauen(p):
+## Auf Wiese geht beides. Einen Graspfad kann man außerdem zu einem richtigen Weg pflastern.
+func kann_weg_bauen(p: Vector2i, pfad := false) -> bool:
+	return kachel(p) == GRAS or (not pfad and pfade.has(p))
+
+
+## Baut einen Weg. "pfad" = nur ein Graspfad: Die Wiese bleibt, aber Gäste dürfen darauf laufen.
+func weg_bauen(p: Vector2i, pfad := false) -> bool:
+	if not kann_weg_bauen(p, pfad):
 		return false
 	_setze(p, WEG)
+	if pfad:
+		pfade[p] = true
+	else:
+		pfade.erase(p)
 	baeume.erase(p)
 	berechne_distanz()
 	queue_redraw()
@@ -467,8 +493,11 @@ func verschieben(obj: Dictionary, ziel: Vector2i) -> bool:
 			_flaeche_setzen(neu, STAND, obj["id"])
 			staende[obj["id"]]["rect"] = neu
 		"weg":
+			var war_pfad := pfade.has(alt.position)
 			_setze(alt.position, GRAS)
 			_setze(neu.position, WEG)
+			if war_pfad:
+				pfade[neu.position] = true
 			baeume.erase(neu.position)
 			obj["id"] = neu.position
 	berechne_distanz()
@@ -505,10 +534,11 @@ func abreissen(p: Vector2i) -> Dictionary:
 	if art == WEG:
 		if ist_tor_oder_eingang(p):
 			return {"fehler": "Eingänge und Tore können nicht abgerissen werden."}
+		var war_pfad := pfade.has(p)
 		_setze(p, GRAS)
 		berechne_distanz()
 		queue_redraw()
-		return {"was": "weg"}
+		return {"was": "weg", "pfad": war_pfad}
 	if art == GEHEGE:
 		var nummer := gehege_bei(p)
 		var daten: Dictionary = gehege[nummer]
@@ -1084,7 +1114,7 @@ func _process(delta: float) -> void:
 			muell.erase(q)
 	_effekte_bewegen(delta)
 	# Boden nur neu malen, wenn sich Wege oder die Karte geändert haben
-	var stand := hash([kacheln, distanz, biom, tore.keys()])
+	var stand := hash([kacheln, distanz, biom, tore.keys(), pfade.keys(), bodenarten])
 	if stand != _boden_stand:
 		_boden_stand = stand
 		_boden.queue_redraw()
@@ -2823,7 +2853,13 @@ func als_daten() -> Dictionary:
 	var muell_liste := []
 	for q in muell:
 		muell_liste.append([q.x, q.y, muell[q]])
-	return {"wege": wege, "gehege": liste, "baeume": baum_liste, "staende": stand_liste,
+	var pfad_liste := []
+	for q in pfade:
+		pfad_liste.append(idx(q))
+	var boden_liste := []
+	for q in bodenarten:
+		boden_liste.append([idx(q), bodenarten[q]])
+	return {"wege": wege, "pfade": pfad_liste, "boden": boden_liste, "gehege": liste, "baeume": baum_liste, "staende": stand_liste,
 		"personal": personal_liste, "muell": muell_liste, "zufriedenheit": zufriedenheit, "beschwerden": beschwerden}
 
 
@@ -2846,6 +2882,12 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 		baeume[Vector2i(int(b[0]), int(b[1]))] = float(b[2])
 	for i in d.get("wege", []):
 		kacheln[int(i)] = WEG
+	for b in d.get("boden", []):
+		if b is Array and b.size() == 2 and Gestaltung.BODEN.has(str(b[1])) and int(b[0]) >= 0 and int(b[0]) < kacheln.size():
+			bodenarten[Vector2i(int(b[0]) % BREITE, int(b[0]) / BREITE)] = str(b[1])
+	for i in d.get("pfade", []):
+		if int(i) >= 0 and int(i) < kacheln.size() and kacheln[int(i)] == WEG:
+			pfade[Vector2i(int(i) % BREITE, int(i) / BREITE)] = true
 	for g in d.get("gehege", []):
 		var nummer := gehege_bauen(Rect2i(int(g["x"]), int(g["y"]), GEHEGE_GROESSE, GEHEGE_GROESSE))
 		if nummer >= 0:

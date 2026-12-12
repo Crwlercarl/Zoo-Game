@@ -457,7 +457,7 @@ func _baue_untere_leiste() -> void:
 
 
 ## Das Baumenü: eine Leiste über der unteren Leiste mit allem, was man bauen kann.
-const BAU_KATEGORIEN := [["wege", "Wege"], ["gehege", "Gehege"], ["staende", "Stände"], ["deko", "Deko"], ["spezial", "Spezial"]]
+const BAU_KATEGORIEN := [["wege", "Wege"], ["boden", "Boden"], ["gehege", "Gehege"], ["staende", "Stände"], ["deko", "Deko"], ["spezial", "Spezial"]]
 
 
 func _baue_bau_leiste() -> void:
@@ -864,7 +864,18 @@ func _bau_vorschau(c: Control, id: String) -> void:
 	var m := c.size / 2 + Vector2(0, 2)
 	var gesperrt: bool = spiel.level < int(bau_level[id])
 	var daten := TierDaten.bau_daten(id)
+	if id.begins_with("boden_"):
+		var typ := id.trim_prefix("boden_")
+		for i in 3:
+			Gestaltung.zeichne_boden(c, typ, Rect2(m + Vector2(-45 + i * 30, -15), Vector2(30, 30)), i, 7, [], 0.0)
+		c.draw_rect(Rect2(m + Vector2(-45, -15), Vector2(90, 30)), Color(0, 0, 0, 0.25), false, 2)
+		return
 	match id:
+		"pfad":
+			c.draw_rect(Rect2(m + Vector2(-45, -16), Vector2(90, 32)), Color(0.45, 0.72, 0.35))
+			c.draw_line(m + Vector2(-45, 0), m + Vector2(45, 0), Color(0.62, 0.66, 0.42), 16)
+			for i in 4:
+				c.draw_circle(m + Vector2(-33 + i * 22, (i % 2) * 6 - 3), 4.5, Color(0.88, 0.82, 0.68))
 		"weg":
 			for i in 3:
 				c.draw_rect(Rect2(m + Vector2(-45 + i * 30, -12), Vector2(30, 24)), Color(0.85, 0.72, 0.5))
@@ -2088,7 +2099,7 @@ func _baue_hilfe() -> void:
 	hilfe_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
 	var text := _label(
-		"1.  Tippe auf \"Bauen\" und baue ein Gehege direkt neben einen Weg.\n" +
+		"1.  Tippe auf \"Bauen\" und baue ein Gehege direkt neben einen Weg.\n     Graspfade führen über die Wiese, unter \"Boden\" malst du Sand, Stein, Erde und mehr.\n" +
 		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege. Pro Gehege nur eine Tierart!\n" +
 		"     Gehege antippen, dann \"Gehege gestalten\": Boden malen, Bäume, Felsen, Teiche, Hütten.\n     Passt es zu den Wünschen der Tiere, sind sie glücklicher.\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
@@ -2518,6 +2529,10 @@ func modus_anzeigen(modus: String) -> void:
 			hinweis_label.text = "Tippe auf ein Gehege, um die Tiere anzusehen."
 		"weg":
 			hinweis_label.text = "Wische über die Wiese, um Wege zu bauen."
+		"pfad":
+			hinweis_label.text = "Wische über die Wiese, um Graspfade einzuzeichnen. Gäste laufen darauf wie auf Wegen."
+		_ when modus.begins_with("boden_"):
+			hinweis_label.text = "Wische über die Wiese, um den Boden zu malen. \"Gras\" macht es wieder grün."
 		"gehege":
 			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg."
 		"abriss":

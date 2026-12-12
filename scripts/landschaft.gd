@@ -32,10 +32,18 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 		var rad := 40.0 + h(i, 3, 3) * 70.0
 		var farbe := dunkel.darkened(0.06) if i % 2 == 0 else hell.lightened(0.05)
 		_ellipse(z, m, Vector2(rad * 1.5, rad), Color(farbe, 0.45))
+	# Gemalter Boden (Erde, Sand, Stein ...)
+	for q in welt.bodenarten:
+		var art_q: int = welt.kacheln[welt.idx(q)]
+		if art_q == welt.GRAS or (art_q == welt.WEG and welt.pfade.has(q)):
+			Gestaltung.zeichne_boden(z, welt.bodenarten[q], Rect2(Vector2(q) * K, Vector2(K, K)), q.x, q.y, [], 0.0)
 	# Kleinkram auf dem Gras
 	for y in welt.HOEHE:
 		for x in welt.BREITE:
-			if welt.kacheln[welt.idx(Vector2i(x, y))] != welt.GRAS:
+			var art: int = welt.kacheln[welt.idx(Vector2i(x, y))]
+			if art != welt.GRAS and not (art == welt.WEG and welt.pfade.has(Vector2i(x, y))):
+				continue
+			if welt.bodenarten.has(Vector2i(x, y)):
 				continue
 			_gras_details(z, biom, x, y, hell, dunkel)
 	# Wege
@@ -43,7 +51,10 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 		for x in welt.BREITE:
 			var p := Vector2i(x, y)
 			if welt.kacheln[welt.idx(p)] == welt.WEG:
-				_weg(z, welt, p, biom)
+				if welt.pfade.has(p):
+					_pfad(z, welt, p, biom, hell, dunkel)
+				else:
+					_weg(z, welt, p, biom)
 	# (Die Hecke am Rand malt die Welt selbst, weil sie aufrecht steht.)
 
 
@@ -165,6 +176,34 @@ static func _weg(z: CanvasItem, welt, p: Vector2i, biom: int) -> void:
 			z.draw_rect(streifen.grow(-1), Color(0.95, 0.97, 1.0, 0.85))
 	if welt.distanz.size() > welt.idx(p) and welt.distanz[welt.idx(p)] < 0:
 		z.draw_rect(r, Color(0.8, 0.1, 0.1, 0.25))
+
+
+## Ein Graspfad: Die Wiese bleibt, nur ein ausgetretener Streifen mit Trittsteinen zeigt, wo Gäste laufen.
+static func _pfad(z: CanvasItem, welt, p: Vector2i, biom: int, hell: Color, dunkel: Color) -> void:
+	var o := Vector2(p) * K
+	var m := o + Vector2(K, K) * 0.5
+	var erde: Color = {1: Color(0.8, 0.66, 0.45), 2: Color(0.88, 0.92, 0.96), 3: Color(0.45, 0.33, 0.2)}.get(biom, Color(0.66, 0.56, 0.38))
+	var spur := hell.lerp(erde, 0.45)
+	spur.a = 0.75
+	# Ausgetretener Streifen zur Mitte und zu jedem Nachbarn, auf dem man auch laufen kann
+	var nachbarn := 0
+	for richtung in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		if welt.kachel(p + richtung) == welt.WEG:
+			nachbarn += 1
+			var ende := m + Vector2(richtung) * K * 0.5
+			z.draw_line(m, ende, spur, K * 0.42)
+	z.draw_circle(m, K * 0.23, spur)
+	if nachbarn == 0:
+		z.draw_circle(m, K * 0.3, spur)
+	# Flache Trittsteine
+	var stein := erde.lightened(0.35) if biom != 2 else Color(0.7, 0.74, 0.8)
+	for i in 3:
+		var sp := o + Vector2(0.25 + h(p.x, p.y, 20 + i) * 0.5, 0.25 + h(p.x, p.y, 30 + i) * 0.5) * K
+		var r := K * (0.07 + h(p.x, p.y, 40 + i) * 0.04)
+		z.draw_circle(sp + Vector2(0, 1.5), r, stein.darkened(0.3))
+		z.draw_circle(sp, r, stein)
+	if welt.distanz.size() > welt.idx(p) and welt.distanz[welt.idx(p)] < 0:
+		z.draw_rect(Rect2(o, Vector2(K, K)), Color(0.8, 0.1, 0.1, 0.25))
 
 
 static func _rand_hecke(z: CanvasItem, welt, karte: Dictionary) -> void:

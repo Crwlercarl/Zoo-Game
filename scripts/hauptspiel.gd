@@ -2,6 +2,7 @@ extends Node2D
 ## Das Hauptspiel: Geld, Expeditionen, Speichern und die Steuerung per Finger.
 
 const WEG_KOSTEN := 10 # muss zu TierDaten.BAUTEN passen
+const PFAD_KOSTEN := 5
 const GEHEGE_KOSTEN := 300
 const KOEDER_PREIS := 120 # Angelköder
 const NETZ_PREIS := 800 # das Netz rettet einmal pro Lasso-Ritt
@@ -1783,6 +1784,8 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 				karte_wechseln(TierDaten.KARTEN[aktive_karte]["eltern"])
 		"weg":
 			_weg_bauen(p)
+		"pfad":
+			_weg_bauen(p, true)
 		"bauen":
 			_verschieben_tippen(p)
 		"abriss":
@@ -1792,19 +1795,35 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 		"gestalten":
 			_gestalten_tippen(p)
 		_:
-			if modus in BAU_MODI:
+			if modus.begins_with("boden_"):
+				_boden_malen(p)
+			elif modus in BAU_MODI:
 				_platzieren(modus, p)
 
 
-func _weg_bauen(p: Vector2i) -> void:
-	if not welt.kann_weg_bauen(p):
+## Boden auf der Wiese malen (Modus "boden_sand" usw.).
+func _boden_malen(p: Vector2i) -> void:
+	var bau := TierDaten.bau_daten(modus)
+	var kosten: int = int(bau.get("preis", 0))
+	if geld < kosten:
+		ui.meldung("Nicht genug Geld!")
 		return
-	if geld < WEG_KOSTEN:
+	if welt.boden_malen(p, modus.trim_prefix("boden_")):
+		geld -= kosten
+
+
+func _weg_bauen(p: Vector2i, pfad := false) -> void:
+	if not welt.kann_weg_bauen(p, pfad):
+		return
+	var kosten := PFAD_KOSTEN if pfad else WEG_KOSTEN
+	if geld < kosten:
 		ui.meldung("Nicht genug Geld für einen Weg!")
 		return
-	if welt.weg_bauen(p):
-		geld -= WEG_KOSTEN
-		auftrag_ereignis("wege", 1)
+	var war_pfad: bool = welt.pfade.has(p)
+	if welt.weg_bauen(p, pfad):
+		geld -= kosten
+		if not war_pfad:
+			auftrag_ereignis("wege", 1)
 
 
 ## Gehege und Stände: erst tippen = Vorschau, nochmal tippen = bauen.
@@ -1882,7 +1901,7 @@ func _abreissen(p: Vector2i) -> void:
 	if ergebnis.has("fehler"):
 		ui.meldung(ergebnis["fehler"])
 	elif ergebnis.get("was") == "weg":
-		geld += WEG_KOSTEN / 2
+		geld += (PFAD_KOSTEN if ergebnis.get("pfad", false) else WEG_KOSTEN) / 2
 	elif ergebnis.get("was") == "gehege":
 		geld += GEHEGE_KOSTEN / 2
 		kiste.append_array(ergebnis["tiere"])
@@ -1955,7 +1974,10 @@ func _weg_malen(bildschirm_pos: Vector2) -> void:
 	var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(bildschirm_pos))
 	if p != _letzte_weg_kachel:
 		_letzte_weg_kachel = p
-		_weg_bauen(p)
+		if modus.begins_with("boden_"):
+			_boden_malen(p)
+		else:
+			_weg_bauen(p, modus == "pfad")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2012,7 +2034,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif not _zwei_finger:
 			if not _bewegt and event.position.distance_to(_start_pos) > 14.0:
 				_bewegt = true
-				if modus == "weg":
+				if modus in ["weg", "pfad"] or modus.begins_with("boden_"):
 					_weg_malen(_start_pos)
 				elif _gestalten_malt():
 					_gestalten_malen(_start_pos)
@@ -2023,7 +2045,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					welt.zieh_rect = Rect2i(p - _zieh_griff, groesse)
 					welt.zieh_ok = welt.kann_platzieren(welt.zieh_rect, welt.auswahl)
 					welt.zieh_an = true
-				elif modus == "weg":
+				elif modus in ["weg", "pfad"] or modus.begins_with("boden_"):
 					_weg_malen(event.position)
 				elif _gestalten_malt():
 					_gestalten_malen(event.position)

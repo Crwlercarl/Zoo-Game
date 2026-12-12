@@ -65,6 +65,10 @@ Das Spiel läuft im Quer- und im Hochformat. Dreh das Handy einfach (die automat
 Steuerung: Mit einem Finger den Park verschieben, mit zwei Fingern zoomen.
 Beim Wegebauen wischst du über die Wiese, um Wege zu malen.
 
+**Graspfade:** Im Baumenü unter „Wege“ gibt es neben dem gepflasterten Weg den **Graspfad** (5 $). Die Wiese bleibt grün, nur Trittsteine zeigen den Pfad, und die Gäste laufen darauf wie auf einem Weg. So kannst du Bänke, Blumen und andere Deko mitten auf die Wiese stellen, und die Gäste gehen hin und setzen sich. Einen Graspfad kannst du später mit dem normalen Weg zu einem Pflasterweg machen.
+
+**Boden malen:** Unter „Boden“ im Baumenü malst du den Boden auf der ganzen Karte: Gras, Erde, Sand, Steinboden, Schnee oder Eis (2 bis 5 $ pro Kachel). Einfach über die Wiese wischen. Auch Graspfade bekommen den gemalten Boden. „Gras“ macht alles wieder grün.
+
 ## Das Spiel aufs Handy holen
 
 Bei jeder Änderung baut GitHub automatisch eine neue APK-Datei (die Installationsdatei für Android).
