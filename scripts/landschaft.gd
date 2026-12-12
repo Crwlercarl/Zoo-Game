@@ -19,6 +19,11 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 	var karte: Dictionary = TierDaten.KARTEN[biom]
 	var hell: Color = karte["gras"][0]
 	var dunkel: Color = karte["gras"][1]
+	if welt.safari:
+		# Safari: Viel Gras = saftig, abgefressen = braune Erde
+		var g: float = roundi(welt.gras * 8.0) / 8.0
+		hell = Color(0.66, 0.53, 0.34).lerp(Color(0.74, 0.74, 0.38), g)
+		dunkel = hell.darkened(0.05)
 	var groesse: Vector2 = Vector2(welt.BREITE, welt.HOEHE) * K
 	z.draw_rect(Rect2(Vector2(-4000, -4000), groesse + Vector2(8000, 8000)), karte["aussen"])
 	# Gras
@@ -53,6 +58,8 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 			if welt.kacheln[welt.idx(p)] == welt.WEG:
 				if welt.pfade.has(p):
 					_pfad(z, welt, p, biom, hell, dunkel)
+				elif welt.safari:
+					_spur(z, welt, p, hell)
 				else:
 					_weg(z, welt, p, biom)
 	# (Die Hecke am Rand malt die Welt selbst, weil sie aufrecht steht.)
@@ -176,6 +183,37 @@ static func _weg(z: CanvasItem, welt, p: Vector2i, biom: int) -> void:
 			z.draw_rect(streifen.grow(-1), Color(0.95, 0.97, 1.0, 0.85))
 	if welt.distanz.size() > welt.idx(p) and welt.distanz[welt.idx(p)] < 0:
 		z.draw_rect(r, Color(0.8, 0.1, 0.1, 0.25))
+
+
+## Jeep-Spur in der Safari: festgefahrene Erde mit zwei Reifenspuren und Gras in der Mitte.
+static func _spur(z: CanvasItem, welt, p: Vector2i, hell: Color) -> void:
+	var o := Vector2(p) * K
+	var m := o + Vector2(K, K) * 0.5
+	var erde := Color(0.7, 0.55, 0.36)
+	var rille := Color(0.55, 0.41, 0.26)
+	var richtungen: Array = []
+	for richtung in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		if welt.kachel(p + richtung) == welt.WEG or (welt.ist_tor_oder_eingang(p) and welt.aussen_richtung(p) == richtung):
+			richtungen.append(richtung)
+	if richtungen.is_empty():
+		richtungen.append(Vector2i.RIGHT)
+	# Breiter Erdstreifen
+	z.draw_circle(m, K * 0.4, erde)
+	for r in richtungen:
+		z.draw_line(m, m + Vector2(r) * K * 0.5, erde, K * 0.8)
+	# Grasstreifen in der Mitte und zwei Reifenrillen
+	for r in richtungen:
+		var quer := Vector2(-r.y, r.x)
+		var ende := m + Vector2(r) * K * 0.5
+		z.draw_line(m, ende, hell.lerp(erde, 0.35), K * 0.14)
+		for seite in [-1.0, 1.0]:
+			z.draw_line(m + quer * K * 0.24 * seite, ende + quer * K * 0.24 * seite, rille, K * 0.1)
+	z.draw_circle(m, K * 0.08, hell.lerp(erde, 0.35))
+	for i in 3:
+		var sp := o + Vector2(0.2 + h(p.x, p.y, 50 + i) * 0.6, 0.2 + h(p.x, p.y, 60 + i) * 0.6) * K
+		z.draw_circle(sp, 1.6, rille.darkened(0.2))
+	if welt.distanz.size() > welt.idx(p) and welt.distanz[welt.idx(p)] < 0:
+		z.draw_rect(Rect2(o, Vector2(K, K)), Color(0.8, 0.1, 0.1, 0.25))
 
 
 ## Ein Graspfad: Die Wiese bleibt, nur ein ausgetretener Streifen mit Trittsteinen zeigt, wo Gäste laufen.

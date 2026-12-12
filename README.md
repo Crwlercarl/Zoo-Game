@@ -69,6 +69,14 @@ Beim Wegebauen wischst du über die Wiese, um Wege zu malen.
 
 **Boden malen:** Unter „Boden“ im Baumenü malst du den Boden auf der ganzen Karte: Gras, Erde, Sand, Steinboden, Schnee oder Eis (2 bis 5 $ pro Kachel). Einfach über die Wiese wischen. Auch Graspfade bekommen den gemalten Boden. „Gras“ macht alles wieder grün.
 
+**Safari in der Savanne:** In der Savanne gibt es keine Gehege und keine Fußwege. Stattdessen:
+- **Jeep-Spur** (8 $, unter „Wege“): Male eine Spur vom Eingang durch die Savanne. Die Gäste fahren in Safari-Jeeps (2 bis 4 Fahrgäste) darauf herum. Jeder Fahrgast zahlt Eintritt und dazu 5 $ für die Safari-Fahrt. Neue Tierarten zu sehen macht gute Laune, eine Löwenjagd ist besonders aufregend. Sehen sie lange keine Tiere, wird es langweilig.
+- **Unterschlupf** (250 $, unter „Gehege“): Ein Zuhause für eine Tierart mit Platz für 6 Tiere. Tippe in der Kiste auf ein Tier und dann auf den Unterschlupf. Die Tiere laufen frei in der Gegend herum.
+- **Ökosystem:** Pflanzenfresser (Zebra, Giraffe, Elefant, Nashorn, Flamingo, Erdmännchen) fressen das Gras. Wenn zu viele da sind, wird die Savanne braun und sie bekommen Hunger. Fleischfresser (Löwen) jagen Zebras, Giraffen, Flamingos und Erdmännchen wirklich: Die Beute verschwindet. Gibt es zu wenig Beute, werden die Löwen hungrig.
+- **Babys von allein:** Satte Pärchen bekommen Babys, wenn im Unterschlupf Platz ist (Pflanzenfresser nur bei genug Gras, Löwen nur bei genug Beute). Hungrige Tiere wandern nach und nach ab. Das letzte Pärchen einer Art bleibt immer da.
+- Tippe auf einen Unterschlupf oder ein Tier: Das **Ökosystem-Fenster** zeigt Gleichgewicht, Gras, alle Arten mit Hunger und Tipps. Mit „In die Kiste“ holst du eine Art wieder heraus.
+- Alte Spielstände: Gehege und Stände in der Savanne werden abgebaut, du bekommst das Geld zurück und die Tiere warten in der Kiste. Alte Wege werden zur Jeep-Spur.
+
 ## Das Spiel aufs Handy holen
 
 Bei jeder Änderung baut GitHub automatisch eine neue APK-Datei (die Installationsdatei für Android).
@@ -105,6 +113,7 @@ Dein Spielstand bleibt erhalten.
 | `scripts/zoo_welt.gd` | Die Karte: Wege, Gehege, Tiere und Gäste, und wie alles schräg von oben (isometrisch) gezeichnet wird. |
 | `scripts/gestaltung.gd` | Gehege gestalten: Böden, Dinge, Wünsche der Tierarten und die Bewertung. |
 | `scripts/hauptspiel.gd` | Geld, Preise, Level, Überraschungen, Zoo-Prüfer, Expeditionen, Speichern und Steuerung. |
+| `scripts/safari.gd` | Die Safari-Regeln: wer wen jagt, wie viel Gras Tiere fressen, wie schnell Babys kommen. Hier kannst du das Ökosystem leichter oder schwerer machen. |
 | `scripts/level_ziele.gd` | Die Ziele für jedes Zoo-Level. Hier kannst du sie leichter oder schwerer machen. |
 | `scripts/oberflaeche.gd` | Knöpfe, Fenster, das Fang- und das Angel-Minispiel und die Innenansicht des Aquariats. |
 | `scripts/ritt.gd` | Der Lasso-Ritt: Reiten, Springen, Lasso, Bocken und Hindernisse. |

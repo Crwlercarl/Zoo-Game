@@ -19,6 +19,10 @@ var sterne_bild: Control
 var auftraege_knopf: Button
 var auftraege_fenster: Control
 var reparatur_fenster: Control
+var safari_fenster: Control
+var safari_inhalt: VBoxContainer
+var safari_nummer := -1
+var _safari_neu := 0.0
 var reparatur_inhalt: VBoxContainer
 var pruefer_fenster: Control
 var pruefer_inhalt: VBoxContainer
@@ -177,6 +181,9 @@ func _ready() -> void:
 	var rt := _fenster("Kaputt!")
 	reparatur_fenster = rt[0]
 	reparatur_inhalt = rt[1]
+	var st := _fenster("Safari-Ökosystem")
+	safari_fenster = st[0]
+	safari_inhalt = st[1]
 	var pt := _fenster("Besuch vom Zoo-Prüfer")
 	pruefer_fenster = pt[0]
 	pruefer_inhalt = pt[1]
@@ -853,10 +860,27 @@ func bau_kategorie_zeigen(kategorie: String) -> void:
 	bau_kategorie = kategorie
 	for k in bau_reiter:
 		bau_reiter[k].set_pressed_no_signal(k == kategorie)
+	_bau_sichtbarkeit()
+	bau_scroll.scroll_horizontal = 0
+
+
+## Zeigt nur die Bauten der gewählten Kategorie, die es auf dieser Karte gibt (Safari oder nicht).
+func _bau_sichtbarkeit() -> void:
+	var safari: bool = spiel.welt != null and spiel.welt.safari
 	for id in bau_level:
 		var b: Button = bau_knoepfe[id]
-		b.visible = b.get_meta("kategorie") == kategorie
-	bau_scroll.scroll_horizontal = 0
+		var regel: String = TierDaten.bau_daten(id).get("safari", "")
+		b.visible = b.get_meta("kategorie") == bau_kategorie and not (regel == "nein" and safari) and not (regel == "nur" and not safari)
+	# Reiter ohne Bauten (z.B. Stände in der Safari) ausblenden
+	var belegt := {}
+	for id in bau_level:
+		var regel: String = TierDaten.bau_daten(id).get("safari", "")
+		if not (regel == "nein" and safari) and not (regel == "nur" and not safari):
+			belegt[bau_knoepfe[id].get_meta("kategorie")] = true
+	for k in bau_reiter:
+		bau_reiter[k].visible = belegt.has(k)
+	if not belegt.has(bau_kategorie):
+		bau_kategorie_zeigen("wege")
 
 
 ## Kleines Vorschaubild für eine Kachel im Baumenü.
@@ -871,6 +895,15 @@ func _bau_vorschau(c: Control, id: String) -> void:
 		c.draw_rect(Rect2(m + Vector2(-45, -15), Vector2(90, 30)), Color(0, 0, 0, 0.25), false, 2)
 		return
 	match id:
+		"spur":
+			c.draw_rect(Rect2(m + Vector2(-45, -16), Vector2(90, 32)), Color(0.78, 0.7, 0.42))
+			c.draw_rect(Rect2(m + Vector2(-45, -11), Vector2(90, 22)), Color(0.7, 0.55, 0.36))
+			c.draw_line(m + Vector2(-45, -6), m + Vector2(45, -6), Color(0.52, 0.38, 0.24), 4)
+			c.draw_line(m + Vector2(-45, 6), m + Vector2(45, 6), Color(0.52, 0.38, 0.24), 4)
+		"unterschlupf":
+			c.draw_rect(Rect2(m + Vector2(-22, -6), Vector2(44, 26)), Color(0.72, 0.5, 0.32))
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -30), m + Vector2(30, -2), m + Vector2(-30, -2)]), Color(0.86, 0.72, 0.38))
+			c.draw_rect(Rect2(m + Vector2(-7, 4), Vector2(14, 16)), Color(0.18, 0.11, 0.06))
 		"pfad":
 			c.draw_rect(Rect2(m + Vector2(-45, -16), Vector2(90, 32)), Color(0.45, 0.72, 0.35))
 			c.draw_line(m + Vector2(-45, 0), m + Vector2(45, 0), Color(0.62, 0.66, 0.42), 16)
@@ -1134,6 +1167,7 @@ func karten_neu_fuellen() -> void:
 		var anzahl := 0
 		for nummer in spiel.welten[i].gehege:
 			anzahl += spiel.welten[i].gehege[nummer]["tiere"].size()
+		anzahl += spiel.welten[i].wildtiere.size()
 		if not spiel.freigeschaltet[i]:
 			status = "Gesperrt"
 		elif spiel.karte_verbunden(i):
@@ -1368,6 +1402,98 @@ func zeige_reparatur(nummer: int) -> void:
 	knopf.custom_minimum_size = Vector2(320, 64)
 	reparatur_inhalt.add_child(knopf)
 	_oeffne(reparatur_fenster)
+
+
+func _balken(wert: float, breite := 220.0, umgekehrt := false) -> ProgressBar:
+	var balken := ProgressBar.new()
+	balken.custom_minimum_size = Vector2(breite, 20)
+	balken.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	balken.max_value = 1.0
+	balken.step = 0.01
+	balken.value = wert
+	balken.show_percentage = false
+	var gut := 1.0 - wert if umgekehrt else wert
+	var fuell := StyleBoxFlat.new()
+	fuell.bg_color = Color(0.9, 0.3, 0.2) if gut < 0.35 else (Color(0.95, 0.75, 0.2) if gut < 0.65 else Color(0.35, 0.8, 0.35))
+	fuell.set_corner_radius_all(4)
+	balken.add_theme_stylebox_override("fill", fuell)
+	return balken
+
+
+## Das Safari-Fenster: Gras, alle Tierarten mit Hunger und Tipps fürs Gleichgewicht.
+func zeige_safari(nummer: int) -> void:
+	safari_nummer = nummer
+	_safari_fuellen()
+	_oeffne(safari_fenster)
+
+
+func _safari_fuellen() -> void:
+	for kind in safari_inhalt.get_children().slice(1):
+		kind.get_parent().remove_child(kind)
+		kind.queue_free()
+	var w = spiel.welt
+	if not w.safari:
+		return
+	var bericht: Dictionary = w.oeko_bericht()
+	var oben := GridContainer.new()
+	oben.columns = 3
+	oben.add_theme_constant_override("h_separation", 14)
+	safari_inhalt.add_child(oben)
+	oben.add_child(_label("Gleichgewicht", 20))
+	oben.add_child(_balken(bericht["wert"] / 100.0, 260))
+	oben.add_child(_label("%d von 100" % bericht["wert"], 20))
+	oben.add_child(_label("Gras", 20))
+	oben.add_child(_balken(bericht["gras"], 260))
+	oben.add_child(_label("%d %%" % roundi(bericht["gras"] * 100.0), 20))
+	var zahlen := _label("Pflanzenfresser: %d     Fleischfresser: %d" % [bericht["pflanzen"], bericht["fleisch"]], 19)
+	zahlen.add_theme_color_override("font_color", Color(0.85, 0.9, 0.85))
+	safari_inhalt.add_child(zahlen)
+	if safari_nummer >= 0 and w.staende.has(safari_nummer) and w.staende[safari_nummer].get("tierart", "") == "":
+		var leer := _label("Dieser Unterschlupf ist noch leer. Setze ein Tier aus der Kiste ein (Kiste > Einsetzen).", 18)
+		leer.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+		safari_inhalt.add_child(leer)
+	var raster := GridContainer.new()
+	raster.columns = 5
+	raster.add_theme_constant_override("h_separation", 12)
+	raster.add_theme_constant_override("v_separation", 4)
+	safari_inhalt.add_child(raster)
+	var arten: Dictionary = bericht["arten"]
+	var reihenfolge: Array = arten.keys()
+	reihenfolge.sort_custom(func(a, b): return Safari.fleischfresser(a) and not Safari.fleischfresser(b))
+	for b in reihenfolge:
+		var a: Dictionary = arten[b]
+		raster.add_child(_tier_bild(b, Vector2(70, 56), 0.7))
+		var name_box := VBoxContainer.new()
+		name_box.add_theme_constant_override("separation", 0)
+		name_box.add_child(_label(TierDaten.TIERE[b]["name"], 20))
+		var rolle := _label(Safari.rolle_name(b), 15)
+		rolle.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45) if Safari.fleischfresser(b) else Color(0.6, 0.95, 0.55))
+		name_box.add_child(rolle)
+		name_box.custom_minimum_size.x = 170
+		raster.add_child(name_box)
+		var jung := "" if a["jung"] == 0 else "\n(%d Jungtier%s)" % [a["jung"], "" if a["jung"] == 1 else "e"]
+		raster.add_child(_label("%d / %d Plätze%s" % [a["anzahl"], a["plaetze"], jung], 17))
+		var hunger_box := VBoxContainer.new()
+		hunger_box.add_theme_constant_override("separation", 0)
+		hunger_box.add_child(_label("Hunger", 14))
+		hunger_box.add_child(_balken(a["hunger"], 130, true))
+		raster.add_child(hunger_box)
+		var art: String = b
+		var holen := _knopf("In die Kiste", func():
+			spiel.safari_tiere_holen(art)
+			_safari_fuellen())
+		holen.custom_minimum_size = Vector2(150, 50)
+		holen.disabled = a["anzahl"] == 0
+		raster.add_child(holen)
+	for t in bericht["tipps"]:
+		var tipp := _label("• " + t, 18)
+		tipp.add_theme_color_override("font_color", Color(1.0, 0.8, 0.45))
+		tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tipp.custom_minimum_size.x = 760
+		safari_inhalt.add_child(tipp)
+	var info := _label("Pflanzenfresser fressen Gras, Löwen jagen Zebras, Giraffen, Flamingos und Erdmännchen.\nSatte Paare bekommen Babys, wenn im Unterschlupf Platz ist. Hungrige Tiere wandern ab.", 15)
+	info.add_theme_color_override("font_color", Color(0.75, 0.8, 0.75))
+	safari_inhalt.add_child(info)
 
 
 ## Das Ergebnis vom Zoo-Prüfer mit Sternen und Bereichen.
@@ -2111,7 +2237,8 @@ func _baue_hilfe() -> void:
 		"9.  Gäste brauchen Imbiss, Toiletten, Bänke und Mülleimer. Unter \"Zoo\" stellst du Preise ein,\n     stellst Tierpfleger, Wartungsarbeiter und Zooführer ein und siehst Einnahmen und Ausgaben.\n" +
 		"10. Sammle Erfahrung und schaffe die Level-Ziele (unter \"Aufträge\"): Jedes Zoo-Level schaltet Neues frei.\n     Mit jedem Level erwarten die Gäste mehr Tierarten und mehr Deko.\n     Ab Level 3 passieren Überraschungen (kranke Tiere, Ausbrüche, Sturm), ab Level 5 kommt der Zoo-Prüfer.\n" +
 		"11. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
-		"12. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n\n" +
+		"12. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n" +
+		"13. Die Savanne ist eine Safari: Baue Unterschlüpfe statt Gehege, die Tiere laufen frei herum.\n     Male eine Jeep-Spur, auf der die Gäste im Jeep fahren. Löwen jagen, Pflanzenfresser fressen Gras.\n     Halte das Ökosystem im Gleichgewicht (Unterschlupf antippen).\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
 		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 20)
 	hilfe_text = text
@@ -2374,9 +2501,16 @@ func aktualisieren() -> void:
 	var anzahl := 0
 	var gaeste_jetzt := 0
 	for w in spiel.welten:
-		gaeste_jetzt += w.gaeste.size()
+		for gast in w.gaeste:
+			gaeste_jetzt += gast.get("passagiere", 1)
 		for nummer in w.gehege:
 			anzahl += w.gehege[nummer]["tiere"].size()
+		anzahl += w.wildtiere.size()
+	if safari_fenster.visible:
+		_safari_neu += get_process_delta_time()
+		if _safari_neu > 2.0:
+			_safari_neu = 0.0
+			_safari_fuellen()
 	gaeste_label.text = "Gäste: %d" % gaeste_jetzt
 	tiere_label.text = "Tiere: %d   Arten: %d/%d" % [anzahl, spiel.entdeckt.size() + spiel.fische_entdeckt.size(), TierDaten.TIERE.size() + FischDaten.FISCHE.size()]
 	wetter_knopf.text = "%s   %s" % [spiel.uhrzeit(), spiel.wetter_name()]
@@ -2508,13 +2642,26 @@ func modus_anzeigen(modus: String) -> void:
 	modus_knoepfe["bauen"].set_pressed_no_signal(im_baumenue)
 	bau_leiste.visible = im_baumenue
 	werkzeug_leiste.visible = im_baumenue
+	if im_baumenue:
+		_bau_sichtbarkeit()
 	# Beim Auswählen eines Baus den passenden Reiter zeigen
 	if bau_knoepfe.has(modus) and bau_level.has(modus) and bau_knoepfe[modus].get_meta("kategorie") != bau_kategorie:
 		bau_kategorie_zeigen(bau_knoepfe[modus].get_meta("kategorie"))
 	for m in bau_knoepfe:
 		bau_knoepfe[m].set_pressed_no_signal(m == modus)
 	_leisten_anordnen()
+	var safari: bool = spiel.welt.safari
 	match modus:
+		"ansehen" when safari:
+			hinweis_label.text = "Safari: Tippe auf einen Unterschlupf oder ein Tier, um das Ökosystem zu sehen."
+		"einsetzen" when safari:
+			hinweis_label.text = "Tippe auf einen Unterschlupf, um das Tier dort einziehen zu lassen."
+		"spur":
+			hinweis_label.text = "Wische über die Savanne, um eine Jeep-Spur zu malen. Sie muss am Eingang beginnen."
+		"unterschlupf":
+			hinweis_label.text = "Tippe auf eine freie Stelle (2x2). Nochmal tippen zum Bauen. Ein Weg ist nicht nötig."
+		"blumen", "brunnen", "statue" when safari:
+			hinweis_label.text = "Deko macht die Safari schöner für die Gäste. Nochmal tippen zum Bauen."
 		"bauen":
 			hinweis_label.text = "Baumenü: Tippe auf Gebautes, um es auszuwählen. Dann tippe dorthin, wo es hin soll, oder ziehe es."
 		"essen", "merch", "toilette", "muelleimer":

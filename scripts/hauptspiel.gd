@@ -3,6 +3,7 @@ extends Node2D
 
 const WEG_KOSTEN := 10 # muss zu TierDaten.BAUTEN passen
 const PFAD_KOSTEN := 5
+const SPUR_KOSTEN := 8
 const GEHEGE_KOSTEN := 300
 const KOEDER_PREIS := 120 # Angelköder
 const NETZ_PREIS := 800 # das Netz rettet einmal pro Lasso-Ritt
@@ -11,8 +12,8 @@ const ALBUM_BELOHNUNG := 1000
 var BAU_MODI := ["bauen", "abriss"] # dazu kommen alle Bauten aus TierDaten.BAUTEN
 const STANDARD_PREISE := {"eintritt": 8, "essen": 4, "merch": 8}
 const PREIS_GRENZEN := {"eintritt": [0, 60], "essen": [1, 15], "merch": [2, 30]}
-const KONTEN := ["eintritt", "imbiss", "souvenir", "pruefer", "futter", "loehne", "unterhalt"]
-const KONTO_NAMEN := {"eintritt": "Eintritt", "imbiss": "Imbiss", "souvenir": "Souvenirs", "pruefer": "Zoo-Prüfer", "futter": "Futter", "loehne": "Löhne", "unterhalt": "Unterhalt"}
+const KONTEN := ["eintritt", "safari", "imbiss", "souvenir", "pruefer", "futter", "loehne", "unterhalt"]
+const KONTO_NAMEN := {"eintritt": "Eintritt", "safari": "Safari-Fahrten", "imbiss": "Imbiss", "souvenir": "Souvenirs", "pruefer": "Zoo-Prüfer", "futter": "Futter", "loehne": "Löhne", "unterhalt": "Unterhalt"}
 const START_GELD := 1000
 const SPEICHER_PFAD := "user://spielstand.json"
 const ZOOM_MIN := 0.35
@@ -178,12 +179,17 @@ func _process(delta: float) -> void:
 		# Zufriedene Gäste erzählen es weiter, ein teurer Eintritt schreckt ab
 		beliebtheit *= (0.5 + welten[i].zufriedenheit / 100.0) * eintritt_faktor()
 		var abstand: float = max(0.3, 40.0 / max(beliebtheit, 0.01))
+		if welten[i].safari:
+			abstand *= 2.5 # in einem Jeep sitzen mehrere Gäste
 		while _gast_timer_je_karte[i] >= abstand:
 			_gast_timer_je_karte[i] -= abstand
 			if welten[i].gast_spawnen():
-				buchen("eintritt", preise["eintritt"])
-				gaeste_gesamt += 1
-				xp_bekommen(1)
+				var personen: int = welten[i].gaeste.back().get("passagiere", 1)
+				buchen("eintritt", preise["eintritt"] * personen)
+				if welten[i].safari:
+					buchen("safari", Safari.ZUSCHLAG * personen)
+				gaeste_gesamt += personen
+				xp_bekommen(personen)
 				if preis_verhaeltnis("eintritt") > 1.4 and randf() < 0.5:
 					welten[i].beschwerden["eintritt"] = welten[i].beschwerden.get("eintritt", 0.0) + 1.0
 	# Einmal pro Sekunde: Futterautomaten und Aufträge mit Zielwerten prüfen
@@ -219,6 +225,10 @@ func _process(delta: float) -> void:
 		elif geld >= 0:
 			_pleite_gemeldet = false
 	_ereignisse(delta)
+	# Safari: Gras, Jagd, Babys
+	for i in welten.size():
+		for e in welten[i].safari_schritt(delta):
+			_safari_ereignis(e, i)
 	# Brut-Anbau: Paare bekommen Babys, die Mama zieht sie groß
 	for i in welten.size():
 		for nummer in welten[i].gehege:
@@ -699,6 +709,9 @@ func unterhalt_pro_tag() -> int:
 
 
 func personal_einstellen(typ: String) -> void:
+	if welt.safari:
+		ui.meldung("In der Safari braucht man kein Personal: Die Tiere versorgen sich selbst.")
+		return
 	if typ == "tierarzt" and level < TierDaten.EREIGNIS_LEVEL:
 		ui.meldung("Den Tierarzt gibt es ab Zoo-Level %d." % TierDaten.EREIGNIS_LEVEL)
 		return
@@ -737,6 +750,9 @@ func durchschnitt_glueck() -> float:
 			var n: int = w.gehege[nummer]["tiere"].size()
 			summe += w.glueck(nummer) * n
 			anzahl += n
+		for t in w.wildtiere:
+			summe += w.wild_glueck(t)
+			anzahl += 1
 	return summe / anzahl if anzahl > 0 else 0.0
 
 
@@ -780,6 +796,11 @@ func ziel_wert(typ: String) -> int:
 						arten[TierDaten.basis(t["art"])] = true
 					if not liste.is_empty() and w.glueck(nummer) >= 70:
 						froh += 1
+				for t in w.wildtiere:
+					tiere += 1
+					arten[TierDaten.basis(t["art"])] = true
+				if not w.wildtiere.is_empty() and w.safari_glueck() >= 70:
+					froh += 1
 			return {"tiere": tiere, "arten": arten.size(), "glueck": froh}[typ]
 		"stand":
 			var n := 0
@@ -822,7 +843,7 @@ func zufriedenheit_gesamt() -> float:
 	var summe := 0.0
 	var n := 0
 	for i in welten.size():
-		if freigeschaltet[i] and not welten[i].gehege.is_empty():
+		if freigeschaltet[i] and welten[i].hat_tiere():
 			summe += welten[i].zufriedenheit
 			n += 1
 	return summe / n if n > 0 else 0.0
@@ -1058,9 +1079,11 @@ func pruefer_bewerten() -> Dictionary:
 				mist += float(w.gehege[nummer]["mist"])
 				gehege_anzahl += 1
 				kranke += w.kranke_im_gehege(nummer)
+		if not w.wildtiere.is_empty():
+			gehege_anzahl += 1
 		ausgebuext += w.ausbrecher.size()
 		kaputt += w.kaputte_staende()
-		if not w.gehege.is_empty():
+		if w.hat_tiere():
 			karten += 1
 			deko_anteil += 1.0 if anspruch_deko() <= 0 else clampf(float(deko_summe(w)) / anspruch_deko(), 0.0, 1.0)
 	var mist_schnitt := mist / gehege_anzahl if gehege_anzahl > 0 else 0.0
@@ -1073,7 +1096,7 @@ func pruefer_bewerten() -> Dictionary:
 		tiere = 0.0
 		angebot = 0.0
 	var teile := [
-		["Glückliche Tiere", tiere, 30, "Füttern, ausmisten, Gehege passend gestalten."],
+		["Glückliche Tiere", tiere, 30, "Füttern, ausmisten, Gehege passend gestalten. In der Safari: Gras und Beute im Gleichgewicht halten."],
 		["Sauberkeit", sauber, 20, "Müll auf den Wegen und Mist in den Gehegen wegmachen."],
 		["Zufriedene Gäste", gaeste, 20, "Imbiss, Toiletten, Bänke und faire Preise."],
 		["Gesundheit und Sicherheit", sicher, 15, "Kranke Tiere heilen, ausgebüxte einfangen, Kaputtes reparieren."],
@@ -1238,6 +1261,30 @@ func _brut_ereignis(e: Dictionary, karte: int) -> void:
 			ui.meldung(("Das Junge von %s ist groß und wartet in der Kiste%s." if anzahl == 1 else
 				"Die %d Jungen von %s sind groß und warten in der Kiste%s.") % ([name, wo] if anzahl == 1 else [anzahl, name, wo]), 5.0)
 			speichern()
+
+
+var _voll_gemeldet := {} # Art -> true: "Unterschlupf voll" schon gemeldet
+
+
+func _safari_ereignis(e: Dictionary, karte: int) -> void:
+	var hier := karte == aktive_karte
+	match e["typ"]:
+		"gejagt":
+			if hier:
+				ui.meldung("Ein %s hat ein %s gefangen!" % [TierDaten.name_von(e["jaeger"]), TierDaten.name_von(e["beute"])], 3.0)
+		"baby":
+			ui.meldung("Safari-Nachwuchs: Ein kleines %s ist geboren!" % TierDaten.TIERE[TierDaten.basis(e["art"])]["name"], 3.5)
+			auftrag_ereignis("babys", 1)
+			ziel_zaehler["babys"] = int(ziel_zaehler.get("babys", 0)) + 1
+			xp_bekommen(10)
+			_voll_gemeldet.erase(TierDaten.basis(e["art"]))
+		"abgewandert":
+			var grund := "Es gab nicht genug Beute." if e["grund"] == "beute" else "Es gab nicht genug Gras."
+			ui.meldung("Ein %s ist aus der Safari abgewandert! %s" % [TierDaten.name_von(e["art"]), grund], 5.0)
+		"voll":
+			if not _voll_gemeldet.has(e["art"]):
+				_voll_gemeldet[e["art"]] = true
+				ui.meldung("Die %s möchten Babys, aber ihr Unterschlupf ist voll.\nBaue noch einen Unterschlupf für sie." % TierDaten.TIERE[e["art"]]["name"], 5.0)
 
 
 # ---------------------------------------------------------------- Aquariat
@@ -1731,7 +1778,11 @@ func tier_zum_einsetzen(index: int) -> void:
 	ui.schliesse_fenster()
 	if biom != aktive_karte:
 		karte_wechseln(biom)
-	if welt.gehege.is_empty():
+	if welt.safari and welt.unterschluepfe().is_empty():
+		ui.meldung("Baue zuerst einen Unterschlupf in der Safari!")
+		modus_setzen("unterschlupf")
+		return
+	if not welt.safari and welt.gehege.is_empty():
 		ui.meldung("Baue zuerst ein Gehege in %s!" % TierDaten.KARTEN[biom]["name"])
 		modus_setzen("gehege")
 		return
@@ -1754,7 +1805,9 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 				xp_bekommen(10)
 				return
 			var nummer: int = welt.gehege_bei(p)
-			if nummer >= 0:
+			if welt.safari and welt.stand_bei(p) < 0 and welt.wildtier_bei(bildschirm_zu_welt(bildschirm_pos)) >= 0:
+				ui.zeige_safari(-1)
+			elif nummer >= 0:
 				ui.zeige_gehege_info(nummer)
 			elif welt.stand_bei(p) >= 0:
 				var stand: Dictionary = welt.staende[welt.stand_bei(p)]
@@ -1763,6 +1816,8 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 					ui.zeige_reparatur(welt.stand_bei(p))
 				elif stand["art"] == "aquariat":
 					ui.zeige_aquariat(welt.stand_bei(p))
+				elif stand["art"] == "unterschlupf":
+					ui.zeige_safari(welt.stand_bei(p))
 				elif bau.has("einnahme"):
 					var am_weg: bool = welt.rect_am_weg(stand["rect"])
 					ui.meldung("%s: Preis %d $ (%s), bisher %d $ verdient.%s" % [bau["name"], preis(stand["art"]), preis_meinung(stand["art"]), stand["verdient"],
@@ -1786,6 +1841,8 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 			_weg_bauen(p)
 		"pfad":
 			_weg_bauen(p, true)
+		"spur":
+			_weg_bauen(p)
 		"bauen":
 			_verschieben_tippen(p)
 		"abriss":
@@ -1815,7 +1872,7 @@ func _boden_malen(p: Vector2i) -> void:
 func _weg_bauen(p: Vector2i, pfad := false) -> void:
 	if not welt.kann_weg_bauen(p, pfad):
 		return
-	var kosten := PFAD_KOSTEN if pfad else WEG_KOSTEN
+	var kosten := PFAD_KOSTEN if pfad else (SPUR_KOSTEN if welt.safari else WEG_KOSTEN)
 	if geld < kosten:
 		ui.meldung("Nicht genug Geld für einen Weg!")
 		return
@@ -1832,6 +1889,12 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 	var preis: int = bau["preis"]
 	if level < int(bau["level"]):
 		ui.meldung("%s gibt es ab Zoo-Level %d." % [bau["name"], bau["level"]])
+		return
+	if bau.get("safari", "") == "nein" and welt.safari:
+		ui.meldung("In der Safari gibt es keine Gehege und keine Fußwege.\nBaue Unterschlüpfe und eine Jeep-Spur.")
+		return
+	if bau.get("safari", "") == "nur" and not welt.safari:
+		ui.meldung("%s gibt es nur in der Safari (Savanne)." % bau["name"])
 		return
 	if bau_id == "brut":
 		# Der Brut-Anbau wird an ein Gehege angebaut: einfach auf das Gehege tippen
@@ -1856,6 +1919,8 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 		geld -= preis
 		if bau.has("deko"):
 			ui.meldung("%s gebaut! Tiere in Gehegen daneben werden glücklicher." % bau["name"])
+		elif bau_id == "unterschlupf":
+			ui.meldung("Unterschlupf gebaut! Setze jetzt ein Tier aus der Kiste ein.\nIn jeden Unterschlupf passt nur eine Tierart.", 4.5)
 		elif bau_id == "aquariat" and welt.rect_am_weg(welt.vorschau_rect):
 			ui.meldung("Aquariat gebaut! Tippe es an, um hineinzugehen. Fische fängst du beim Angeln (Expedition).", 5.0)
 		elif not welt.rect_am_weg(welt.vorschau_rect):
@@ -1901,7 +1966,7 @@ func _abreissen(p: Vector2i) -> void:
 	if ergebnis.has("fehler"):
 		ui.meldung(ergebnis["fehler"])
 	elif ergebnis.get("was") == "weg":
-		geld += (PFAD_KOSTEN if ergebnis.get("pfad", false) else WEG_KOSTEN) / 2
+		geld += (PFAD_KOSTEN if ergebnis.get("pfad", false) else (SPUR_KOSTEN if welt.safari else WEG_KOSTEN)) / 2
 	elif ergebnis.get("was") == "gehege":
 		geld += GEHEGE_KOSTEN / 2
 		kiste.append_array(ergebnis["tiere"])
@@ -1912,9 +1977,15 @@ func _abreissen(p: Vector2i) -> void:
 		if not ergebnis.get("fische", []).is_empty():
 			fisch_eimer.append_array(ergebnis["fische"])
 			ui.meldung("Die Fische sind zurück im Eimer.")
+		if not ergebnis.get("tiere", []).is_empty():
+			kiste.append_array(ergebnis["tiere"])
+			ui.meldung("Die Tiere aus dem Unterschlupf sind zurück in der Kiste.")
 
 
 func _einsetzen(p: Vector2i) -> void:
+	if welt.safari:
+		_safari_einsetzen(p)
+		return
 	var nummer: int = welt.gehege_bei(p)
 	if nummer < 0:
 		ui.meldung("Tippe auf ein Gehege.")
@@ -1946,6 +2017,38 @@ func _einsetzen(p: Vector2i) -> void:
 	else:
 		ui.meldung("%s ist eingezogen. Baue einen Weg zum Gehege, damit Gäste kommen!" % TierDaten.name_von(art), 4.5)
 	modus_setzen("ansehen")
+	speichern()
+
+
+func _safari_einsetzen(p: Vector2i) -> void:
+	if einsetz_index < 0 or einsetz_index >= kiste.size():
+		modus_setzen("ansehen")
+		return
+	var art: String = kiste[einsetz_index]
+	if TierDaten.biom_von(art) != welt.biom:
+		ui.meldung("%s kann nur in %s leben." % [TierDaten.name_von(art), TierDaten.biom_name(art)])
+		return
+	var nummer: int = welt.stand_bei(p)
+	var problem: String = welt.unterschlupf_problem(nummer, art)
+	if problem != "":
+		ui.meldung(problem, 4.0)
+		return
+	kiste.remove_at(einsetz_index)
+	welt.wildtier_einsetzen(nummer, art)
+	auftrag_ereignis("einsetzen", 1)
+	einsetz_index = -1
+	if Safari.fleischfresser(art):
+		ui.meldung("%s läuft jetzt frei herum! Löwen jagen Zebras, Giraffen, Flamingos und Erdmännchen.\nAchte darauf, dass genug Beute da ist." % TierDaten.name_von(art), 5.5)
+	else:
+		ui.meldung("%s läuft jetzt frei herum und frisst Gras.\nTippe auf den Unterschlupf, um das Ökosystem zu sehen." % TierDaten.name_von(art), 5.0)
+	modus_setzen("ansehen")
+	speichern()
+
+
+func safari_tiere_holen(art: String) -> void:
+	var tiere: Array = welt.wildtiere_holen(art)
+	kiste.append_array(tiere)
+	ui.meldung("%d %s in der Kiste." % [tiere.size(), "Tier ist" if tiere.size() == 1 else "Tiere sind"], 2.5)
 	speichern()
 
 
@@ -2034,7 +2137,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif not _zwei_finger:
 			if not _bewegt and event.position.distance_to(_start_pos) > 14.0:
 				_bewegt = true
-				if modus in ["weg", "pfad"] or modus.begins_with("boden_"):
+				if modus in ["weg", "pfad", "spur"] or modus.begins_with("boden_"):
 					_weg_malen(_start_pos)
 				elif _gestalten_malt():
 					_gestalten_malen(_start_pos)
@@ -2045,7 +2148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					welt.zieh_rect = Rect2i(p - _zieh_griff, groesse)
 					welt.zieh_ok = welt.kann_platzieren(welt.zieh_rect, welt.auswahl)
 					welt.zieh_an = true
-				elif modus in ["weg", "pfad"] or modus.begins_with("boden_"):
+				elif modus in ["weg", "pfad", "spur"] or modus.begins_with("boden_"):
 					_weg_malen(event.position)
 				elif _gestalten_malt():
 					_gestalten_malen(event.position)
@@ -2097,6 +2200,7 @@ func speichern() -> void:
 		"album_belohnt": album_belohnt,
 		"xp": xp,
 		"level": level,
+		"safari_umbau": true,
 		"ziel_zaehler": ziel_zaehler,
 		"ziel_erreicht": ziel_erreicht,
 		"pruefer_bestes": pruefer_bestes,
@@ -2251,6 +2355,15 @@ func laden() -> bool:
 	aktive_karte = clampi(int(daten.get("aktiv", 0)), 0, welten.size() - 1)
 	if not freigeschaltet[aktive_karte]:
 		aktive_karte = 0
+	if not daten.has("safari_umbau"):
+		# Die Savanne ist jetzt eine Safari: Gehege und Fußwege-Stände verschwinden
+		var umbau: Dictionary = welten[Safari.KARTE].safari_umbau()
+		kiste.append_array(umbau["tiere"])
+		fisch_eimer.append_array(umbau["fische"])
+		geld += int(umbau["geld"])
+		if freigeschaltet[Safari.KARTE]:
+			var text := "Neu: Die Savanne ist jetzt eine Safari! Tiere laufen frei herum und Gäste fahren im Jeep.\nGehege und Stände dort sind weg: Du bekommst %d $ zurück, die Tiere warten in der Kiste.\nBaue Unterschlüpfe und setze die Tiere ein. Deine Wege sind jetzt Jeep-Spuren." % int(umbau["geld"])
+			_brut_erstattung = text if _brut_erstattung == "" else _brut_erstattung + "\n" + text
 	return true
 
 

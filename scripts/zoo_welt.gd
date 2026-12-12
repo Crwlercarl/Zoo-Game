@@ -57,6 +57,16 @@ var gestalten_gehege := -1
 var spiel # das Hauptspiel (für Geld und Preise)
 var muell := {} # Vector2i -> Anzahl Müllstücke auf dem Weg
 var bodenarten := {} # Vector2i -> "sand", "fels" ...: gemalter Boden auf der Wiese (sonst Gras)
+var safari := false # Savanne: Safari ohne Gehege, Tiere laufen frei
+var wildtiere: Array = [] # frei laufende Tiere (Safari)
+var gras := 0.8 # wie viel Gras in der Safari steht (0 bis 1)
+var _wild_nr := 0
+var _wiese := 1.0
+var _wiese_timer := 0.0
+var _oeko_wert := 50
+var _oeko_timer := 0.0
+var _abwander_pause := 0.0
+var safari_statistik := {} # wie oft etwas passiert ist: "gejagt", "baby", "abgewandert"
 var pfade := {} # Vector2i -> true: Diese Wege sind nur Graspfade (Wiese, auf der Gäste laufen dürfen)
 var zufriedenheit := 70.0 # wie zufrieden die Gäste beim Gehen waren (0 bis 100)
 var beschwerden := {} # Grund -> wie oft sich Gäste zuletzt beschwert haben
@@ -83,6 +93,9 @@ func _ready() -> void:
 
 func neue_karte(neues_biom: int = biom) -> void:
 	biom = neues_biom
+	safari = biom == Safari.KARTE
+	wildtiere.clear()
+	gras = 0.8
 	var karte: Dictionary = TierDaten.KARTEN[biom]
 	eingang = karte["eingang"]
 	muell.clear()
@@ -561,10 +574,20 @@ func abreissen(p: Vector2i) -> Dictionary:
 		var fische: Array = []
 		for becken in staende[nummer].get("becken", []):
 			fische.append_array(becken)
+		var tiere: Array = []
+		if stand_art == "unterschlupf":
+			# Die Bewohner kommen zurück in die Kiste
+			var bleiben: Array = []
+			for t in wildtiere:
+				if t["heim"] == nummer:
+					tiere.append(t["art"])
+				else:
+					bleiben.append(t)
+			wildtiere = bleiben
 		_flaeche_setzen(staende[nummer]["rect"], GRAS, -1)
 		staende.erase(nummer)
 		queue_redraw()
-		return {"was": "stand", "art": stand_art, "fische": fische}
+		return {"was": "stand", "art": stand_art, "fische": fische, "tiere": tiere}
 	if baeume.has(p):
 		baeume.erase(p)
 		queue_redraw()
@@ -734,6 +757,8 @@ func gehege_sichtbar(nummer: int) -> bool:
 
 ## Wie spannend ist der Zoo? Mehr und seltenere Tiere = mehr Gäste.
 func attraktivitaet() -> int:
+	if safari:
+		return safari_attraktivitaet()
 	var punkte := 0.0
 	var arten := {}
 	for nummer in gehege:
@@ -1036,8 +1061,17 @@ func fuettern(nummer: int) -> void:
 	gehege[nummer]["futter"] = 1.0
 
 
+func hat_tiere() -> bool:
+	if not wildtiere.is_empty():
+		return true
+	for nummer in gehege:
+		if not gehege[nummer]["tiere"].is_empty():
+			return true
+	return false
+
+
 func gast_spawnen() -> bool:
-	if gaeste.size() >= MAX_GAESTE or kachel(eingang) != WEG:
+	if gaeste.size() >= (12 if safari else MAX_GAESTE) or kachel(eingang) != WEG:
 		return false
 	var farbe := Color.from_hsv(randf(), 0.65, 0.95)
 	var haut := [Color(1.0, 0.86, 0.72), Color(0.93, 0.74, 0.58), Color(0.76, 0.55, 0.38), Color(0.5, 0.34, 0.22)]
@@ -1055,6 +1089,23 @@ func gast_spawnen() -> bool:
 		"kind": randf() < 0.3, "extra": "eis" if wurf < 0.2 else ("ballon" if wurf < 0.35 else ("hut" if wurf < 0.5 else "")),
 		"ballon": Color.from_hsv(randf(), 0.7, 1.0), "staunen": 0.0, "blase": "", "schritt": randf() * 10.0,
 	})
+	if safari:
+		# In der Safari fahren die Gäste im Jeep
+		var jeep: Dictionary = gaeste.back()
+		var insassen: Array = []
+		for i in randi_range(2, 4):
+			insassen.append([Color.from_hsv(randf(), 0.6, 0.9), haut[randi() % haut.size()]])
+		jeep["jeep"] = true
+		jeep["passagiere"] = insassen.size()
+		jeep["insassen"] = insassen
+		jeep["versatz"] = Vector2.ZERO
+		jeep["rest"] = randf_range(45.0, 75.0)
+		jeep["farbe"] = [Color(0.45, 0.5, 0.28), Color(0.8, 0.68, 0.42), Color(0.9, 0.9, 0.86), Color(0.35, 0.42, 0.5)][randi() % 4]
+		jeep["gesehen"] = {}
+		jeep["langweile"] = 0.0
+		jeep["blase_zeit"] = 0.0
+		jeep["links"] = false
+		return true
 	if spiel:
 		# Erfüllt der Zoo die Ansprüche der Gäste? Sonst beschweren sie sich.
 		var malus: Dictionary = spiel.anspruch_malus(self)
@@ -1114,7 +1165,7 @@ func _process(delta: float) -> void:
 			muell.erase(q)
 	_effekte_bewegen(delta)
 	# Boden nur neu malen, wenn sich Wege oder die Karte geändert haben
-	var stand := hash([kacheln, distanz, biom, tore.keys(), pfade.keys(), bodenarten])
+	var stand := hash([kacheln, distanz, biom, tore.keys(), pfade.keys(), bodenarten, roundi(gras * 8.0) if safari else 0])
 	if stand != _boden_stand:
 		_boden_stand = stand
 		_boden.queue_redraw()
@@ -1191,7 +1242,7 @@ const BESCHWERDE_TEXT := {"hunger": "Ich habe so einen Hunger!",
 	"traurig": "Die Tiere sehen unglücklich aus.", "eintritt": "Der Eintritt ist viel zu teuer!",
 	"langweilig": "Hier gibt es ja kaum verschiedene Tiere.", "kahl": "Der Zoo sieht so kahl aus. Wo sind Blumen und Brunnen?",
 	"krank": "Das arme Tier dort ist krank!", "ausbruch": "Hilfe, da läuft ein Tier frei herum!",
-	"kaputt": "Der Stand dort ist ja kaputt."}
+	"kaputt": "Der Stand dort ist ja kaputt.", "keine_tiere": "Auf der Safari sehen wir ja gar keine Tiere!"}
 
 
 func _beschweren(gast: Dictionary, grund: String) -> void:
@@ -1205,6 +1256,14 @@ func _gaeste_bewegen(delta: float) -> void:
 	var bleiben: Array = []
 	var tempo: float = spiel.tempo_faktor() if spiel else 1.0
 	for gast in gaeste:
+		if gast.get("jeep", false):
+			if _jeep_bewegen(gast, delta):
+				bleiben.append(gast)
+			else:
+				zufriedenheit = lerpf(zufriedenheit, gast["laune"] * 100.0, 0.1)
+				for k in beschwerden:
+					beschwerden[k] *= 0.97
+			continue
 		gast["rest"] -= delta
 		if gast["rest"] <= 0.0 and not gast["geht"]:
 			gast["geht"] = true
@@ -1773,7 +1832,7 @@ func pruefer_geht() -> void:
 ## Laternen stehen an erreichbaren Wegen, an der Seite zur Wiese hin.
 func _laternen_setzen() -> void:
 	_laternen.clear()
-	if distanz.size() != BREITE * HOEHE:
+	if distanz.size() != BREITE * HOEHE or safari:
 		return
 	for y in HOEHE:
 		for x in BREITE:
@@ -1865,6 +1924,10 @@ func _draw() -> void:
 			var bp := ap + Vector2(0, -58 + sin(zeit * 6.0) * 3.0)
 			draw_circle(bp, 13, Color(0.9, 0.15, 0.1))
 			draw_string(_schrift, bp + Vector2(-13, 8), "!", HORIZONTAL_ALIGNMENT_CENTER, 26, 22, Color.WHITE)])
+	# Frei laufende Tiere (Safari)
+	for t in wildtiere:
+		var wt: Dictionary = t
+		liste.append([tiefe(wt["pos"]), func(): _zeichne_wildtier(wt, zeit)])
 	# Gäste
 	for gast in gaeste:
 		if gast["nutzt"] > 0.0 and gast["nutzt_art"] == "toilette":
@@ -1874,6 +1937,9 @@ func _draw() -> void:
 		var gp: Vector2 = a.lerp(b, gast["t"]) + gast["versatz"]
 		var gd: Dictionary = gast
 		var richtung := bild(b - a)
+		if gast.get("jeep", false):
+			liste.append([tiefe(gp), func(): _zeichne_jeep(gd, bild(gp), richtung)])
+			continue
 		liste.append([tiefe(gp), func(): _zeichne_gast(gd, bild(gp), richtung)])
 	for f in personal:
 		var fa := mitte_von(f["von"])
@@ -2466,6 +2532,9 @@ func _zeichne_stand_boden(nummer: int) -> void:
 			draw_rect(pr.grow(-10), Color(0.42, 0.28, 0.16))
 		"bank", "muelleimer":
 			pass
+		"unterschlupf":
+			draw_circle(pr.get_center(), pr.size.x * 0.48, Color(0.66, 0.52, 0.34, 0.7))
+			draw_circle(pr.get_center(), pr.size.x * 0.38, Color(0.6, 0.46, 0.3, 0.8))
 		_:
 			draw_rect(pr.grow(-2), Color(0.72, 0.68, 0.6))
 			for i in r.size.x * 2:
@@ -2487,6 +2556,8 @@ func _zeichne_stand(nummer: int, zeit: float) -> void:
 			_zeichne_toilette(pr)
 		"muelleimer":
 			_zeichne_muelleimer(pr)
+		"unterschlupf":
+			_zeichne_unterschlupf(pr, nummer, zeit)
 		_:
 			_zeichne_kiosk(pr, daten)
 
@@ -2629,7 +2700,7 @@ func _zeichne_stand_schild(nummer: int) -> void:
 		draw_rect(Rect2(sm + Vector2(-56, -13), Vector2(112, 26)), Color(0.95, 0.55, 0.1, 0.95))
 		draw_string(_schrift, sm + Vector2(-56, 7), "Kaputt!", HORIZONTAL_ALIGNMENT_CENTER, 112, 18, Color.WHITE)
 		return
-	if daten.has("deko") or rect_am_weg(stand["rect"]):
+	if daten.has("deko") or daten.get("safari", "") == "nur" or rect_am_weg(stand["rect"]):
 		return
 	var r: Rect2i = stand["rect"]
 	var m := bild((Vector2(r.position) + Vector2(r.size) * 0.5) * KACHEL) + Vector2(0, -90)
@@ -2699,6 +2770,9 @@ func _zeichne_laterne(pos: Vector2) -> void:
 ## sieht man es von hinten. "fuss" ist der Punkt auf dem Bild, an dem das Tier gemalt wird.
 func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 	var art: String = tier["art"]
+	var ts := TIER_GROESSE
+	if tier.get("jung", 0.0) > 0.0:
+		ts *= 0.55 + 0.45 * (1.0 - tier["jung"] / Safari.JUNG_DAUER) # Jungtiere sind kleiner
 	var b := TierDaten.basis(art)
 	var gpos: Vector2 = tier["pos"]
 	var takt := zeit + fmod(gpos.x * 0.13 + gpos.y * 0.07, TAU)
@@ -2769,7 +2843,7 @@ func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 	# Blinzeln
 	if (pose == "stehen" or pose.begins_with("lauf")) and fmod(takt * 0.9 + eigen, 4.0) < 0.13:
 		pose = "zu"
-	var g := TierDaten.groesse_von(art) * TIER_GROESSE
+	var g := TierDaten.groesse_von(art) * ts
 	var boden := fuss + Vector2(0, 14.0 * g)
 	if im_wasser:
 		draw_arc(fuss, 20, 0, TAU, 20, Color(1, 1, 1, 0.5), 2)
@@ -2782,13 +2856,13 @@ func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 	var m := Transform2D(drehen, skala, 0.0, Vector2.ZERO)
 	m.origin = boden + Vector2(0, -hoch + (6.0 if im_wasser else 0.0)) - m.basis_xform(boden)
 	draw_set_transform_matrix(m)
-	TierDaten.zeichne_glanz(self, art, fuss, TIER_GROESSE)
-	if not TierBilder.zeichne(self, b, pose, fuss, TIER_GROESSE, links, breite, m):
+	TierDaten.zeichne_glanz(self, art, fuss, ts)
+	if not TierBilder.zeichne(self, b, pose, fuss, ts, links, breite, m):
 		# Bild ist noch nicht fertig: einfach direkt malen
 		TierDaten.im_bild = true
 		TierDaten.zeichne_koerper(self, b, fuss, g, links)
 		TierDaten.im_bild = false
-	TierDaten.zeichne_schmuck(self, art, fuss, TIER_GROESSE, links)
+	TierDaten.zeichne_schmuck(self, art, fuss, ts, links)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if schlaeft:
 		for i in 3:
@@ -2796,6 +2870,21 @@ func _zeichne_tier_bewegt(tier: Dictionary, fuss: Vector2, zeit: float) -> void:
 			var p := fuss + Vector2(18 + t * 16, -34 - t * 30)
 			draw_string_outline(_schrift, p, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 + t * 9), 3, Color(0.1, 0.15, 0.35, 1.0 - t))
 			draw_string(_schrift, p, "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 + t * 9), Color(1, 1, 1, 1.0 - t))
+
+
+## Ein frei laufendes Tier, dazu Hunger-Blase oder Jagd-Zeichen.
+func _zeichne_wildtier(t: Dictionary, zeit: float) -> void:
+	var fuss := bild(t["pos"])
+	_zeichne_tier_bewegt(t, fuss, zeit)
+	if nacht:
+		return
+	var g := TierDaten.groesse_von(t["art"])
+	if t["beute"] != 0:
+		var bp := fuss + Vector2(0, -50 * g - 20 + sin(zeit * 8.0) * 3.0)
+		draw_circle(bp, 11, Color(0.9, 0.15, 0.1))
+		draw_string(_schrift, bp + Vector2(-11, 7), "!", HORIZONTAL_ALIGNMENT_CENTER, 22, 18, Color.WHITE)
+	elif t["hunger"] > 0.7:
+		_gedankenblase(fuss + Vector2(18, -50 * g - 30), "hunger", zeit)
 
 
 func _im_wasser(g: Vector2) -> bool:
@@ -2806,6 +2895,628 @@ func _im_wasser(g: Vector2) -> bool:
 	var r: Rect2i = gehege[nummer]["rect"]
 	var i := (k.y - r.position.y) * GEHEGE_GROESSE + (k.x - r.position.x)
 	return gehege[nummer]["boden"][i] == "wasser"
+
+
+# ---------------------------------------------------------------- Safari (nur Savanne)
+# Keine Gehege: Tiere wohnen in Unterschlüpfen und laufen frei herum.
+# Pflanzenfresser fressen das Gras, Löwen jagen. Gäste fahren im Jeep über die Spur.
+
+func unterschluepfe(art := "") -> Array:
+	var liste: Array = []
+	var b := TierDaten.basis(art) if art != "" else ""
+	for n in staende:
+		if staende[n]["art"] == "unterschlupf" and (b == "" or staende[n].get("tierart", "") == b):
+			liste.append(n)
+	return liste
+
+
+func bewohner(nummer: int) -> int:
+	var n := 0
+	for t in wildtiere:
+		if t["heim"] == nummer:
+			n += 1
+	return n
+
+
+func anzahl_wild(art: String) -> int:
+	var b := TierDaten.basis(art)
+	var n := 0
+	for t in wildtiere:
+		if TierDaten.basis(t["art"]) == b:
+			n += 1
+	return n
+
+
+## Ein Unterschlupf dieser Art mit freiem Platz (-1 = keiner).
+func freier_unterschlupf(art: String) -> int:
+	for n in unterschluepfe(art):
+		if bewohner(n) < Safari.PLATZ_JE_UNTERSCHLUPF:
+			return n
+	return -1
+
+
+## Warum kann das Tier hier nicht einziehen? ("" = es geht)
+func unterschlupf_problem(nummer: int, art: String) -> String:
+	if not staende.has(nummer) or staende[nummer]["art"] != "unterschlupf":
+		return "Tippe auf einen Unterschlupf."
+	var tierart: String = staende[nummer].get("tierart", "")
+	if tierart != "" and tierart != TierDaten.basis(art):
+		return "Hier wohnen schon: %s. Jeder Unterschlupf ist nur für eine Tierart." % TierDaten.TIERE[tierart]["name"]
+	if bewohner(nummer) >= Safari.PLATZ_JE_UNTERSCHLUPF:
+		return "Dieser Unterschlupf ist voll (höchstens %d Tiere)." % Safari.PLATZ_JE_UNTERSCHLUPF
+	return ""
+
+
+func _unterschlupf_mitte(nummer: int) -> Vector2:
+	var r: Rect2i = staende[nummer]["rect"]
+	return (Vector2(r.position) + Vector2(r.size) * 0.5) * KACHEL
+
+
+func wildtier_einsetzen(nummer: int, art: String, jung := false) -> bool:
+	if unterschlupf_problem(nummer, art) != "":
+		return false
+	staende[nummer]["tierart"] = TierDaten.basis(art)
+	var r: Rect2i = staende[nummer]["rect"]
+	var start := Vector2(r.position.x + randf() * r.size.x, r.end.y + 0.4) * KACHEL
+	start = _in_savanne(start)
+	_wild_nr += 1
+	wildtiere.append({"art": art, "pos": start, "ziel": start, "warte": randf_range(0.5, 2.0), "links": randf() < 0.5,
+		"phase": "", "rest": 0.0, "babys": [], "aktion": "", "dort": false, "dauer": 0.0, "nr": _wild_nr,
+		"heim": nummer, "hunger": 0.15, "jung": Safari.JUNG_DAUER if jung else 0.0,
+		"baby_uhr": Safari.baby_zeit(art) * randf_range(0.5, 1.0), "beute": 0, "jagd": 0.0, "flieht": 0.0})
+	queue_redraw()
+	return true
+
+
+## Holt alle Tiere einer Art zurück (für die Kiste).
+func wildtiere_holen(art: String) -> Array:
+	var b := TierDaten.basis(art)
+	var arten: Array = []
+	var bleiben: Array = []
+	for t in wildtiere:
+		if TierDaten.basis(t["art"]) == b:
+			arten.append(t["art"])
+		else:
+			bleiben.append(t)
+	wildtiere = bleiben
+	return arten
+
+
+## Welches frei laufende Tier ist an dieser Stelle (in Bild-Koordinaten)? -1 = keins
+func wildtier_bei(bild_pos: Vector2) -> int:
+	var beste := -1
+	var abstand := 50.0
+	for i in wildtiere.size():
+		var d := bild(wildtiere[i]["pos"]).distance_to(bild_pos + Vector2(0, 15))
+		if d < abstand:
+			abstand = d
+			beste = i
+	return beste
+
+
+## Hält einen Punkt in der Savanne (nicht am Rand, nicht in einem Gebäude).
+func _in_savanne(p: Vector2) -> Vector2:
+	p.x = clampf(p.x, KACHEL * 1.2, (BREITE - 1.2) * KACHEL)
+	p.y = clampf(p.y, KACHEL * 1.2, (HOEHE - 1.2) * KACHEL)
+	return p
+
+
+func _frei_fuer_tiere(p: Vector2) -> bool:
+	var k := Vector2i(floori(p.x / KACHEL), floori(p.y / KACHEL))
+	return in_karte(k) and kachel(k) != STAND and kachel(k) != GEHEGE
+
+
+## Ein neues Ziel in der Nähe des Unterschlupfs.
+func _wild_ziel(tier: Dictionary) -> Vector2:
+	var heim: Vector2 = _unterschlupf_mitte(tier["heim"]) if staende.has(tier["heim"]) else tier["pos"]
+	for i in 8:
+		var p: Vector2 = tier["pos"] + Vector2(randf_range(-1, 1), randf_range(-1, 1)) * KACHEL * 3.0
+		if p.distance_to(heim) > Safari.REVIER * KACHEL:
+			p = heim + (p - heim).normalized() * Safari.REVIER * KACHEL * randf()
+		p = _in_savanne(p)
+		if _frei_fuer_tiere(p):
+			return p
+	return tier["pos"]
+
+
+## Wie viel Wiese gibt es, auf der Gras wachsen kann? (1.0 = etwa die halbe Karte)
+func wiese_faktor() -> float:
+	var n := 0
+	for i in kacheln.size():
+		if kacheln[i] == GRAS:
+			var q := Vector2i(i % BREITE, i / BREITE)
+			if bodenarten.get(q, "gras") == "gras":
+				n += 1
+	return clampf(n / 330.0, 0.2, 1.6)
+
+
+## Läuft jedes Bild: Gras, Hunger, Jagd, Babys, Abwandern und Bewegung.
+## Gibt zurück, was passiert ist: [{"typ": "gejagt"/"baby"/"abgewandert"/"voll", ...}].
+func safari_schritt(delta: float) -> Array:
+	var ereignisse: Array = []
+	if not safari:
+		return ereignisse
+	_wiese_timer -= delta
+	if _wiese_timer <= 0.0:
+		_wiese_timer = 3.0
+		_wiese = wiese_faktor()
+	# Gras wächst nach und wird gefressen
+	var bedarf := 0.0
+	for t in wildtiere:
+		bedarf += Safari.gras_bedarf(t["art"]) * (0.5 if t["jung"] > 0.0 else 1.0)
+	# Wenig Gras: Die Tiere finden weniger und werden nicht mehr ganz satt
+	var satt := clampf(gras / 0.25, 0.0, 1.0)
+	gras += (Safari.GRAS_WACHSEN * _wiese * (gras * (1.0 - gras) + 0.08) - Safari.GRAS_FRESSEN * bedarf * clampf(gras / 0.1, 0.0, 1.0)) * delta
+	gras = clampf(gras, 0.0, 1.0)
+	_abwander_pause = maxf(0.0, _abwander_pause - delta)
+	# Wer jagt wen?
+	var nach_nr := {}
+	for t in wildtiere:
+		nach_nr[t["nr"]] = t
+	var gejagt_von := {} # Nummer der Beute -> Jäger
+	for t in wildtiere:
+		if t["beute"] != 0 and nach_nr.has(t["beute"]):
+			gejagt_von[t["beute"]] = t
+	var weg := {}
+	var maennchen := {}
+	for t in wildtiere:
+		if t["jung"] <= 0.0 and TierDaten.geschlecht(t["art"]) == "m":
+			maennchen[TierDaten.basis(t["art"])] = true
+	# Wie viele Tiere gibt es je Art und wie viel Beute pro Löwe?
+	var zaehler := {}
+	var beute_zahl := 0
+	var jaeger_zahl := 0
+	for t in wildtiere:
+		var tb := TierDaten.basis(t["art"])
+		zaehler[tb] = int(zaehler.get(tb, 0)) + 1
+		var tg: String = tb + TierDaten.geschlecht(t["art"])
+		zaehler[tg] = int(zaehler.get(tg, 0)) + 1
+		if Safari.fleischfresser(tb):
+			jaeger_zahl += 1
+		elif Safari.ist_beute(tb):
+			beute_zahl += 1
+	var neue: Array = []
+	for t in wildtiere:
+		if weg.has(t["nr"]):
+			continue
+		var b := TierDaten.basis(t["art"])
+		var fleisch := Safari.fleischfresser(b)
+		# Jungtiere wachsen
+		if t["jung"] > 0.0:
+			t["jung"] = maxf(0.0, t["jung"] - delta)
+		# Hunger
+		var langsam := 0.5 if nacht else 1.0
+		var gier := 0.8 + fmod(t["nr"] * 0.37, 0.4) # jedes Tier hat etwas anders Hunger
+		if fleisch:
+			t["hunger"] = minf(1.0, t["hunger"] + Safari.LOEWE_HUNGER * delta * langsam * gier)
+		else:
+			t["hunger"] = clampf(t["hunger"] - delta / 40.0 * satt + Safari.PFLANZEN_HUNGER * delta * (1.0 - satt) * langsam * gier, 0.0, 1.0)
+		if t["hunger"] >= 1.0 and t["beute"] == 0 and _abwander_pause <= 0.0 and int(zaehler.get(b, 0)) > 2:
+			zaehler[b] = int(zaehler.get(b, 0)) - 1
+			_abwander_pause = Safari.ABWANDER_PAUSE
+			weg[t["nr"]] = true
+			ereignisse.append({"typ": "abgewandert", "art": t["art"], "grund": "beute" if fleisch else "gras"})
+			continue
+		# Babys: ein sattes Weibchen mit einem Männchen in der Nähe
+		# Pflanzenfresser nur, wenn genug Gras da ist, Löwen nur, wenn genug Beute da ist
+		var genug := beute_zahl >= (jaeger_zahl + 1) * 4 if fleisch else gras > 0.4
+		if t["jung"] <= 0.0 and t["hunger"] < 0.3 and genug and TierDaten.geschlecht(t["art"]) == "w" and maennchen.has(b):
+			t["baby_uhr"] -= delta
+			if t["baby_uhr"] <= 0.0:
+				var heim := freier_unterschlupf(b)
+				if heim < 0:
+					t["baby_uhr"] = 30.0
+					ereignisse.append({"typ": "voll", "art": b})
+				else:
+					t["baby_uhr"] = Safari.baby_zeit(b) * randf_range(0.85, 1.25)
+					neue.append([heim, _baby_von(t["art"]), t["pos"]])
+		# Jagd beginnen
+		if fleisch and t["beute"] == 0 and t["hunger"] > Safari.JAGD_HUNGER and not nacht and t["jung"] <= 0.0 and t["warte"] <= 0.0:
+			var beste: Dictionary = {}
+			var abstand := INF
+			for o in wildtiere:
+				if weg.has(o["nr"]) or not (TierDaten.basis(o["art"]) in Safari.BEUTE[b]) or gejagt_von.has(o["nr"]):
+					continue
+				var ob := TierDaten.basis(o["art"])
+				if int(zaehler.get(ob, 0)) <= 2 or int(zaehler.get(ob + TierDaten.geschlecht(o["art"]), 0)) <= 1:
+					continue # das letzte Männchen und Weibchen einer Art verstecken sich gut
+				var d: float = t["pos"].distance_to(o["pos"])
+				if d < abstand:
+					abstand = d
+					beste = o
+			if not beste.is_empty():
+				t["beute"] = beste["nr"]
+				t["jagd"] = 15.0
+				t["aktion"] = ""
+				t["dort"] = false
+				gejagt_von[beste["nr"]] = t
+		# Bewegung
+		if t["beute"] != 0:
+			var beute: Dictionary = nach_nr.get(t["beute"], {})
+			t["jagd"] -= delta
+			if beute.is_empty() or weg.has(beute["nr"]) or t["jagd"] <= 0.0:
+				t["beute"] = 0
+				t["warte"] = randf_range(5.0, 8.0)
+				t["aktion"] = "ruhen"
+				t["dort"] = true
+				t["dauer"] = t["warte"]
+				continue
+			t["ziel"] = beute["pos"]
+			t["links"] = bild(t["ziel"]).x < bild(t["pos"]).x
+			t["pos"] = t["pos"].move_toward(t["ziel"], 72.0 * delta)
+			if t["pos"].distance_to(beute["pos"]) < 20.0:
+				weg[beute["nr"]] = true
+				zaehler[TierDaten.basis(beute["art"])] = int(zaehler.get(TierDaten.basis(beute["art"]), 0)) - 1
+				var bg: String = TierDaten.basis(beute["art"]) + TierDaten.geschlecht(beute["art"])
+				zaehler[bg] = int(zaehler.get(bg, 0)) - 1
+				beute_zahl -= 1
+				effekt_staub(Rect2i(Vector2i(floori(beute["pos"].x / KACHEL), floori(beute["pos"].y / KACHEL)), Vector2i.ONE))
+				ereignisse.append({"typ": "gejagt", "jaeger": t["art"], "beute": beute["art"]})
+				t["hunger"] = 0.0
+				t["beute"] = 0
+				t["aktion"] = "fressen"
+				t["dort"] = true
+				t["warte"] = 8.0
+				t["dauer"] = 8.0
+			continue
+		if gejagt_von.has(t["nr"]) and not nacht:
+			var jaeger: Dictionary = gejagt_von[t["nr"]]
+			if jaeger["pos"].distance_to(t["pos"]) < KACHEL * 3.5:
+				# Weglaufen!
+				t["warte"] = 0.0
+				t["aktion"] = ""
+				t["dort"] = false
+				var fort: Vector2 = (t["pos"] - jaeger["pos"]).normalized()
+				t["ziel"] = _in_savanne(t["pos"] + fort * 120.0)
+				t["links"] = bild(t["ziel"]).x < bild(t["pos"]).x
+				t["pos"] = t["pos"].move_toward(t["ziel"], 60.0 * delta)
+				t["flieht"] = 0.5
+				continue
+		t["flieht"] = maxf(0.0, t["flieht"] - delta)
+		if nacht:
+			continue # nachts wird geschlafen
+		if t["warte"] > 0.0:
+			t["warte"] -= delta
+			continue
+		if t["pos"].distance_to(t["ziel"]) < 2.0:
+			var wurf := randf()
+			t["aktion"] = ""
+			t["dort"] = false
+			if not fleisch and wurf < 0.35 and gras > 0.1:
+				t["aktion"] = "fressen" # grasen
+				t["dort"] = true
+				t["links"] = randf() < 0.5
+				t["warte"] = randf_range(3.0, 6.0)
+			elif wurf < (0.6 if fleisch else 0.47):
+				t["aktion"] = "ruhen"
+				t["dort"] = true
+				t["warte"] = randf_range(5.0, 10.0)
+			else:
+				t["ziel"] = _wild_ziel(t)
+				t["warte"] = randf_range(0.5, 2.5)
+			t["dauer"] = t["warte"]
+			continue
+		t["links"] = bild(t["ziel"]).x < bild(t["pos"]).x
+		var tempo := 22.0 if b in ["elefant", "nashorn"] else 28.0
+		t["pos"] = t["pos"].move_toward(t["ziel"], tempo * delta)
+	if not weg.is_empty():
+		var bleiben: Array = []
+		for t in wildtiere:
+			if not weg.has(t["nr"]):
+				bleiben.append(t)
+		wildtiere = bleiben
+	for n in neue:
+		if wildtier_einsetzen(n[0], n[1], true):
+			wildtiere.back()["pos"] = _in_savanne(n[2] + Vector2(randf_range(-10, 10), randf_range(-10, 10)))
+			wildtiere.back()["ziel"] = wildtiere.back()["pos"]
+			ereignisse.append({"typ": "baby", "art": n[1]})
+	for e in ereignisse:
+		safari_statistik[e["typ"]] = int(safari_statistik.get(e["typ"], 0)) + 1
+	_oeko_timer -= delta
+	if _oeko_timer <= 0.0:
+		_oeko_timer = 1.0
+		_oeko_wert = int(oeko_bericht()["wert"])
+	return ereignisse
+
+
+## Wie glücklich ist ein frei laufendes Tier? Satt sein und ein gutes Ökosystem zählen.
+func wild_glueck(t: Dictionary) -> int:
+	return clampi(roundi(0.6 * (100.0 - t["hunger"] * 100.0) + 0.4 * _oeko_wert), 0, 100)
+
+
+func safari_glueck() -> float:
+	if wildtiere.is_empty():
+		return 0.0
+	var summe := 0.0
+	for t in wildtiere:
+		summe += wild_glueck(t)
+	return summe / wildtiere.size()
+
+
+## Alles über das Ökosystem: Gras, Tiere je Art, Gleichgewicht und Tipps.
+func oeko_bericht() -> Dictionary:
+	var arten := {}
+	var pflanzen := 0
+	var fleisch := 0
+	var beute := 0
+	var hunger_p := 0.0
+	var hunger_f := 0.0
+	for t in wildtiere:
+		var b := TierDaten.basis(t["art"])
+		if not arten.has(b):
+			arten[b] = {"anzahl": 0, "jung": 0, "hunger": 0.0, "plaetze": unterschluepfe(b).size() * Safari.PLATZ_JE_UNTERSCHLUPF}
+		arten[b]["anzahl"] += 1
+		arten[b]["hunger"] += t["hunger"]
+		if t["jung"] > 0.0:
+			arten[b]["jung"] += 1
+		if Safari.fleischfresser(b):
+			fleisch += 1
+			hunger_f += t["hunger"]
+		else:
+			pflanzen += 1
+			hunger_p += t["hunger"]
+			if Safari.ist_beute(b):
+				beute += 1
+	for b in arten:
+		arten[b]["hunger"] /= arten[b]["anzahl"]
+	# Leere Unterschlüpfe zeigen wir auch
+	for n in unterschluepfe():
+		var ta: String = staende[n].get("tierart", "")
+		if ta != "" and not arten.has(ta):
+			arten[ta] = {"anzahl": 0, "jung": 0, "hunger": 0.0, "plaetze": unterschluepfe(ta).size() * Safari.PLATZ_JE_UNTERSCHLUPF}
+	var tipps: Array = []
+	var wert := 0.0
+	if wildtiere.is_empty():
+		tipps.append("Baue einen Unterschlupf und setze Tiere aus der Kiste ein.")
+	else:
+		var gras_punkte := clampf(gras / 0.4, 0.0, 1.0)
+		var satt := 1.0 - (hunger_p + hunger_f) / wildtiere.size()
+		var gleich := 0.7
+		if fleisch > 0:
+			gleich = clampf(float(beute) / (fleisch * 4.0), 0.0, 1.0)
+		elif pflanzen >= 4:
+			gleich = 0.6
+		var vielfalt := clampf(arten.size() / 4.0, 0.0, 1.0)
+		wert = 100.0 * (0.3 * gras_punkte + 0.3 * satt + 0.25 * gleich + 0.15 * vielfalt)
+		if gras < 0.3 and pflanzen > 0:
+			tipps.append("Das Gras wird knapp! Es gibt zu viele Pflanzenfresser. Ein Löwe hilft, oder hole Tiere in die Kiste.")
+		elif gras > 0.85 and pflanzen > 0:
+			tipps.append("Es gibt viel Gras: Hier ist noch Platz für mehr Pflanzenfresser.")
+		if fleisch > 0 and hunger_f / fleisch > 0.6:
+			tipps.append("Die Löwen haben Hunger! Es gibt zu wenig Beute (Zebras, Giraffen, Flamingos, Erdmännchen).")
+		elif fleisch > 0 and beute < fleisch * 3:
+			tipps.append("Zu viele Löwen für so wenig Beute. Mehr Beutetiere oder weniger Löwen!")
+		if fleisch == 0 and pflanzen >= 6:
+			tipps.append("Ohne Fleischfresser vermehren sich die Pflanzenfresser immer weiter und fressen das Gras weg.")
+		for b in arten:
+			if arten[b]["anzahl"] >= arten[b]["plaetze"] and arten[b]["plaetze"] > 0 and arten[b]["anzahl"] >= 2:
+				tipps.append("Der Unterschlupf für %s ist voll. Ohne Platz gibt es keine Babys." % TierDaten.TIERE[b]["name"])
+				break
+		if tipps.is_empty():
+			tipps.append("Dein Ökosystem ist im Gleichgewicht. Toll!")
+	return {"gras": gras, "arten": arten, "pflanzen": pflanzen, "fleisch": fleisch, "beute": beute, "wert": roundi(wert), "tipps": tipps}
+
+
+## Gäste kommen nur, wenn es eine Spur gibt, auf der man die Tiere sehen kann.
+func safari_attraktivitaet() -> int:
+	var spur := 0
+	for i in distanz.size():
+		if distanz[i] > 0:
+			spur += 1
+	if spur < 6:
+		return 0
+	var punkte := 0.0
+	var arten := {}
+	for t in wildtiere:
+		var w := float(TierDaten.wert_von(t["art"])) * (0.5 if t["jung"] > 0.0 else 1.0)
+		var b := TierDaten.basis(t["art"])
+		if not arten.has(b):
+			arten[b] = true
+			w += 3.0
+		punkte += w * (0.4 + 0.6 * wild_glueck(t) / 100.0)
+	return roundi(punkte)
+
+
+## Alte Savanne mit Gehegen und Ständen wird zur Safari. Gibt zurück, was erstattet wurde.
+func safari_umbau() -> Dictionary:
+	var tiere: Array = []
+	var fische: Array = []
+	var geld := 0
+	for nummer in gehege.keys():
+		var r: Rect2i = gehege[nummer]["rect"]
+		var e := abreissen(r.position)
+		tiere.append_array(e.get("tiere", []))
+		geld += 300
+	for t in ausbrecher:
+		tiere.append(t["art"])
+	ausbrecher.clear()
+	for nummer in staende.keys():
+		var art: String = staende[nummer]["art"]
+		if TierDaten.bau_daten(art).get("safari", "") != "nein":
+			continue
+		var e := abreissen(staende[nummer]["rect"].position)
+		fische.append_array(e.get("fische", []))
+		geld += int(TierDaten.bau_daten(art)["preis"])
+	# Wege werden zur Jeep-Spur, Graspfade verschwinden
+	for q in pfade.keys():
+		_setze(q, GRAS)
+	pfade.clear()
+	muell.clear()
+	personal.clear()
+	gaeste.clear()
+	berechne_distanz()
+	queue_redraw()
+	return {"tiere": tiere, "fische": fische, "geld": geld}
+
+
+## Ein Jeep fährt ein Stück. false = er hat die Safari verlassen.
+func _jeep_bewegen(gast: Dictionary, delta: float) -> bool:
+	gast["rest"] -= delta
+	if gast["rest"] <= 0.0:
+		gast["geht"] = true
+	gast["blase_zeit"] = maxf(0.0, gast.get("blase_zeit", 0.0) - delta)
+	if gast["blase_zeit"] <= 0.0:
+		gast["blase"] = ""
+	if gast["staunen"] > 0.0:
+		gast["staunen"] -= delta
+		return true
+	gast["langweile"] += delta
+	if gast["langweile"] > 20.0:
+		gast["laune"] -= 0.01 * delta
+		_beschweren(gast, "keine_tiere")
+	gast["laune"] = clampf(gast["laune"], 0.0, 1.0)
+	gast["t"] += delta * GAST_TEMPO * Safari.JEEP_TEMPO
+	gast["schritt"] += delta * 8.0
+	if gast["t"] < 1.0:
+		return true
+	gast["t"] = 0.0
+	if gast["nach"] != gast["von"]:
+		gast["vorher"] = gast["von"]
+	gast["von"] = gast["nach"]
+	if kachel(gast["von"]) != WEG or (gast["geht"] and not erreichbar(gast["von"])):
+		return false
+	_jeep_schaut(gast)
+	var ziel = _naechstes_ziel(gast)
+	if ziel == null:
+		return false
+	gast["nach"] = ziel
+	return true
+
+
+## Die Fahrgäste schauen sich um: Neue Tierarten machen gute Laune, eine Jagd ist aufregend.
+func _jeep_schaut(gast: Dictionary) -> void:
+	var hier := mitte_von(gast["von"])
+	var gesehen: Dictionary = gast["gesehen"]
+	for t in wildtiere:
+		if t["pos"].distance_to(hier) > KACHEL * 3.5:
+			continue
+		gast["langweile"] = 0.0
+		var b := TierDaten.basis(t["art"])
+		if t["beute"] != 0 and not gesehen.has("jagd"):
+			gesehen["jagd"] = true
+			gast["laune"] += 0.12
+			gast["blase"] = "!"
+			gast["blase_zeit"] = 2.5
+			gast["staunen"] = 2.0
+			return
+		if not gesehen.has(b):
+			gesehen[b] = true
+			var gl := wild_glueck(t)
+			if gl < 35:
+				gast["laune"] -= 0.04
+				gast["blase"] = "traurig"
+			else:
+				gast["laune"] += 0.05 + 0.07 * gl / 100.0 + (0.04 if t["jung"] > 0.0 else 0.0)
+				gast["blase"] = ["herz", "stern", "!", "herz"][randi() % 4]
+			gast["blase_zeit"] = 2.0
+			if randf() < 0.6:
+				gast["staunen"] = randf_range(1.2, 2.2)
+			return
+
+
+## Ein Safari-Jeep: kantiger Geländewagen mit Überrollbügel und Fahrgästen.
+func _zeichne_jeep(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
+	var links: bool = richtung.x < -0.1 if absf(richtung.x) > 0.1 else bool(gast.get("links", false))
+	gast["links"] = links
+	var s := -1.0 if links else 1.0
+	var faehrt: bool = gast["staunen"] <= 0.0
+	var wackeln := sin(gast["schritt"] * 3.0) * 1.2 if faehrt else 0.0
+	var o := pos + Vector2(0, 6)
+	# Schatten
+	draw_set_transform(o + Vector2(0, 14), 0.0, Vector2(1.0, 0.3))
+	draw_circle(Vector2.ZERO, 46, Color(0, 0, 0, 0.22))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var p := func(x: float, y: float) -> Vector2: return o + Vector2(x * s, y + wackeln)
+	var lack: Color = gast["farbe"]
+	var dunkel := lack.darkened(0.3)
+	# Fahrgäste (sitzen hinter der Bordwand)
+	var insassen: Array = gast["insassen"]
+	for i in insassen.size():
+		var x := -22.0 + i * 15.0
+		var kopf: Vector2 = p.call(x, -36)
+		draw_rect(Rect2(kopf + Vector2(-6, 4), Vector2(12, 12)), insassen[i][0])
+		draw_circle(kopf, 6.5, insassen[i][1])
+		if i == insassen.size() - 1:
+			draw_rect(Rect2(kopf + Vector2(-8, -7), Vector2(16, 4)), Color(0.75, 0.62, 0.38)) # Safarihut
+			draw_rect(Rect2(kopf + Vector2(-5, -11), Vector2(10, 5)), Color(0.75, 0.62, 0.38))
+	# Karosserie
+	var koerper := PackedVector2Array([p.call(-40, -6), p.call(-40, -26), p.call(14, -26), p.call(22, -18), p.call(40, -16), p.call(40, -6)])
+	draw_colored_polygon(koerper, lack)
+	draw_polyline(koerper + PackedVector2Array([koerper[0]]), dunkel, 2.0)
+	draw_line(p.call(-40, -16), p.call(40, -12), dunkel, 1.5)
+	# Motorhaube und Scheinwerfer
+	draw_circle(p.call(37, -12), 3.0, Color(1.0, 0.95, 0.6))
+	# Windschutzscheibe und Überrollbügel
+	draw_line(p.call(14, -26), p.call(10, -44), Color(0.25, 0.25, 0.28), 3.0)
+	draw_line(p.call(10, -44), p.call(-38, -44), Color(0.25, 0.25, 0.28), 3.0)
+	draw_line(p.call(-38, -44), p.call(-38, -26), Color(0.25, 0.25, 0.28), 3.0)
+	draw_line(p.call(14, -26), p.call(18, -38), Color(0.75, 0.88, 0.95, 0.8), 4.0)
+	# Ersatzrad hinten
+	draw_circle(p.call(-43, -16), 7.0, Color(0.15, 0.15, 0.15))
+	# Räder
+	for x in [-25.0, 25.0]:
+		var rp: Vector2 = p.call(x, -6) - Vector2(0, wackeln)
+		var dreh: float = gast["schritt"] * 2.0 * s
+		draw_circle(rp, 9.0, Color(0.13, 0.13, 0.13))
+		draw_circle(rp, 4.0, Color(0.7, 0.7, 0.72))
+		draw_line(rp, rp + Vector2(cos(dreh), sin(dreh)) * 7.0, Color(0.4, 0.4, 0.4), 2.0)
+	# Staub beim Fahren
+	if faehrt:
+		for i in 3:
+			var t := fmod(gast["schritt"] * 0.4 + i / 3.0, 1.0)
+			draw_circle(p.call(-48 - t * 26, -4 - t * 10), 4.0 + t * 7.0, Color(0.85, 0.75, 0.55, 0.45 * (1.0 - t)))
+	if gast["blase"] != "":
+		var bm := pos + Vector2(0, -78)
+		draw_circle(bm, 15, Color(1, 1, 1, 0.95))
+		if gast["blase"] == "!":
+			draw_string(_schrift, bm + Vector2(-15, 8), "!", HORIZONTAL_ALIGNMENT_CENTER, 30, 22, Color(0.9, 0.2, 0.1))
+		elif gast["blase"] == "herz":
+			_herz(bm, 0.55, Color(1.0, 0.3, 0.45))
+		elif gast["blase"] == "stern":
+			_stern(bm, 10, Color(1.0, 0.8, 0.1))
+		else:
+			Symbole.beduerfnis(self, gast["blase"], bm, 0.9)
+
+
+## Ein Unterschlupf: runde Hütte mit Strohdach, davor ein Schild mit der Tierart.
+func _zeichne_unterschlupf(pr: Rect2, nummer: int, zeit: float) -> void:
+	var m := bild(pr.get_center()) + Vector2(0, 6)
+	draw_set_transform(m + Vector2(0, 10), 0.0, Vector2(1.0, 0.45))
+	draw_circle(Vector2.ZERO, 62, Color(0, 0, 0, 0.18))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	# Lehmwand
+	var wand := Color(0.72, 0.5, 0.32)
+	draw_set_transform(m, 0.0, Vector2(1.0, 0.5))
+	draw_circle(Vector2.ZERO, 50, wand.darkened(0.15))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	draw_rect(Rect2(m + Vector2(-50, -42), Vector2(100, 42)), wand)
+	draw_set_transform(m + Vector2(0, -42), 0.0, Vector2(1.0, 0.5))
+	draw_circle(Vector2.ZERO, 50, wand)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	# Eingang
+	draw_set_transform(m + Vector2(0, -12), 0.0, Vector2(1.0, 1.4))
+	draw_circle(Vector2.ZERO, 14, Color(0.18, 0.11, 0.06))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	draw_rect(Rect2(m + Vector2(-14, -12), Vector2(28, 18)), Color(0.18, 0.11, 0.06))
+	# Strohdach
+	var spitze := m + Vector2(0, -112)
+	var dach := PackedVector2Array([spitze, m + Vector2(64, -38), m + Vector2(0, -24), m + Vector2(-64, -38)])
+	draw_colored_polygon(dach, Color(0.86, 0.72, 0.38))
+	for i in 9:
+		var u := -60.0 + i * 15.0
+		draw_line(spitze, m + Vector2(u, -34 + absf(u) * -0.06), Color(0.68, 0.52, 0.24), 1.5)
+	draw_polyline(PackedVector2Array([m + Vector2(64, -38), m + Vector2(0, -24), m + Vector2(-64, -38)]), Color(0.6, 0.45, 0.2), 3.0)
+	# Schild mit dem Tier
+	var tierart: String = staende[nummer].get("tierart", "")
+	var sp := m + Vector2(56, -6)
+	draw_line(sp, sp + Vector2(0, -34), Color(0.4, 0.27, 0.15), 3.0)
+	draw_circle(sp + Vector2(0, -44), 17, Color(0.95, 0.9, 0.78))
+	draw_arc(sp + Vector2(0, -44), 17, 0, TAU, 20, Color(0.4, 0.27, 0.15), 2.0)
+	if tierart != "":
+		var tg := 0.55 / TierDaten.groesse_von(tierart)
+		TierBilder.zeichne(self, tierart, "stehen", sp + Vector2(0, -50), tg, false)
+	else:
+		draw_string(_schrift, sp + Vector2(-17, -37), "?", HORIZONTAL_ALIGNMENT_CENTER, 34, 20, Color(0.4, 0.27, 0.15))
 
 
 # ---------------------------------------------------------------- Speichern
@@ -2846,6 +3557,8 @@ func als_daten() -> Dictionary:
 			eintrag["becken"] = staende[nummer]["becken"]
 		if staende[nummer].get("kaputt", false):
 			eintrag["kaputt"] = true
+		if staende[nummer].has("tierart"):
+			eintrag["tierart"] = staende[nummer]["tierart"]
 		stand_liste.append(eintrag)
 	var personal_liste := []
 	for f in personal:
@@ -2859,7 +3572,12 @@ func als_daten() -> Dictionary:
 	var boden_liste := []
 	for q in bodenarten:
 		boden_liste.append([idx(q), bodenarten[q]])
-	return {"wege": wege, "pfade": pfad_liste, "boden": boden_liste, "gehege": liste, "baeume": baum_liste, "staende": stand_liste,
+	var wild_liste := []
+	for t in wildtiere:
+		var r: Rect2i = staende[t["heim"]]["rect"] if staende.has(t["heim"]) else Rect2i()
+		wild_liste.append({"art": t["art"], "x": t["pos"].x, "y": t["pos"].y, "heim": [r.position.x, r.position.y],
+			"hunger": t["hunger"], "jung": t["jung"], "baby_uhr": t["baby_uhr"]})
+	return {"safari": wild_liste, "gras": gras, "wege": wege, "pfade": pfad_liste, "boden": boden_liste, "gehege": liste, "baeume": baum_liste, "staende": stand_liste,
 		"personal": personal_liste, "muell": muell_liste, "zufriedenheit": zufriedenheit, "beschwerden": beschwerden}
 
 
@@ -2969,6 +3687,8 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 			staende[nummer]["verdient"] = int(st.get("verdient", 0))
 			if bool(st.get("kaputt", false)):
 				staende[nummer]["kaputt"] = true
+			if art == "unterschlupf" and TierDaten.TIERE.has(str(st.get("tierart", ""))):
+				staende[nummer]["tierart"] = str(st["tierart"])
 			if art == "aquariat" and st.has("becken"):
 				var becken: Array = []
 				for b in st["becken"]:
@@ -2982,6 +3702,25 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 				staende[nummer]["becken"] = becken.slice(0, FischDaten.BECKEN_MAX)
 	_tore_setzen()
 	berechne_distanz()
+	if safari:
+		gras = clampf(float(d.get("gras", 0.8)), 0.0, 1.0)
+		for w in d.get("safari", []):
+			if not (w is Dictionary) or not TierDaten.gueltig(str(w.get("art", ""))):
+				continue
+			var art := TierDaten.mit_geschlecht(str(w["art"]))
+			var heim_xy: Array = w.get("heim", [-1, -1])
+			var heim := stand_bei(Vector2i(int(heim_xy[0]), int(heim_xy[1]))) if heim_xy.size() == 2 else -1
+			if heim < 0 or staende[heim]["art"] != "unterschlupf" or unterschlupf_problem(heim, art) != "":
+				heim = freier_unterschlupf(art)
+			if heim < 0 or not wildtier_einsetzen(heim, art):
+				abgelehnt.append(art)
+				continue
+			var t: Dictionary = wildtiere.back()
+			t["pos"] = _in_savanne(Vector2(float(w.get("x", t["pos"].x)), float(w.get("y", t["pos"].y))))
+			t["ziel"] = t["pos"]
+			t["hunger"] = clampf(float(w.get("hunger", 0.2)), 0.0, 0.95)
+			t["jung"] = clampf(float(w.get("jung", 0.0)), 0.0, Safari.JUNG_DAUER)
+			t["baby_uhr"] = float(w.get("baby_uhr", t["baby_uhr"]))
 	for typ in d.get("personal", []):
 		if PERSONAL.has(str(typ)):
 			personal_einstellen(str(typ))
