@@ -45,6 +45,10 @@ var info_brut_balken: ProgressBar
 var _info_stand := "" # merkt sich, ob sich im Gehege etwas geändert hat
 var karten_fenster: Control
 var karten_raster: GridContainer
+var skills_fenster: Control
+var skills_kopf: Label
+var skills_spalten: HBoxContainer
+var skills_knopf: Button
 var hinweis_label: Label
 var meldung_box: PanelContainer
 var meldung_label: Label
@@ -176,6 +180,7 @@ func _ready() -> void:
 	_baue_meldung()
 	_baue_expedition()
 	_baue_karten()
+	_baue_skills()
 	_baue_markt()
 	_baue_auftraege()
 	var rt := _fenster("Kaputt!")
@@ -432,6 +437,8 @@ func _baue_untere_leiste() -> void:
 	auftraege_knopf = _knopf("Aufträge", func(): _oeffne(auftraege_fenster))
 	reihe.add_child(auftraege_knopf)
 	reihe.add_child(_knopf("Album", func(): _oeffne(album_fenster)))
+	skills_knopf = _knopf("Skills", func(): _oeffne(skills_fenster))
+	reihe.add_child(skills_knopf)
 	reihe.add_child(_knopf("Zoo", func(): _oeffne(zoo_fenster)))
 	var hilfe := _knopf("?", func(): _oeffne(hilfe_fenster))
 	hilfe.custom_minimum_size = Vector2(60, 76)
@@ -443,7 +450,7 @@ func _baue_untere_leiste() -> void:
 	reihe.add_child(hilfe)
 	# Symbole über den Texten
 	var symbole := {"Ansehen": "auge", "Bauen": "hammer", "Karten": "karte", "Expedition": "kompass",
-		"Kiste": "kiste", "Markt": "markt", "Aufträge": "auftrag", "Album": "album", "Zoo": "zoo"}
+		"Kiste": "kiste", "Markt": "markt", "Aufträge": "auftrag", "Album": "album", "Zoo": "zoo", "Skills": "skill"}
 	for kind in reihe.get_children():
 		if kind is Button and symbole.has(kind.text):
 			_symbol_knopf(kind, symbole[kind.text])
@@ -1078,7 +1085,7 @@ func _baue_expedition() -> void:
 	var taeglich := HBoxContainer.new()
 	taeglich.add_theme_constant_override("separation", 16)
 	inhalt.add_child(taeglich)
-	var t_text := _label("Täglicher Lasso-Ritt: gratis, nur sehr seltene und legendäre Tiere! Fängst du keins, darfst du es heute nochmal versuchen.", 20)
+	var t_text := _label("Täglicher Lasso-Ritt: gratis, nur die seltensten Tiere, die du schon finden kannst (mehr mit dem Skillbaum)! Fängst du keins, darfst du es heute nochmal versuchen.", 20)
 	t_text.add_theme_color_override("font_color", Color(0.8, 0.6, 1.0))
 	t_text.custom_minimum_size = Vector2(640, 0)
 	t_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1134,73 +1141,179 @@ func _baue_karten() -> void:
 	var teile := _fenster("Deine Karten")
 	karten_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
-	inhalt.add_child(_label("Jede Karte ist ein eigenes Biom. Tiere leben nur auf der Karte ihres Gebiets.\nVerbinde Karten, indem du einen Weg bis zum Tor baust.", 20))
+	var info := _label("Jede Karte ist ein eigenes Gebiet mit eigenen Tieren. Neue Karten brauchen einen Skill, Aufgaben und Geld.\nVerbinde Karten, indem du einen Weg bis zum Tor baust.", 19)
+	inhalt.add_child(info)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(940, 470)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inhalt.add_child(scroll)
 	karten_raster = GridContainer.new()
-	karten_raster.columns = 2
-	karten_raster.add_theme_constant_override("h_separation", 16)
-	karten_raster.add_theme_constant_override("v_separation", 16)
-	inhalt.add_child(karten_raster)
+	karten_raster.columns = 1
+	karten_raster.add_theme_constant_override("v_separation", 12)
+	scroll.add_child(karten_raster)
 
 
 func karten_neu_fuellen() -> void:
 	for kind in karten_raster.get_children():
 		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
-	# Anordnung wie auf einer Landkarte: oben Eiswelt und Dschungel, unten Bauernhof und Savanne
-	for i in [2, 3, 0, 1]:
+	# Der Reihe nach, so wie man sie im Spiel freischaltet
+	for i in TierDaten.KARTEN.size():
 		var karte: Dictionary = TierDaten.KARTEN[i]
 		var kachel := PanelContainer.new()
 		var stil := StyleBoxFlat.new()
-		stil.bg_color = karte["gras"][0].darkened(0.35)
+		stil.bg_color = karte["gras"][0].darkened(0.45 if i != 2 else 0.6)
 		stil.set_corner_radius_all(12)
 		stil.set_content_margin_all(12)
 		if i == spiel.aktive_karte:
 			stil.border_color = Color(1.0, 0.85, 0.3)
 			stil.set_border_width_all(4)
 		kachel.add_theme_stylebox_override("panel", stil)
-		kachel.custom_minimum_size = Vector2(420, 150)
+		kachel.custom_minimum_size = Vector2(640 if hochformat else 910, 0)
 		karten_raster.add_child(kachel)
+		var zeile := HBoxContainer.new()
+		zeile.add_theme_constant_override("separation", 14)
+		kachel.add_child(zeile)
 		var spalte := VBoxContainer.new()
-		kachel.add_child(spalte)
-		spalte.add_child(_label(karte["name"], 26))
-		var status := ""
+		spalte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		zeile.add_child(spalte)
+		spalte.add_child(_label("%d.  %s" % [i + 1, karte["name"]], 26))
 		var anzahl := 0
 		for nummer in spiel.welten[i].gehege:
 			anzahl += spiel.welten[i].gehege[nummer]["tiere"].size()
 		anzahl += spiel.welten[i].wildtiere.size()
-		if not spiel.freigeschaltet[i]:
-			status = "Gesperrt"
-		elif spiel.karte_verbunden(i):
-			status = "Verbunden  ·  %d Tiere" % anzahl
-		else:
-			status = "Nicht verbunden: Weg zum Tor bauen!  ·  %d Tiere" % anzahl
-		var status_label := _label(status, 18)
-		spalte.add_child(status_label)
 		var index: int = i
 		var b: Button
 		if spiel.freigeschaltet[i]:
+			var status := "Verbunden  ·  %d Tiere" % anzahl if spiel.karte_verbunden(i) else "Nicht verbunden: Weg zum Tor bauen!  ·  %d Tiere" % anzahl
+			spalte.add_child(_label(status, 18))
 			b = _knopf("Hier bin ich" if i == spiel.aktive_karte else "Hingehen", func(): spiel.karte_wechseln(index))
 			b.disabled = i == spiel.aktive_karte
 		else:
-			b = _knopf("Freischalten: %d $" % karte["preis"], func():
+			# Alle Bedingungen mit Häkchen
+			var bedingungen: Array = []
+			var eltern: int = karte["eltern"]
+			if eltern >= 0:
+				bedingungen.append([spiel.freigeschaltet[eltern], "%s freigeschaltet" % TierDaten.KARTEN[eltern]["name"]])
+			bedingungen.append([spiel.level >= int(karte.get("level", 1)), "Zoo-Level %d" % int(karte.get("level", 1))])
+			var skill := Skills.fuer_karte(i)
+			if skill != "":
+				bedingungen.append([Skills.hat(skill), "Skill \"%s\" (unter Skills)" % Skills.daten(skill)["name"]])
+			for a in spiel.karten_aufgaben(i):
+				bedingungen.append([a["stand"] >= a["ziel"], "%s  (%d/%d)" % [a["text"], mini(a["stand"], a["ziel"]), a["ziel"]]])
+			bedingungen.append([spiel.geld >= int(karte["preis"]), "%d $" % karte["preis"]])
+			for bed in bedingungen:
+				var l := _label(("✓  " if bed[0] else "✗  ") + bed[1], 17)
+				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if bed[0] else Color(1.0, 0.72, 0.5))
+				spalte.add_child(l)
+			b = _knopf("Freischalten", func():
 				spiel.karte_freischalten(index)
 				if karten_fenster.visible:
 					karten_neu_fuellen())
-			var eltern: int = karte["eltern"]
-			if not spiel.freigeschaltet[eltern]:
-				b.text = "Erst %s freischalten" % TierDaten.KARTEN[eltern]["name"]
-				b.disabled = true
-			elif spiel.level < int(karte.get("level", 1)):
-				b.text = "Ab Zoo-Level %d" % karte["level"]
-				b.disabled = true
-			elif spiel.geld < karte["preis"]:
-				b.disabled = true
-		b.custom_minimum_size = Vector2(0, 56)
-		spalte.add_child(b)
+			b.disabled = not spiel.karte_fehlt(i).is_empty() or spiel.geld < int(karte["preis"])
+		b.custom_minimum_size = Vector2(200, 60)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		zeile.add_child(b)
 
 
 func zeige_karten() -> void:
 	_oeffne(karten_fenster)
+
+
+# ---------------------------------------------------------------- Skillbaum
+
+func _baue_skills() -> void:
+	var teile := _fenster("Skillbaum")
+	skills_fenster = teile[0]
+	var inhalt: VBoxContainer = teile[1]
+	skills_kopf = _label("", 21)
+	skills_kopf.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
+	inhalt.add_child(skills_kopf)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(1130, 470)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inhalt.add_child(scroll)
+	skills_spalten = HBoxContainer.new()
+	skills_spalten.add_theme_constant_override("separation", 14)
+	scroll.add_child(skills_spalten)
+
+
+func skills_neu_fuellen() -> void:
+	skills_kopf.text = "Skillpunkte: %d   ·   5-Sterne-Bewertungen bis zum nächsten Punkt: %d von %d" % [
+		spiel.skillpunkte, spiel.fuenf_sterne % Skills.FUENF_STERNE_PRO_PUNKT, Skills.FUENF_STERNE_PRO_PUNKT]
+	for kind in skills_spalten.get_children():
+		kind.get_parent().remove_child(kind)
+		kind.queue_free()
+	for zweig in Skills.ZWEIGE:
+		var spalte := VBoxContainer.new()
+		spalte.custom_minimum_size = Vector2(365, 0)
+		spalte.add_theme_constant_override("separation", 8)
+		skills_spalten.add_child(spalte)
+		var titel := _label(zweig["name"], 26)
+		titel.add_theme_color_override("font_color", zweig["farbe"])
+		spalte.add_child(titel)
+		var unter := _label(zweig["text"], 16)
+		unter.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		spalte.add_child(unter)
+		for sk in Skills.LISTE:
+			if sk["zweig"] == zweig["id"]:
+				spalte.add_child(_skill_karte(sk, zweig["farbe"]))
+
+
+func _skill_karte(sk: Dictionary, farbe: Color) -> Control:
+	var id: String = sk["id"]
+	var gelernt := Skills.hat(id)
+	var grund := Skills.grund(id, spiel.skillpunkte)
+	var karte := PanelContainer.new()
+	var stil := StyleBoxFlat.new()
+	stil.bg_color = farbe.darkened(0.55) if gelernt else Color(0.14, 0.2, 0.16)
+	stil.border_color = farbe if gelernt or grund == "" else Color(0.3, 0.35, 0.32)
+	stil.set_border_width_all(3)
+	stil.set_corner_radius_all(10)
+	stil.set_content_margin_all(8)
+	karte.add_theme_stylebox_override("panel", stil)
+	var zeile := HBoxContainer.new()
+	zeile.add_theme_constant_override("separation", 8)
+	karte.add_child(zeile)
+	var bild := Control.new()
+	bild.custom_minimum_size = Vector2(46, 46)
+	bild.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	bild.draw.connect(func():
+		bild.draw_circle(Vector2(23, 23), 22, farbe if gelernt else Color(0.25, 0.3, 0.27))
+		Symbole.zeichne(bild, sk["symbol"], Vector2(23, 24), 0.85, Color.WHITE))
+	zeile.add_child(bild)
+	var rechts := VBoxContainer.new()
+	rechts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rechts.add_theme_constant_override("separation", 2)
+	zeile.add_child(rechts)
+	var name := _label("%s  (%d)" % [sk["name"], sk["kosten"]], 19)
+	name.add_theme_color_override("font_color", Color(1, 1, 1) if gelernt or grund == "" else Color(0.75, 0.78, 0.75))
+	rechts.add_child(name)
+	var text := _label(sk["text"], 15)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 280
+	rechts.add_child(text)
+	if gelernt:
+		var ok := _label("Gelernt", 17)
+		ok.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
+		rechts.add_child(ok)
+	elif grund == "":
+		var b := _knopf("Lernen", func():
+			var fehler: String = spiel.skill_lernen(id)
+			if fehler != "":
+				meldung(fehler)
+			else:
+				meldung("Neuer Skill: %s!" % sk["name"], 3.0)
+				konfetti()
+			skills_neu_fuellen())
+		b.custom_minimum_size = Vector2(0, 46)
+		rechts.add_child(b)
+	else:
+		var g := _label(grund, 15)
+		g.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45))
+		rechts.add_child(g)
+	return karte
 
 
 # ---------------------------------------------------------------- Zoo-Verwaltung
@@ -1553,6 +1666,16 @@ func zeige_pruefer(e: Dictionary) -> void:
 	var ll := _label(lohn, 21)
 	ll.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if e["geld"] >= 0 else Color(1.0, 0.5, 0.45))
 	pruefer_inhalt.add_child(ll)
+	# Fortschritt zum nächsten Skillpunkt
+	var sp_text := ""
+	if e.get("skillpunkt", false):
+		sp_text = "Du bekommst 1 Skillpunkt! Lerne damit etwas Neues unter \"Skills\"."
+	elif e.has("fuenf_sterne"):
+		sp_text = "5-Sterne-Bewertungen bis zum nächsten Skillpunkt: %d von %d" % [e["fuenf_sterne"], Skills.FUENF_STERNE_PRO_PUNKT]
+	if sp_text != "":
+		var sl := _label(sp_text, 20)
+		sl.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
+		pruefer_inhalt.add_child(sl)
 	_oeffne(pruefer_fenster)
 
 
@@ -2523,6 +2646,10 @@ func aktualisieren() -> void:
 	else:
 		level_label.text = "Level %d  (%d %%)" % [spiel.level, floori(100.0 * spiel.xp / TierDaten.xp_fuer_level(spiel.level))]
 	sterne_bild.queue_redraw()
+	var skill_bild: Control = skills_knopf.get_meta("symbol_bild")
+	if skill_bild.get_meta("zahl") != spiel.skillpunkte:
+		skill_bild.set_meta("zahl", spiel.skillpunkte)
+		skill_bild.queue_redraw()
 	var fertig: int = spiel.auftraege_fertig()
 	var auftrag_bild: Control = auftraege_knopf.get_meta("symbol_bild")
 	if auftrag_bild.get_meta("zahl") != fertig:
@@ -2569,6 +2696,8 @@ func aktualisieren() -> void:
 		netz_schalter.text = "Netz mitnehmen (%d)" % spiel.netze
 		for stufe in 4:
 			tier_koeder_knoepfe[stufe].text = "%s-Köder\n%d $  (hast %d)" % [TierDaten.SELTENHEIT_NAMEN[stufe], spiel.TIER_KOEDER_PREIS[stufe], spiel.tier_koeder[stufe]]
+			if stufe > TierDaten.hoechste_stufe():
+				tier_koeder_knoepfe[stufe].text = "%s-Köder\nSkill nötig" % TierDaten.SELTENHEIT_NAMEN[stufe]
 		for i in koeder_wahl_knoepfe.size():
 			var wahl := i - 1
 			var b := koeder_wahl_knoepfe[i]
@@ -2594,6 +2723,8 @@ func _oeffne(f: Control) -> void:
 		markt_neu_fuellen()
 	elif f == karten_fenster:
 		karten_neu_fuellen()
+	elif f == skills_fenster:
+		skills_neu_fuellen()
 	elif f == album_fenster:
 		album_neu_fuellen()
 	elif f == zoo_fenster:
@@ -3492,10 +3623,9 @@ func _bildschirm_geaendert() -> void:
 	var basis := Vector2i(720, 1280) if hoch else Vector2i(1280, 720)
 	if get_tree().root.content_scale_size != basis:
 		get_tree().root.content_scale_size = basis
-	if hoch == hochformat and karten_raster.columns == (1 if hoch else 2):
+	if hoch == hochformat and album_spalten == (3 if hoch else 5):
 		return
 	hochformat = hoch
-	karten_raster.columns = 1 if hoch else 2
 	album_spalten = 3 if hoch else 5
 	aq_raster.columns = 2 if hoch else 3
 	for r in bau_reiter.values():

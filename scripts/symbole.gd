@@ -81,6 +81,45 @@ static func zeichne(z: CanvasItem, symbol: String, m: Vector2, g: float, farbe: 
 			z.draw_circle(m + Vector2(-6.5, -2) * g, 3.5 * g, Color(0.95, 0.65, 0.25))
 			z.draw_circle(m + Vector2(6.5, 2) * g, 3.5 * g, Color(0.4, 0.7, 0.95))
 			z.draw_line(m + Vector2(0, -12) * g, m + Vector2(0, 12) * g, Color(0.5, 0.2, 0.15), 2)
+		"stern":
+			var punkte := PackedVector2Array()
+			for i in 10:
+				var w := -PI / 2 + TAU * i / 10.0
+				punkte.append(m + Vector2(cos(w), sin(w)) * (15.0 if i % 2 == 0 else 6.5) * g)
+			z.draw_colored_polygon(punkte, Color(1.0, 0.8, 0.2))
+			z.draw_polyline(punkte + PackedVector2Array([punkte[0]]), Color(0.7, 0.45, 0.05), 1.5)
+		"skill":
+			# Ein kleiner Baum aus Kreisen, die mit Linien verbunden sind
+			var wurzel := m + Vector2(0, 12) * g
+			var mitte := m + Vector2(0, 0) * g
+			var links := m + Vector2(-11, -11) * g
+			var rechts := m + Vector2(11, -11) * g
+			var oben := m + Vector2(0, -14) * g
+			for paar in [[wurzel, mitte], [mitte, links], [mitte, rechts], [mitte, oben]]:
+				z.draw_line(paar[0], paar[1], farbe, 2.5)
+			for p in [wurzel, mitte]:
+				z.draw_circle(p, 4.5 * g, farbe)
+			z.draw_circle(links, 4.5 * g, Color(0.95, 0.62, 0.2))
+			z.draw_circle(oben, 4.5 * g, Color(0.35, 0.65, 0.95))
+			z.draw_circle(rechts, 4.5 * g, Color(0.45, 0.8, 0.35))
+		"pfote":
+			z.draw_circle(m + Vector2(0, 5) * g, 8 * g, farbe)
+			for p in [Vector2(-9, -5), Vector2(-3, -11), Vector2(3, -11), Vector2(9, -5)]:
+				z.draw_circle(m + p * g, 3.8 * g, farbe)
+		"kolben":
+			# Forschung: ein Glaskolben mit blauer Flüssigkeit
+			z.draw_rect(Rect2(m + Vector2(-3.5, -15) * g, Vector2(7, 10) * g), farbe)
+			z.draw_colored_polygon(PackedVector2Array([m + Vector2(-3.5, -6) * g, m + Vector2(3.5, -6) * g,
+				m + Vector2(13, 12) * g, m + Vector2(-13, 12) * g]), farbe)
+			z.draw_colored_polygon(PackedVector2Array([m + Vector2(-7, 1) * g, m + Vector2(7, 1) * g,
+				m + Vector2(11, 10) * g, m + Vector2(-11, 10) * g]), Color(0.3, 0.6, 0.95))
+			z.draw_circle(m + Vector2(-2, 5) * g, 1.6 * g, Color(1, 1, 1, 0.8))
+		"blume":
+			for i in 5:
+				var w := TAU * i / 5.0
+				z.draw_circle(m + Vector2(cos(w), sin(w)) * 7 * g + Vector2(0, -3) * g, 5 * g, Color(1.0, 0.5, 0.65))
+			z.draw_circle(m + Vector2(0, -3) * g, 4 * g, Color(1.0, 0.82, 0.25))
+			z.draw_line(m + Vector2(0, 4) * g, m + Vector2(0, 15) * g, Color(0.3, 0.65, 0.3), 2.5)
 
 
 ## Kleine Bilder für Bedürfnisse (Tiere und Gäste), etwa 24 Pixel groß.

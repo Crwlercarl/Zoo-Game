@@ -89,14 +89,17 @@ const KARTEN := [
 		"gras": [Color(0.42, 0.68, 0.33), Color(0.39, 0.64, 0.31)], "aussen": Color(0.25, 0.45, 0.22),
 		"gehege": Color(0.5, 0.72, 0.35), "baum": [Color(0.16, 0.42, 0.18), Color(0.22, 0.52, 0.22)], "baum_form": 0},
 	{"name": "Savanne", "preis": 2500, "level": 4, "eltern": 0,
+		"aufgaben": [["arten", 0, 3], ["glueck", 0, 3]],
 		"eingang": Vector2i(0, 10), "tore": {Vector2i(15, 0): 3},
 		"gras": [Color(0.8, 0.72, 0.42), Color(0.77, 0.69, 0.4)], "aussen": Color(0.55, 0.47, 0.25),
 		"gehege": Color(0.88, 0.78, 0.48), "baum": [Color(0.38, 0.5, 0.2), Color(0.45, 0.58, 0.24)], "baum_form": 1},
 	{"name": "Eiswelt", "preis": 6000, "level": 7, "eltern": 0,
+		"aufgaben": [["arten", 0, 5], ["arten", 1, 3], ["oeko", 1, 70]],
 		"eingang": Vector2i(15, 21), "tore": {},
 		"gras": [Color(0.9, 0.94, 0.98), Color(0.86, 0.91, 0.96)], "aussen": Color(0.6, 0.7, 0.8),
 		"gehege": Color(0.75, 0.87, 0.95), "baum": [Color(0.2, 0.38, 0.32), Color(0.95, 0.97, 1.0)], "baum_form": 2},
 	{"name": "Dschungel", "preis": 12000, "level": 10, "eltern": 1,
+		"aufgaben": [["arten", 2, 4], ["glueck", 2, 3], ["arten", -1, 12]],
 		"eingang": Vector2i(15, 21), "tore": {},
 		"gras": [Color(0.22, 0.5, 0.25), Color(0.2, 0.46, 0.23)], "aussen": Color(0.1, 0.28, 0.12),
 		"gehege": Color(0.3, 0.58, 0.3), "baum": [Color(0.08, 0.32, 0.12), Color(0.15, 0.45, 0.15)], "baum_form": 3},
@@ -168,7 +171,7 @@ const DEKO_MAX := 30
 # ---------------------------------------------------------------- Zoo-Level
 const MAX_LEVEL := 20
 const EREIGNIS_LEVEL := 3 # ab hier gibt es Überraschungen (kranke Tiere, Ausbrüche, Sturm) und den Tierarzt
-const PRUEFER_LEVEL := 5 # ab hier kommt der Zoo-Prüfer
+const PRUEFER_LEVEL := 3 # ab hier kommt der Zoo-Prüfer
 const FANG_XP := [10, 25, 60, 150]
 
 
@@ -288,8 +291,11 @@ static func name_von(art: String) -> String:
 
 
 ## Was ein Tier am Tag frisst (in $).
+## Futterkosten pro Tag: seltene und große Tiere fressen mehr (und teurer).
 static func futter_pro_tag(art: String) -> int:
-	return roundi(FUTTER_TAG[seltenheit_von(art)] * FUTTER_VARIANTE.get(variante(art), 1.0))
+	var groesse: float = TIERE[basis(art)]["groesse"]
+	var rabatt := 0.75 if Skills.hat("futter") else 1.0
+	return roundi(FUTTER_TAG[seltenheit_von(art)] * (0.6 + 0.5 * groesse) * FUTTER_VARIANTE.get(variante(art), 1.0) * rabatt)
 
 
 static func seltenheit_von(art: String) -> int:
@@ -300,26 +306,47 @@ static func preis_von(art: String) -> int:
 	return SELTENHEIT_PREIS[seltenheit_von(art)] * VARIANTE_FAKTOR[variante(art)]
 
 
+## Mit dem Skill "Zucht-Profi" geht alles schneller.
+static func zucht_faktor() -> float:
+	return 0.7 if Skills.hat("zucht") else 1.0
+
+
 static func paarung_zeit(art: String) -> float:
-	return PAARUNG_ZEIT[seltenheit_von(art)]
+	return PAARUNG_ZEIT[seltenheit_von(art)] * zucht_faktor()
 
 
 static func trag_zeit(art: String) -> float:
-	return TRAG_ZEIT[seltenheit_von(art)]
+	return TRAG_ZEIT[seltenheit_von(art)] * zucht_faktor()
 
 
 static func aufzucht_zeit(art: String) -> float:
-	return AUFZUCHT_ZEIT[seltenheit_von(art)]
+	return AUFZUCHT_ZEIT[seltenheit_von(art)] * zucht_faktor()
 
 
 ## Wie viele Babys? Meistens 1, manchmal Zwillinge, selten Drillinge.
 static func wurf_groesse() -> int:
 	var wurf := randi() % 100
-	if wurf < DRILLINGE:
+	var mehr := 2 if Skills.hat("zucht") else 1
+	if wurf < DRILLINGE * mehr:
 		return 3
-	if wurf < DRILLINGE + ZWILLINGE:
+	if wurf < (DRILLINGE + ZWILLINGE) * mehr:
 		return 2
 	return 1
+
+
+## Bis zu welcher Seltenheit Tiere bei Expeditionen auftauchen (hängt vom Skillbaum ab).
+## 1 = Selten, 2 = Sehr selten (Spurenleser), 3 = Legendär (Legenden-Jäger)
+static func hoechste_stufe() -> int:
+	if Skills.hat("legenden"):
+		return 3
+	if Skills.hat("spurenleser"):
+		return 2
+	return 1
+
+
+## Wie oft ein Tier schimmert (1 von so vielen), mit Glitzer-Glück doppelt so oft.
+static func schimmer_chance() -> int:
+	return SCHIMMER_CHANCE / 2 if Skills.hat("schimmer") else SCHIMMER_CHANCE
 
 
 static func wert_von(art: String) -> int:
@@ -337,7 +364,9 @@ static func zufallstier(gebiet_index: int, bonus := 1.0, min_stufe := 0, schimme
 	var gewichte: Array = []
 	var summe := 0.0
 	for i in SELTENHEIT_GEWICHT.size():
-		var w: float = 0.0 if i < min_stufe else float(SELTENHEIT_GEWICHT[i]) * (bonus if i > 0 else 1.0)
+		var w: float = 0.0 if i < min_stufe or i > hoechste_stufe() else float(SELTENHEIT_GEWICHT[i]) * (bonus if i > 0 else 1.0)
+		if i == 1 and Skills.hat("fallen"):
+			w *= 2.0
 		gewichte.append(w)
 		summe += w
 	var wurf := randf() * summe
@@ -351,6 +380,10 @@ static func zufallstier(gebiet_index: int, bonus := 1.0, min_stufe := 0, schimme
 	for art in liste:
 		if seltenheit_von(art) == stufe:
 			passend.append(art)
+	if passend.is_empty():
+		for art in liste:
+			if seltenheit_von(art) <= hoechste_stufe():
+				passend.append(art)
 	var ergebnis: String = liste[randi() % liste.size()] if passend.is_empty() else passend[randi() % passend.size()]
 	if randi() % schimmer_chance == 0:
 		ergebnis += "*s"

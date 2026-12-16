@@ -411,11 +411,17 @@ func _tier_setzen() -> void:
 	var bonus := 1.0 + strecke / 400.0
 	var gewichte: Array = []
 	var summe := 0.0
+	# Seltenere Tiere gibt es erst mit dem Skillbaum (Spurenleser, Legenden-Jäger)
+	var hoechste := TierDaten.hoechste_stufe()
 	for i in TierDaten.SELTENHEIT_GEWICHT.size():
 		var w: float = float(TierDaten.SELTENHEIT_GEWICHT[i]) * pow(bonus, i)
 		if i == koeder_stufe:
 			w *= 4.0 # Köder: diese Seltenheit taucht viel öfter auf
-		if taeglich and i < 2:
+		if i == 1 and Skills.hat("fallen"):
+			w *= 2.0
+		if taeglich and i < mini(2, hoechste):
+			w = 0.0
+		if i > hoechste:
 			w = 0.0
 		gewichte.append(w)
 		summe += w
@@ -432,12 +438,16 @@ func _tier_setzen() -> void:
 			passend.append(art)
 	if passend.is_empty() and taeglich:
 		for art in liste:
-			if TierDaten.seltenheit_von(art) >= 2:
+			if TierDaten.seltenheit_von(art) >= mini(2, hoechste) and TierDaten.seltenheit_von(art) <= hoechste:
+				passend.append(art)
+	if passend.is_empty():
+		for art in liste:
+			if TierDaten.seltenheit_von(art) <= hoechste:
 				passend.append(art)
 	if passend.is_empty():
 		passend = liste
 	var art: String = passend[randi() % passend.size()]
-	if randi() % TierDaten.SCHIMMER_CHANCE == 0:
+	if randi() % TierDaten.schimmer_chance() == 0:
 		art += "*s"
 	art = TierDaten.mit_geschlecht(art)
 	var x := float(SPUREN[randi() % 3])

@@ -984,6 +984,10 @@ func glueck(nummer: int) -> int:
 	for k in BEDUERFNIS_GEWICHT:
 		punkte += float(b[k]) * BEDUERFNIS_GEWICHT[k]
 	punkte += deko_bei(nummer) / 3.0
+	if Skills.hat("pflege"):
+		punkte += 8.0
+	if Skills.hat("tierfreund"):
+		punkte += 12.0
 	if kranke_im_gehege(nummer) > 0:
 		punkte -= 25.0 # kranke Tiere sind unglücklich
 	return clampi(roundi(punkte), 0, 100)
@@ -1226,7 +1230,8 @@ func _tiere_bewegen(delta: float) -> void:
 		# Futter wird langsam aufgegessen
 		if not gehege[nummer]["tiere"].is_empty():
 			var tempo: float = spiel.tempo_faktor() if spiel else 1.0
-			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta * tempo / TierDaten.FUTTER_DAUER)
+			var satt := TierDaten.FUTTER_DAUER * (1.3 if Skills.hat("futter") else 1.0)
+			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta * tempo / satt)
 			gehege[nummer]["mist"] = min(1.0, gehege[nummer]["mist"] + gehege[nummer]["tiere"].size() * delta * tempo / MIST_DAUER)
 		# Glückliche Tiere zeigen ab und zu ein Herzchen
 		var tiere: Array = gehege[nummer]["tiere"]
@@ -1325,8 +1330,9 @@ func _gaeste_bewegen(delta: float) -> void:
 			gast["geht"] = true
 		# Bedürfnisse wachsen (nicht beim Zoo-Prüfer, der ist beschäftigt)
 		var zeigt := ""
+		var service := 0.75 if Skills.hat("service") else 1.0
 		for k in ([] if gast.get("pruefer", false) else BEDARF_TEMPO.keys()):
-			gast[k] = min(1.0, gast[k] + BEDARF_TEMPO[k] * delta * tempo)
+			gast[k] = min(1.0, gast[k] + BEDARF_TEMPO[k] * delta * tempo * service)
 			if gast[k] > 0.85:
 				zeigt = BEDARF_BILD[k]
 				if gast[k] >= 1.0:
@@ -1482,6 +1488,8 @@ func _gast_auf_kachel(gast: Dictionary) -> void:
 
 func _kaufen(gast: Dictionary, art: String, p: Vector2i) -> void:
 	var preis: int = spiel.preis(art)
+	if Skills.hat("marktforschung"):
+		preis = roundi(preis * 1.25) # Marktforschung: die Stände verkaufen geschickter
 	spiel.gast_zahlt(preis, "imbiss" if art == "essen" else "souvenir")
 	gast["laune"] += 0.05
 	var nummer := _stand_an(art, p)

@@ -33,6 +33,7 @@ var kiste: Array = [] # gefangene Tiere, die noch kein Gehege haben
 var entdeckt := {} # alle Arten, die man schon einmal gefangen hat
 var gaeste_gesamt := 0
 var _brut_erstattung := "" # Meldung, wenn eine alte Brutstation umgebaut wurde
+var _brut_erstattung_extra := "" # weitere Meldung für alte Spielstände (z.B. Skillbaum)
 # Expeditionen
 var serie := 0 # Fänge in Folge
 var koeder := 0
@@ -43,6 +44,9 @@ var koeder_wahl := -1 # welcher Tier-Köder beim nächsten Ritt benutzt wird (-1
 var netz_an := true
 var taeglich_datum := "" # an welchem Tag die tägliche Expedition geschafft wurde
 var album_belohnt: Array = [false, false, false, false]
+# Skillbaum: Punkte gibt es für 5-Sterne-Bewertungen vom Prüfer
+var skillpunkte := Skills.START_PUNKTE
+var fuenf_sterne := 0 # wie oft der Prüfer schon 5 Sterne gegeben hat
 # Zoo-Level und Aufträge
 var xp := 0 # Erfahrung im aktuellen Level
 var level := 1
@@ -136,6 +140,9 @@ func _neu_anlegen() -> void:
 	koeder_wahl = -1
 	taeglich_datum = ""
 	album_belohnt = [false, false, false, false]
+	skillpunkte = Skills.START_PUNKTE
+	fuenf_sterne = 0
+	Skills.gelernt = {}
 	for i in welten.size():
 		freigeschaltet[i] = i == 0
 		welten[i].neue_karte(i)
@@ -179,6 +186,8 @@ func _process(delta: float) -> void:
 		_gast_timer_je_karte[i] += delta
 		# Zufriedene Gäste erzählen es weiter, ein teurer Eintritt schreckt ab
 		beliebtheit *= (0.5 + welten[i].zufriedenheit / 100.0) * eintritt_faktor()
+		if Skills.hat("werbung"):
+			beliebtheit *= 1.2
 		var abstand: float = max(0.3, 40.0 / max(beliebtheit, 0.01))
 		if welten[i].safari:
 			abstand *= 2.5 # in einem Jeep sitzen mehrere Gäste
@@ -410,16 +419,69 @@ func karte_wechseln(i: int, merken := true) -> void:
 	ui.schliesse_fenster()
 
 
+## Die Aufgaben, die man für eine neue Karte schaffen muss: je {"text", "stand", "ziel"}.
+func karten_aufgaben(i: int) -> Array:
+	var liste: Array = []
+	for a in TierDaten.KARTEN[i].get("aufgaben", []):
+		var typ: String = a[0]
+		var k: int = a[1]
+		var ziel: int = a[2]
+		var wo: String = "im ganzen Zoo" if k < 0 else "auf der Karte " + TierDaten.KARTEN[k]["name"]
+		var text := ""
+		var stand := 0
+		match typ:
+			"arten":
+				text = "%d Tierarten %s" % [ziel, wo]
+				var arten := {}
+				for n in (range(welten.size()) if k < 0 else [k]):
+					if not freigeschaltet[n]:
+						continue
+					for nummer in welten[n].gehege:
+						for t in welten[n].gehege[nummer]["tiere"]:
+							arten[TierDaten.basis(t["art"])] = true
+					for t in welten[n].wildtiere:
+						arten[TierDaten.basis(t["art"])] = true
+				stand = arten.size()
+			"glueck":
+				text = "%d Gehege mit glücklichen Tieren (ab 70 %%) %s" % [ziel, wo]
+				if freigeschaltet[k]:
+					for nummer in welten[k].gehege:
+						if not welten[k].gehege[nummer]["tiere"].is_empty() and welten[k].glueck(nummer) >= 70:
+							stand += 1
+			"oeko":
+				text = "Ökosystem der Safari mindestens %d" % ziel
+				if freigeschaltet[k] and welten[k].hat_tiere():
+					stand = int(welten[k].oeko_bericht()["wert"])
+		liste.append({"text": text, "stand": stand, "ziel": ziel})
+	return liste
+
+
+## Was zum Freischalten einer Karte noch fehlt (leere Liste = alles erfüllt, nur das Geld zählt noch).
+func karte_fehlt(i: int) -> Array:
+	var fehlt: Array = []
+	var karte: Dictionary = TierDaten.KARTEN[i]
+	var eltern: int = karte["eltern"]
+	if eltern >= 0 and not freigeschaltet[eltern]:
+		fehlt.append("Erst %s freischalten" % TierDaten.KARTEN[eltern]["name"])
+	if level < int(karte.get("level", 1)):
+		fehlt.append("Zoo-Level %d" % karte["level"])
+	var skill := Skills.fuer_karte(i)
+	if skill != "" and not Skills.hat(skill):
+		fehlt.append("Skill \"%s\"" % Skills.daten(skill)["name"])
+	for a in karten_aufgaben(i):
+		if a["stand"] < a["ziel"]:
+			fehlt.append(a["text"])
+	return fehlt
+
+
 func karte_freischalten(i: int) -> void:
 	if freigeschaltet[i]:
 		karte_wechseln(i)
 		return
 	var eltern: int = TierDaten.KARTEN[i]["eltern"]
-	if not freigeschaltet[eltern]:
-		ui.meldung("Schalte zuerst %s frei." % TierDaten.KARTEN[eltern]["name"])
-		return
-	if level < int(TierDaten.KARTEN[i].get("level", 1)):
-		ui.meldung("%s gibt es ab Zoo-Level %d." % [TierDaten.KARTEN[i]["name"], TierDaten.KARTEN[i]["level"]])
+	var fehlt := karte_fehlt(i)
+	if not fehlt.is_empty():
+		ui.meldung("Für %s fehlt noch:\n%s" % [TierDaten.KARTEN[i]["name"], "\n".join(fehlt)], 5.0)
 		return
 	var preis: int = TierDaten.KARTEN[i]["preis"]
 	if geld < preis:
@@ -602,7 +664,8 @@ func fairer_preis(art: String) -> float:
 			var a: String = welten[i].gehege_art(nummer)
 			if a != "":
 				arten[a] = true
-	return 5.0 + sterne() * 2.0 + min(15.0, arten.size() * 1.0) + (5.0 if hat_aquariat() else 0.0)
+	var fair: float = 5.0 + sterne() * 2.0 + min(15.0, arten.size() * 1.0) + (5.0 if hat_aquariat() else 0.0)
+	return fair * (1.3 if Skills.hat("vip") else 1.0)
 
 
 func preis_verhaeltnis(art: String) -> float:
@@ -629,7 +692,7 @@ func preis_meinung(art: String) -> String:
 
 func gast_start_laune(w = null) -> float:
 	var r := preis_verhaeltnis("eintritt")
-	var laune: float = 0.8 - max(0.0, r - 1.0) * 0.4 + (0.08 if r < 0.7 else 0.0)
+	var laune: float = 0.8 - max(0.0, r - 1.0) * 0.4 + (0.08 if r < 0.7 else 0.0) + (0.05 if Skills.hat("service") else 0.0)
 	if w != null:
 		var malus := anspruch_malus(w)
 		for k in malus:
@@ -949,12 +1012,14 @@ func _zufalls_ereignis() -> void:
 	var wurf := randf()
 	if wurf < 0.2:
 		_sturm()
-	elif wurf < 0.55 and not ungluecklich.is_empty():
+	elif wurf < 0.55 and not ungluecklich.is_empty() and not (Skills.hat("tierarzt") and randf() < 0.5):
 		var wahl: Array = ungluecklich[randi() % ungluecklich.size()]
 		var art: String = welten[wahl[0]].ausbrechen(wahl[1])
 		if art != "":
 			var name: String = TierDaten.TIERE[TierDaten.basis(art)]["name"]
 			ui.meldung("Achtung! %s ist ausgebüxt (%s)!\nTippe schnell auf das Tier, um es einzufangen.\nUnglückliche Tiere büxen leichter aus." % [name, TierDaten.KARTEN[wahl[0]]["name"]], 6.0)
+	elif Skills.hat("tierarzt") and randf() < 0.5:
+		return # Tierarzt-Wissen: Krankheiten kommen nur halb so oft
 	else:
 		var summe := 0.0
 		for e in krank_gewicht:
@@ -991,6 +1056,17 @@ const PRUEFER_DAUER := 45.0 # so lange schaut sich der Prüfer um
 
 
 ## Der Prüfer meldet sich an und kommt nach "in" Sekunden.
+## Einen Skill lernen. Gibt "" zurück oder den Grund, warum es nicht geht.
+func skill_lernen(id: String) -> String:
+	var grund := Skills.grund(id, skillpunkte)
+	if grund != "":
+		return grund
+	skillpunkte -= int(Skills.daten(id)["kosten"])
+	Skills.gelernt[id] = true
+	speichern()
+	return ""
+
+
 func pruefer_ankuendigen(in_sek: float) -> void:
 	pruefer = {"phase": "angekuendigt", "rest": in_sek}
 	ui.meldung("Der Zoo-Prüfer hat sich angemeldet! Er kommt in etwa %d Minuten.\nMach deinen Zoo schön: glückliche, gesunde Tiere, saubere Wege, zufriedene Gäste." % maxi(1, roundi(in_sek / 60.0)), 7.0)
@@ -1002,8 +1078,8 @@ func pruefer_einladen_grund() -> String:
 		return "Der Zoo-Prüfer kommt ab Zoo-Level %d." % TierDaten.PRUEFER_LEVEL
 	if not pruefer.is_empty():
 		return "Der Prüfer ist schon angemeldet."
-	if _pruefer_pause > TAG_DAUER * 0.9:
-		return "Der Prüfer war gerade erst da. In %d Minuten kannst du ihn wieder einladen." % ceili((_pruefer_pause - TAG_DAUER * 0.9) / 60.0)
+	if _pruefer_pause > TAG_DAUER * 0.6:
+		return "Der Prüfer war gerade erst da. In %d Minuten kannst du ihn wieder einladen." % ceili((_pruefer_pause - TAG_DAUER * 0.6) / 60.0)
 	return ""
 
 
@@ -1047,8 +1123,14 @@ func _pruefer_schritt(delta: float) -> void:
 		for w in welten:
 			w.pruefer_geht()
 		pruefer = {}
-		_pruefer_pause = TAG_DAUER * randf_range(1.5, 2.2)
+		_pruefer_pause = TAG_DAUER * randf_range(1.0, 1.4)
 		var ergebnis := pruefer_bewerten()
+		if int(ergebnis["sterne"]) == 5:
+			fuenf_sterne += 1
+			if fuenf_sterne % Skills.FUENF_STERNE_PRO_PUNKT == 0:
+				skillpunkte += 1
+				ergebnis["skillpunkt"] = true
+		ergebnis["fuenf_sterne"] = fuenf_sterne % Skills.FUENF_STERNE_PRO_PUNKT
 		pruefer_letzte = ergebnis
 		pruefer_bestes = maxi(pruefer_bestes, int(ergebnis["sterne"]))
 		if ergebnis["geld"] != 0:
@@ -1607,6 +1689,9 @@ func netz_kaufen() -> void:
 
 
 func tier_koeder_kaufen(stufe: int) -> void:
+	if stufe > TierDaten.hoechste_stufe():
+		ui.meldung("%s Tiere findest du erst mit dem Skill \"%s\"." % [TierDaten.SELTENHEIT_NAMEN[stufe], "Spurenleser" if stufe == 2 else "Legenden-Jäger"])
+		return
 	var preis: int = TIER_KOEDER_PREIS[stufe]
 	if geld < preis:
 		ui.meldung("Dieser Köder kostet %d $." % preis)
@@ -1693,12 +1778,12 @@ func _alte_expedition_starten(gebiet: int) -> void:
 		return
 	geld -= kosten
 	var bonus := serien_bonus()
-	var schimmer := TierDaten.SCHIMMER_CHANCE
+	var schimmer := TierDaten.schimmer_chance()
 	var mit_koeder := koeder_an and koeder > 0
 	if mit_koeder:
 		koeder -= 1
 		bonus *= 2.0
-		schimmer = TierDaten.SCHIMMER_CHANCE / 2
+		schimmer = TierDaten.schimmer_chance() / 2
 	var mit_netz := netz_an and netze > 0
 	if mit_netz:
 		netze -= 1
@@ -2203,6 +2288,9 @@ func speichern() -> void:
 		"level": level,
 		"safari_umbau": true,
 		"grosse_tiere": true,
+		"skills": Skills.gelernt.keys(),
+		"skillpunkte": skillpunkte,
+		"fuenf_sterne": fuenf_sterne,
 		"ziel_zaehler": ziel_zaehler,
 		"ziel_erreicht": ziel_erreicht,
 		"pruefer_bestes": pruefer_bestes,
@@ -2282,6 +2370,22 @@ func laden() -> bool:
 	for i in min(4, belohnt.size()):
 		album_belohnt[i] = bool(belohnt[i])
 	level = clampi(int(daten.get("level", 1)), 1, TierDaten.MAX_LEVEL)
+	Skills.gelernt = {}
+	if daten.has("skills"):
+		for id in daten["skills"]:
+			if not Skills.daten(str(id)).is_empty():
+				Skills.gelernt[str(id)] = true
+		skillpunkte = maxi(0, int(daten.get("skillpunkte", 0)))
+		fuenf_sterne = maxi(0, int(daten.get("fuenf_sterne", 0)))
+	else:
+		# Spielstand von vor dem Skillbaum: freigeschaltete Karten bleiben, dazu ein paar Punkte als Geschenk
+		for i in welten.size():
+			if freigeschaltet[i] and Skills.fuer_karte(i) != "":
+				Skills.gelernt[Skills.fuer_karte(i)] = true
+		skillpunkte = Skills.START_PUNKTE + level / 4
+		fuenf_sterne = 0
+		if level > 1:
+			_brut_erstattung_extra = "Neu: Der Skillbaum! Du bekommst %d Skillpunkte geschenkt. Mehr gibt es für 5-Sterne-Bewertungen vom Zoo-Prüfer." % skillpunkte
 	ziel_zaehler = daten.get("ziel_zaehler", {}) if daten.get("ziel_zaehler") is Dictionary else {}
 	ziel_erreicht = daten.get("ziel_erreicht", {}) if daten.get("ziel_erreicht") is Dictionary else {}
 	pruefer_bestes = int(daten.get("pruefer_bestes", 0))
@@ -2373,6 +2477,9 @@ func laden() -> bool:
 		if freigeschaltet[Safari.KARTE]:
 			var text := "Neu: Die Savanne ist jetzt eine Safari! Tiere laufen frei herum und Gäste fahren im Jeep.\nGehege und Stände dort sind weg: Du bekommst %d $ zurück, die Tiere warten in der Kiste.\nBaue Unterschlüpfe und setze die Tiere ein. Deine Wege sind jetzt Jeep-Spuren." % int(umbau["geld"])
 			_brut_erstattung = text if _brut_erstattung == "" else _brut_erstattung + "\n" + text
+	if _brut_erstattung_extra != "":
+		_brut_erstattung = _brut_erstattung_extra if _brut_erstattung == "" else _brut_erstattung + "\n" + _brut_erstattung_extra
+		_brut_erstattung_extra = ""
 	return true
 
 
