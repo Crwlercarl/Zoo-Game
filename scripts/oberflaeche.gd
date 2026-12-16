@@ -2160,9 +2160,9 @@ func zeige_gehege_info(nummer: int) -> void:
 		kind.get_parent().remove_child(kind) # sofort raus, sonst springt das Fenster kurz
 		kind.queue_free()
 	if tiere.is_empty():
-		info_titel.text = "Leeres Gehege  (0/%d)" % welt.GEHEGE_PLAETZE
+		info_titel.text = "Leeres Gehege  (0/%d)" % welt.gehege_plaetze(nummer)
 	else:
-		info_titel.text = "%s  ·  %s  (%d/%d)" % [TierDaten.TIERE[welt.gehege_art(nummer)]["name"], Lebensraum.name_von(welt.lebensraum(nummer)), tiere.size(), welt.GEHEGE_PLAETZE]
+		info_titel.text = "%s  ·  %s  (%d/%d)" % [TierDaten.TIERE[welt.gehege_art(nummer)]["name"], Lebensraum.name_von(welt.lebensraum(nummer)), tiere.size(), welt.gehege_plaetze(nummer)]
 	if not welt.gehege_sichtbar(nummer):
 		var warnung := _label("Kein Weg führt hierher! Baue einen Weg bis an den Zaun,\ndamit Gäste die Tiere sehen können.", 20)
 		warnung.add_theme_color_override("font_color", Color(1, 0.5, 0.4))

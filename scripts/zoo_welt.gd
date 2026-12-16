@@ -10,8 +10,12 @@ const WEG := 1
 const GEHEGE := 2
 const STAND := 3
 const STAND_GROESSE := 2
-const GEHEGE_GROESSE := 4
-const GEHEGE_PLAETZE := 4
+const GEHEGE_GROESSE := 4 # Startgröße beim einfachen Antippen
+const GEHEGE_MIN := 3
+const GEHEGE_MAX := 6
+const GEHEGE_MAX_GROSS := 8 # mit dem Skill "Große Gehege"
+const GEHEGE_PREIS_KACHEL := 24
+const GEHEGE_PREIS_GRUND := 40
 const MAX_GAESTE := 90
 const GAST_TEMPO := 1.7 # Kacheln pro Sekunde
 
@@ -553,7 +557,7 @@ func gehege_bauen(r: Rect2i) -> int:
 	var nummer := naechste_gehege_nummer
 	naechste_gehege_nummer += 1
 	var boden: Array = []
-	boden.resize(GEHEGE_GROESSE * GEHEGE_GROESSE)
+	boden.resize(r.size.x * r.size.y)
 	boden.fill(Gestaltung.standard_boden(biom))
 	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false, "brut": false, "paarung": 0.0,
 		"boden": boden, "objekte": {}, "mist": 0.0}
@@ -596,7 +600,7 @@ func abreissen(p: Vector2i) -> Dictionary:
 			arten.append_array(tier["babys"]) # Babys aus dem Brut-Anbau kommen mit in die Kiste
 		gehege.erase(nummer)
 		queue_redraw()
-		return {"was": "gehege", "tiere": arten}
+		return {"was": "gehege", "tiere": arten, "groesse": r.size}
 	if art == STAND:
 		var nummer := stand_bei(p)
 		var stand_art: String = staende[nummer]["art"]
@@ -625,7 +629,51 @@ func abreissen(p: Vector2i) -> Dictionary:
 
 
 func freie_plaetze(nummer: int) -> int:
-	return GEHEGE_PLAETZE - gehege[nummer]["tiere"].size()
+	return gehege_plaetze(nummer) - gehege[nummer]["tiere"].size()
+
+
+## Wie viele Tiere passen ins Gehege? Je größer, desto mehr (etwa 1 Tier pro 4 Kacheln).
+static func plaetze_fuer(groesse: Vector2i) -> int:
+	return clampi(groesse.x * groesse.y / 4, 2, 12)
+
+
+func gehege_plaetze(nummer: int) -> int:
+	return plaetze_fuer(gehege[nummer]["rect"].size)
+
+
+## Was kostet ein Gehege dieser Größe?
+static func gehege_preis(groesse: Vector2i) -> int:
+	return GEHEGE_PREIS_GRUND + groesse.x * groesse.y * GEHEGE_PREIS_KACHEL
+
+
+static func gehege_max() -> int:
+	return GEHEGE_MAX_GROSS if Skills.hat("grosse_gehege") else GEHEGE_MAX
+
+
+## Ein Gehege von Kachel a bis Kachel b (aufgezogen mit dem Finger), auf erlaubte Größe begrenzt.
+func gehege_rect_zwischen(a: Vector2i, b: Vector2i) -> Rect2i:
+	var m := gehege_max()
+	var dx := clampi(absi(b.x - a.x) + 1, GEHEGE_MIN, m)
+	var dy := clampi(absi(b.y - a.y) + 1, GEHEGE_MIN, m)
+	var x := a.x if b.x >= a.x else a.x - dx + 1
+	var y := a.y if b.y >= a.y else a.y - dy + 1
+	x = clampi(x, 0, BREITE - dx)
+	y = clampi(y, 0, HOEHE - dy)
+	return Rect2i(x, y, dx, dy)
+
+
+## Anzahl Kacheln im Gehege
+func gehege_kacheln(nummer: int) -> int:
+	var r: Rect2i = gehege[nummer]["rect"]
+	return r.size.x * r.size.y
+
+
+## Index einer Kachel im Gehege (oder -1)
+func gehege_index(nummer: int, k: Vector2i) -> int:
+	var r: Rect2i = gehege[nummer]["rect"]
+	if not r.has_point(k):
+		return -1
+	return (k.y - r.position.y) * r.size.x + (k.x - r.position.x)
 
 
 ## Welche Tierart lebt im Gehege? "" = noch leer.
@@ -674,9 +722,14 @@ func tier_entfernen(nummer: int, index: int) -> String:
 
 
 ## Kacheln im Gehege, auf denen der Brut-Anbau steht (hinten links, 2x2).
-const BRUT_KACHELN := [0, 1, 4, 5]
-## Auf dieser Kachel (vorne) steht der Futternapf.
-const NAPF_KACHEL := 15
+func brut_kacheln(nummer: int) -> Array:
+	var w: int = gehege[nummer]["rect"].size.x
+	return [0, 1, w, w + 1]
+
+
+## Auf dieser Kachel (ganz vorne) steht der Futternapf.
+func napf_kachel(nummer: int) -> int:
+	return gehege_kacheln(nummer) - 1
 
 
 ## Kann ein Tier auf dieser Kachel (0 bis 15) stehen?
@@ -686,7 +739,7 @@ func begehbar(nummer: int, i: int, art := "") -> bool:
 		return false
 	if g["boden"][i] == "wasser" and not Gestaltung.kann_schwimmen(art):
 		return false
-	if g["brut"] and BRUT_KACHELN.has(i):
+	if g["brut"] and brut_kacheln(nummer).has(i):
 		return false
 	return true
 
@@ -694,20 +747,22 @@ func begehbar(nummer: int, i: int, art := "") -> bool:
 ## Kacheln, die man gestalten darf (nicht unter dem Brut-Anbau).
 func gestaltbare_kacheln(nummer: int) -> Array:
 	var liste: Array = []
-	for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
-		if not (gehege[nummer]["brut"] and BRUT_KACHELN.has(i)):
+	var brut := brut_kacheln(nummer)
+	for i in gehege_kacheln(nummer):
+		if not (gehege[nummer]["brut"] and brut.has(i)):
 			liste.append(i)
 	return liste
 
 
 func kachel_im_gehege(nummer: int, i: int) -> Vector2i:
-	return gehege[nummer]["rect"].position + Vector2i(i % GEHEGE_GROESSE, i / GEHEGE_GROESSE)
+	var r: Rect2i = gehege[nummer]["rect"]
+	return r.position + Vector2i(i % r.size.x, i / r.size.x)
 
 
 ## Ein freier Platz im Gehege: nicht auf Bäumen, Felsen oder im Wasser (außer für Schwimmer).
 func _zufallspunkt_fuer(nummer: int, art := "") -> Vector2:
 	var frei: Array = []
-	for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
+	for i in gehege_kacheln(nummer):
 		if begehbar(nummer, i, art):
 			frei.append(i)
 	var r: Rect2i = gehege[nummer]["rect"]
@@ -730,7 +785,7 @@ func lebensraum_wert(nummer: int) -> int:
 func vorlage_fuer(nummer: int, art: String) -> Dictionary:
 	var g: Dictionary = gehege[nummer]
 	var frei := gestaltbare_kacheln(nummer)
-	var v := Gestaltung.vorlage(art, GEHEGE_GROESSE, frei, g["boden"], NAPF_KACHEL)
+	var v := Gestaltung.vorlage(art, g["rect"].size.x, frei, g["boden"], napf_kachel(nummer))
 	return v
 
 
@@ -999,7 +1054,9 @@ const BEDUERFNIS_NAMEN := {"futter": "Futter", "lebensraum": "Lebensraum", "plat
 const BEDUERFNIS_PROBLEM := {"futter": "Hunger!", "lebensraum": "Falscher Lebensraum", "platz": "Zu eng!", "artgenossen": "Einsam!", "beschaeftigung": "Langeweile!", "sauberkeit": "Schmutzig!", "krank": "Krank!"}
 ## Diese Tiere leben lieber allein, alle anderen gern in der Gruppe
 const EINZELGAENGER := ["tiger", "schneeleopard", "eisbaer", "faultier", "nashorn"]
-const PLATZ_PRO_TIER := 2.5 # freie Kacheln, die ein Tier zum Laufen braucht
+## Freie Kacheln, die ein Tier zum Laufen braucht: große Tiere brauchen mehr
+static func platz_pro_tier(art: String) -> float:
+	return 1.2 + 1.4 * TierDaten.groesse_von(art) if art != "" else 2.5
 const MIST_DAUER := 1800.0 # so lange braucht ein Tier, bis das Gehege allein durch seinen Mist ganz schmutzig ist
 ## Dinge, mit denen sich Tiere beschäftigen
 const BESCHAEFTIGUNG_DINGE := ["kletterbaum", "baumstamm", "hoehle", "felsen", "bambus"]
@@ -1016,10 +1073,10 @@ func beduerfnisse(nummer: int) -> Dictionary:
 	var n := tiere.size()
 	var art := gehege_art(nummer)
 	var frei := 0
-	for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
+	for i in gehege_kacheln(nummer):
 		if begehbar(nummer, i, art):
 			frei += 1
-	var platz := 1.0 if n == 0 else clampf(frei / (n * PLATZ_PRO_TIER), 0.0, 1.0)
+	var platz := 1.0 if n == 0 else clampf(frei / (n * platz_pro_tier(art)), 0.0, 1.0)
 	var gruppe := 1.0
 	if einzelgaenger(art):
 		gruppe = [1.0, 1.0, 0.8, 0.5, 0.4][min(n, 4)]
@@ -2107,7 +2164,7 @@ func _zeichne_flache_markierungen() -> void:
 	if gestalten_gehege >= 0 and gehege.has(gestalten_gehege):
 		var r: Rect2i = gehege[gestalten_gehege]["rect"]
 		var puls := 0.5 + 0.3 * sin(Time.get_ticks_msec() / 200.0)
-		for i in GEHEGE_GROESSE * GEHEGE_GROESSE:
+		for i in gehege_kacheln(gestalten_gehege):
 			var k := kachel_im_gehege(gestalten_gehege, i)
 			draw_rect(Rect2(Vector2(k) * KACHEL, Vector2(KACHEL, KACHEL)), Color(1, 1, 1, 0.25 * puls), false, 1.5)
 		draw_rect(Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL).grow(3), Color(1.0, 0.85, 0.2, puls + 0.2), false, 6.0)
@@ -2174,15 +2231,16 @@ func _zeichne_baum(p: Vector2i, m: Vector2, g: float, karte: Dictionary, zeit: f
 func _zeichne_gehege_boden(nummer: int, zeit: float) -> void:
 	var d: Dictionary = gehege[nummer]
 	var boden: Array = d["boden"]
-	var n := GEHEGE_GROESSE
-	for i in n * n:
+	var n: int = d["rect"].size.x
+	var hoch: int = d["rect"].size.y
+	for i in n * hoch:
 		var x := i % n
 		var y := i / n
 		var k := kachel_im_gehege(nummer, i)
 		var typ: String = boden[i]
 		var nachbar := [
 			y > 0 and boden[i - n] == typ, x < n - 1 and boden[i + 1] == typ,
-			y < n - 1 and boden[i + n] == typ, x > 0 and boden[i - 1] == typ]
+			y < hoch - 1 and boden[i + n] == typ, x > 0 and boden[i - 1] == typ]
 		Gestaltung.zeichne_boden(self, typ, Rect2(Vector2(k) * KACHEL, Vector2(KACHEL, KACHEL)), k.x, k.y, nachbar, zeit)
 	var r: Rect2i = d["rect"]
 	var pr := Rect2(Vector2(r.position) * KACHEL, Vector2(r.size) * KACHEL)
@@ -2190,10 +2248,10 @@ func _zeichne_gehege_boden(nummer: int, zeit: float) -> void:
 	draw_rect(Rect2(pr.position, Vector2(pr.size.x, 10)), Color(0, 0, 0, 0.12))
 	draw_rect(Rect2(pr.position, Vector2(10, pr.size.y)), Color(0, 0, 0, 0.12))
 	# Mist: je schmutziger, desto mehr Häufchen
-	var haufen := floori(float(d["mist"]) * 9.0)
+	var haufen := floori(float(d["mist"]) * 9.0 * n * hoch / 16.0)
 	for h in haufen:
-		var i: int = int(Landschaft.h(nummer, h, 5) * 16.0) % 16
-		if d["objekte"].has(i) or d["boden"][i] == "wasser" or (d["brut"] and BRUT_KACHELN.has(i)):
+		var i: int = int(Landschaft.h(nummer, h, 5) * n * hoch) % (n * hoch)
+		if d["objekte"].has(i) or d["boden"][i] == "wasser" or (d["brut"] and brut_kacheln(nummer).has(i)):
 			continue
 		var k := kachel_im_gehege(nummer, i)
 		var m := (Vector2(k) + Vector2(0.25 + Landschaft.h(h, nummer, 6) * 0.5, 0.25 + Landschaft.h(nummer, h, 7) * 0.5)) * KACHEL
@@ -2322,7 +2380,7 @@ func _zeichne_gehege_schild(nummer: int) -> void:
 	var r: Rect2i = daten["rect"]
 	var tiere: Array = daten["tiere"]
 	var gl := glueck(nummer)
-	var schild := "%d/%d  ·  %d %%" % [tiere.size(), GEHEGE_PLAETZE, gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), GEHEGE_PLAETZE]
+	var schild := "%d/%d  ·  %d %%" % [tiere.size(), gehege_plaetze(nummer), gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), gehege_plaetze(nummer)]
 	var schild_farbe := Color(0.2, 0.15, 0.1, 0.85)
 	if not tiere.is_empty() and gl < 50:
 		var problem := groesstes_problem(nummer)
@@ -3025,9 +3083,8 @@ func _im_wasser(g: Vector2) -> bool:
 	var nummer := gehege_bei(k)
 	if nummer < 0:
 		return false
-	var r: Rect2i = gehege[nummer]["rect"]
-	var i := (k.y - r.position.y) * GEHEGE_GROESSE + (k.x - r.position.x)
-	return gehege[nummer]["boden"][i] == "wasser"
+	var i := gehege_index(nummer, k)
+	return i >= 0 and gehege[nummer]["boden"][i] == "wasser"
 
 
 # ---------------------------------------------------------------- Safari (nur Savanne)
@@ -3671,7 +3728,7 @@ func als_daten() -> Dictionary:
 			if tier.get("krank", false):
 				z["krank"] = true
 			zustand.append(z)
-		liste.append({"x": r.position.x, "y": r.position.y, "tiere": arten, "futter": gehege[nummer]["futter"],
+		liste.append({"x": r.position.x, "y": r.position.y, "w": r.size.x, "h": r.size.y, "tiere": arten, "futter": gehege[nummer]["futter"],
 			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"],
 			"brut": gehege[nummer]["brut"], "paarung": gehege[nummer]["paarung"], "zustand": zustand,
 			"boden": gehege[nummer]["boden"], "objekte": _objekte_als_liste(nummer), "mist": gehege[nummer]["mist"]})
@@ -3740,7 +3797,7 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 		if int(i) >= 0 and int(i) < kacheln.size() and kacheln[int(i)] == WEG:
 			pfade[Vector2i(int(i) % BREITE, int(i) / BREITE)] = true
 	for g in d.get("gehege", []):
-		var nummer := gehege_bauen(Rect2i(int(g["x"]), int(g["y"]), GEHEGE_GROESSE, GEHEGE_GROESSE))
+		var nummer := gehege_bauen(Rect2i(int(g["x"]), int(g["y"]), int(g.get("w", GEHEGE_GROESSE)), int(g.get("h", GEHEGE_GROESSE))))
 		if nummer >= 0:
 			gehege[nummer]["futter"] = float(g.get("futter", 1.0))
 			gehege[nummer]["spielzeug"] = bool(g.get("spielzeug", false))
@@ -3749,7 +3806,7 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 			gehege[nummer]["paarung"] = float(g.get("paarung", 0.0))
 			gehege[nummer]["mist"] = clampf(float(g.get("mist", 0.0)), 0.0, 1.0)
 			var boden: Array = g.get("boden", [])
-			if boden.size() == GEHEGE_GROESSE * GEHEGE_GROESSE:
+			if boden.size() == gehege_kacheln(nummer):
 				for k in boden.size():
 					if Gestaltung.BODEN.has(str(boden[k])):
 						gehege[nummer]["boden"][k] = str(boden[k])
