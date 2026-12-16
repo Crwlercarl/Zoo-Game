@@ -2439,20 +2439,21 @@ func _baue_hilfe() -> void:
 	hilfe_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
 	var text := _label(
-		"1.  Tippe auf \"Bauen\" und baue ein Gehege direkt neben einen Weg.\n     Graspfade führen über die Wiese, unter \"Boden\" malst du Sand, Stein, Erde und mehr.\n" +
+		"1.  Tippe auf \"Bauen\" und zieh ein Gehege mit dem Finger auf (so groß, wie du willst) neben einem Weg.\n     Graspfade führen über die Wiese, unter \"Boden\" malst du Sand, Stein, Erde und mehr.\n" +
 		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege. Pro Gehege nur eine Tierart!\n" +
 		"     Gehege antippen, dann \"Gehege gestalten\": Boden malen, Bäume, Felsen, Teiche, Hütten.\n     Passt es zu den Wünschen der Tiere, sind sie glücklicher.\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
 		"4.  Expedition = Lasso-Ritt: Finger halten, wischen, loslassen und in der Luft tippen.\n" +
 		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
-		"6.  Unter \"Karten\" schaltest du neue Biome frei. Verbinde sie mit einem Weg bis zum Tor.\n" +
+		"6.  \"Karten\": Bauernhof, Savanne, Eiswelt, Dschungel. Freischalten mit Aufgaben, Skill und Geld.\n" +
 		"7.  Im \"Markt\" verkaufst du Tiere. Baue einen Brut-Anbau ans Gehege: Dort bekommen Paare Babys.\n" +
 		"8.  Tiere brauchen Futter, Platz, Artgenossen, Beschäftigung und ein sauberes Gehege (Gehege antippen).\n     Fehlt etwas, zeigen sie es in einer Gedankenblase. Futter kostet jeden Tag Geld.\n" +
-		"9.  Gäste brauchen Imbiss, Toiletten, Bänke und Mülleimer. Unter \"Zoo\" stellst du Preise ein,\n     stellst Tierpfleger, Wartungsarbeiter und Zooführer ein und siehst Einnahmen und Ausgaben.\n" +
-		"10. Sammle Erfahrung und schaffe die Level-Ziele (unter \"Aufträge\"): Jedes Zoo-Level schaltet Neues frei.\n     Mit jedem Level erwarten die Gäste mehr Tierarten und mehr Deko.\n     Ab Level 3 passieren Überraschungen (kranke Tiere, Ausbrüche, Sturm), ab Level 5 kommt der Zoo-Prüfer.\n" +
+		"9.  Gäste brauchen Imbiss, Toiletten, Bänke und Mülleimer: Erst sie schaffen Platz für mehr Gäste.\n     Gehege werden mit der Zeit langweilig: Gestalte um, bring neue Tiere oder Babys!\n     Unter \"Zoo\" stellst du Preise ein, stellst Tierpfleger, Wartungsarbeiter und Zooführer ein und siehst Einnahmen und Ausgaben.\n" +
+		"10. Sammle Erfahrung und schaffe die Level-Ziele (unter \"Aufträge\"): Jedes Zoo-Level schaltet Neues frei.\n     Mit jedem Level erwarten die Gäste mehr Tierarten und mehr Deko.\n     Ab Level 3 passieren Überraschungen (kranke Tiere, Ausbrüche, Sturm) und der Zoo-Prüfer kommt.\n" +
 		"11. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
 		"12. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n" +
-		"13. Die Savanne ist eine Safari: Baue Unterschlüpfe statt Gehege, die Tiere laufen frei herum.\n     Male eine Jeep-Spur, auf der die Gäste im Jeep fahren. Löwen jagen, Pflanzenfresser fressen Gras.\n     Halte das Ökosystem im Gleichgewicht (Unterschlupf antippen).\n\n" +
+		"13. Zoo-Prüfer: Je 5 Bewertungen mit 5 Sternen gibt es einen Skillpunkt für den \"Skills\"-Baum\n     (Expedition, Forschung, Tiere). So kommst du an neue Karten, das Kleintierhaus und das Gewächshaus.\n" +
+		"14. Die Savanne ist eine Safari: Baue Unterschlüpfe statt Gehege, die Tiere laufen frei herum.\n     Male eine Jeep-Spur, auf der die Gäste im Jeep fahren. Löwen jagen, Pflanzenfresser fressen Gras.\n     Halte das Ökosystem im Gleichgewicht (Unterschlupf antippen).\n\n" +
 		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
 		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 20)
 	hilfe_text = text
