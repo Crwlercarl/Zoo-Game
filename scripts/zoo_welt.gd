@@ -560,7 +560,7 @@ func gehege_bauen(r: Rect2i) -> int:
 	boden.resize(r.size.x * r.size.y)
 	boden.fill(Gestaltung.standard_boden(biom))
 	gehege[nummer] = {"rect": r, "tiere": [], "futter": 1.0, "spielzeug": false, "automat": false, "brut": false, "paarung": 0.0,
-		"boden": boden, "objekte": {}, "mist": 0.0}
+		"boden": boden, "objekte": {}, "mist": 0.0, "neu": 1.0}
 	_flaeche_setzen(r, GEHEGE, nummer)
 	if not _laedt:
 		effekt_staub(r)
@@ -700,8 +700,14 @@ func tier_einsetzen(nummer: int, art: String) -> bool:
 	if not passt_ins_gehege(nummer, art):
 		return false
 	var pos := _zufallspunkt_fuer(nummer, art)
+	var war_leer: bool = gehege[nummer]["tiere"].is_empty()
 	gehege[nummer]["tiere"].append({"art": art, "pos": pos, "ziel": pos, "warte": randf() * 2.0, "links": false,
 		"phase": "", "rest": 0.0, "babys": []})
+	if not _laedt:
+		if war_leer:
+			gehege[nummer]["neu"] = NEUHEIT_MAX
+		else:
+			neuheit_auffrischen(nummer, 0.3 if TierDaten.variante(art) != "" else 0.15)
 	return true
 
 
@@ -790,6 +796,8 @@ func vorlage_fuer(nummer: int, art: String) -> Dictionary:
 
 
 func einrichtung_setzen(nummer: int, boden: Array, objekte: Dictionary) -> void:
+	if not _laedt and (boden != gehege[nummer]["boden"] or objekte != gehege[nummer]["objekte"]):
+		neuheit_auffrischen(nummer, 0.35)
 	gehege[nummer]["boden"] = boden
 	gehege[nummer]["objekte"] = objekte
 	for tier in gehege[nummer]["tiere"]:
@@ -965,6 +973,7 @@ func brut_schritt(nummer: int, delta: float) -> Array:
 				mama["phase"] = "aufzucht"
 				mama["rest"] = TierDaten.aufzucht_zeit(mama["art"])
 				ereignisse.append({"typ": "geboren", "art": mama["art"], "anzahl": babys.size()})
+				neuheit_auffrischen(nummer, 0.4) # Tierbabys will jeder sehen!
 			else:
 				ereignisse.append({"typ": "gross", "art": mama["art"], "babys": mama["babys"]})
 				mama["phase"] = ""
@@ -1128,7 +1137,35 @@ func deko_bei(nummer: int) -> int:
 
 ## Glückliche Tiere locken mehr Gäste an, vernachlässigte kaum noch (0,25x bis 1,5x).
 func gaeste_faktor(nummer: int) -> float:
-	return 0.25 + glueck(nummer) / 100.0 * 1.25
+	return (0.25 + glueck(nummer) / 100.0 * 1.25) * neuheit(nummer)
+
+
+# ---------------------------------------------------------------- Neuheit
+## Wie spannend ist das Gehege für Gäste? 1 = normal, bis 1,3 = ganz neu, sinkt bis 0,45.
+const NEUHEIT_MIN := 0.45
+const NEUHEIT_MAX := 1.3
+const NEUHEIT_DAUER := 1500.0 # so viele Sekunden (2,5 Tage), bis die Neuheit um 1 gesunken ist
+
+
+func neuheit(nummer: int) -> float:
+	return float(gehege[nummer].get("neu", 1.0))
+
+
+func neuheit_auffrischen(nummer: int, betrag: float) -> void:
+	if gehege.has(nummer):
+		gehege[nummer]["neu"] = minf(NEUHEIT_MAX, neuheit(nummer) + betrag)
+
+
+## Text für das Info-Fenster
+func neuheit_text(nummer: int) -> String:
+	var n := neuheit(nummer)
+	if n > 1.05:
+		return "Neu! Gäste strömen herbei"
+	if n > 0.85:
+		return "Interessant"
+	if n > 0.65:
+		return "Wird langsam langweilig"
+	return "Langweilig! Gestalte um oder bringe neue Tiere"
 
 
 ## Was es kostet, den Napf wieder ganz zu füllen. Ein voller Napf reicht einen halben Tag.
@@ -1160,8 +1197,29 @@ func hat_tiere() -> bool:
 	return false
 
 
+## Wie viele Gäste passen gleichzeitig auf die Karte? Toiletten, Imbisse und Bänke am Weg schaffen Platz.
+const GAESTE_GRUND := 8
+
+
+func gaeste_kapazitaet() -> int:
+	if safari:
+		return 12
+	var summe := GAESTE_GRUND
+	for nummer in staende:
+		var plus := int(TierDaten.bau_daten(staende[nummer]["art"]).get("gaeste", 0))
+		if plus > 0 and not staende[nummer].get("kaputt", false) and rect_am_weg(staende[nummer]["rect"]):
+			summe += plus
+	return mini(MAX_GAESTE, summe)
+
+
+var voll := false # Gäste mussten draußen bleiben, weil kein Platz war
+
+
 func gast_spawnen() -> bool:
-	if gaeste.size() >= (12 if safari else MAX_GAESTE) or kachel(eingang) != WEG:
+	if kachel(eingang) != WEG:
+		return false
+	if gaeste.size() >= gaeste_kapazitaet():
+		voll = true
 		return false
 	var farbe := Color.from_hsv(randf(), 0.65, 0.95)
 	var haut := [Color(1.0, 0.86, 0.72), Color(0.93, 0.74, 0.58), Color(0.76, 0.55, 0.38), Color(0.5, 0.34, 0.22)]
@@ -1290,6 +1348,8 @@ func _tiere_bewegen(delta: float) -> void:
 			var satt := TierDaten.FUTTER_DAUER * (1.3 if Skills.hat("futter") else 1.0)
 			gehege[nummer]["futter"] = max(0.0, gehege[nummer]["futter"] - delta * tempo / satt)
 			gehege[nummer]["mist"] = min(1.0, gehege[nummer]["mist"] + gehege[nummer]["tiere"].size() * delta * tempo / MIST_DAUER)
+			# Mit der Zeit wird jedes Gehege langweilig: Gäste wollen Neues sehen
+			gehege[nummer]["neu"] = maxf(NEUHEIT_MIN, float(gehege[nummer].get("neu", 1.0)) - delta / NEUHEIT_DAUER)
 		# Glückliche Tiere zeigen ab und zu ein Herzchen
 		var tiere: Array = gehege[nummer]["tiere"]
 		if not tiere.is_empty() and not nacht and randf() < delta * 0.25 and glueck(nummer) >= 75:
@@ -1561,13 +1621,13 @@ func _kaufen(gast: Dictionary, art: String, p: Vector2i) -> void:
 # ---------------------------------------------------------------- Personal
 
 const PERSONAL := {
-	"pfleger": {"name": "Tierpfleger", "lohn": 250, "hemd": Color(0.25, 0.5, 0.25), "hose": Color(0.6, 0.5, 0.32),
+	"pfleger": {"name": "Tierpfleger", "lohn": 350, "hemd": Color(0.25, 0.5, 0.25), "hose": Color(0.6, 0.5, 0.32),
 		"text": "Füttert hungrige Tiere und mistet die Gehege aus. Das Futter bezahlst du weiter selbst."},
-	"wartung": {"name": "Wartungsarbeiter", "lohn": 150, "hemd": Color(0.95, 0.55, 0.15), "hose": Color(0.25, 0.3, 0.45),
+	"wartung": {"name": "Wartungsarbeiter", "lohn": 220, "hemd": Color(0.95, 0.55, 0.15), "hose": Color(0.25, 0.3, 0.45),
 		"text": "Sammelt den Müll auf den Wegen ein."},
-	"fuehrer": {"name": "Zooführer", "lohn": 300, "hemd": Color(0.2, 0.4, 0.8), "hose": Color(0.22, 0.22, 0.28),
+	"fuehrer": {"name": "Zooführer", "lohn": 420, "hemd": Color(0.2, 0.4, 0.8), "hose": Color(0.22, 0.22, 0.28),
 		"text": "Erzählt Gästen spannende Dinge über die Tiere. Gäste in der Nähe bekommen gute Laune."},
-	"tierarzt": {"name": "Tierarzt", "lohn": 350, "hemd": Color(0.95, 0.95, 0.97), "hose": Color(0.35, 0.55, 0.75),
+	"tierarzt": {"name": "Tierarzt", "lohn": 500, "hemd": Color(0.95, 0.95, 0.97), "hose": Color(0.35, 0.55, 0.75),
 		"text": "Heilt kranke Tiere ganz von allein. Gibt es ab Zoo-Level 3."},
 }
 const PERSONAL_TEMPO := 1.6
@@ -2381,6 +2441,8 @@ func _zeichne_gehege_schild(nummer: int) -> void:
 	var tiere: Array = daten["tiere"]
 	var gl := glueck(nummer)
 	var schild := "%d/%d  ·  %d %%" % [tiere.size(), gehege_plaetze(nummer), gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), gehege_plaetze(nummer)]
+	if not tiere.is_empty() and neuheit(nummer) > 1.05:
+		schild = "NEU!  " + schild
 	var schild_farbe := Color(0.2, 0.15, 0.1, 0.85)
 	if not tiere.is_empty() and gl < 50:
 		var problem := groesstes_problem(nummer)
@@ -3731,7 +3793,7 @@ func als_daten() -> Dictionary:
 		liste.append({"x": r.position.x, "y": r.position.y, "w": r.size.x, "h": r.size.y, "tiere": arten, "futter": gehege[nummer]["futter"],
 			"spielzeug": gehege[nummer]["spielzeug"], "automat": gehege[nummer]["automat"],
 			"brut": gehege[nummer]["brut"], "paarung": gehege[nummer]["paarung"], "zustand": zustand,
-			"boden": gehege[nummer]["boden"], "objekte": _objekte_als_liste(nummer), "mist": gehege[nummer]["mist"]})
+			"boden": gehege[nummer]["boden"], "objekte": _objekte_als_liste(nummer), "mist": gehege[nummer]["mist"], "neu": neuheit(nummer)})
 	var wege := []
 	for i in kacheln.size():
 		if kacheln[i] == WEG:
@@ -3805,6 +3867,7 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 			gehege[nummer]["brut"] = bool(g.get("brut", false))
 			gehege[nummer]["paarung"] = float(g.get("paarung", 0.0))
 			gehege[nummer]["mist"] = clampf(float(g.get("mist", 0.0)), 0.0, 1.0)
+			gehege[nummer]["neu"] = clampf(float(g.get("neu", 1.0)), NEUHEIT_MIN, NEUHEIT_MAX)
 			var boden: Array = g.get("boden", [])
 			if boden.size() == gehege_kacheln(nummer):
 				for k in boden.size():

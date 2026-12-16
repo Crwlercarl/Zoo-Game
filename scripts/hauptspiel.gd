@@ -82,6 +82,7 @@ var _zwei_finger := false
 var _letzter_abstand := 0.0
 var _letzte_weg_kachel := Vector2i(-99, -99)
 var _zieht := false # wird gerade ein Objekt gezogen?
+var _voll_pause := 60.0 # damit die Meldung "Zoo voll" nicht dauernd kommt
 var _gehege_zieht := false # Gehege wird gerade mit dem Finger aufgezogen
 var _gehege_start := Vector2i.ZERO
 var _zieh_griff := Vector2i.ZERO
@@ -203,6 +204,10 @@ func _process(delta: float) -> void:
 				xp_bekommen(personen)
 				if preis_verhaeltnis("eintritt") > 1.4 and randf() < 0.5:
 					welten[i].beschwerden["eintritt"] = welten[i].beschwerden.get("eintritt", 0.0) + 1.0
+			elif welten[i].voll and _voll_pause <= 0.0 and level >= 2:
+				_voll_pause = TAG_DAUER * 0.75
+				ui.meldung("%s ist voll! Gäste müssen draußen warten.\nBaue mehr Toiletten, Imbisse und Bänke am Weg, dann passen mehr hinein." % TierDaten.KARTEN[i]["name"], 6.0)
+	_voll_pause -= delta
 	# Einmal pro Sekunde: Futterautomaten und Aufträge mit Zielwerten prüfen
 	_zustand_timer += delta
 	if _zustand_timer >= 1.0:
@@ -765,11 +770,22 @@ func loehne_pro_tag() -> int:
 	return summe
 
 
+## Unterhalt pro Feld Gehege und Tag (Zaun, Wasser, Reinigung)
+const GEHEGE_UNTERHALT_FELD := 4
+## Tierpflege pro Tier und Tag: große und seltene Tiere kosten mehr (Tierarzt, Pflege)
+static func tierpflege(art: String) -> int:
+	return roundi(8.0 * TierDaten.groesse_von(art) * (1 + TierDaten.seltenheit_von(art)))
+
+
 func unterhalt_pro_tag() -> int:
 	var summe := 0
 	for w in welten:
 		for nummer in w.staende:
 			summe += int(TierDaten.bau_daten(w.staende[nummer]["art"]).get("unterhalt", 0))
+		for nummer in w.gehege:
+			summe += w.gehege_kacheln(nummer) * GEHEGE_UNTERHALT_FELD
+			for tier in w.gehege[nummer]["tiere"]:
+				summe += tierpflege(tier["art"])
 	return summe
 
 
@@ -1630,6 +1646,8 @@ func _gestalten_tippen(p: Vector2i, leise := false) -> void:
 		geld -= preis
 		g["objekte"][i] = typ
 		welt.effekt_staub(Rect2i(p, Vector2i.ONE))
+	if gestalten_werkzeug != "entfernen":
+		welt.neuheit_auffrischen(nummer, 0.04) # Umgestalten macht das Gehege wieder spannend
 	_tiere_umsetzen(nummer)
 	ui.gestalten_aktualisieren()
 

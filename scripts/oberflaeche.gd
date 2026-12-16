@@ -1785,6 +1785,9 @@ func _zoo_gaeste() -> void:
 	var erkl := _label("Zufriedene Gäste erzählen es weiter: Dann kommen mehr Besucher. Gäste brauchen Imbiss, Toiletten,\nBänke zum Ausruhen und saubere Wege. Glückliche Tiere, Deko und Zooführer machen gute Laune.", 17)
 	erkl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
 	zoo_inhalt.add_child(erkl)
+	if not w.safari:
+		var platz := _zoo_zeile("Platz für Gäste (Toiletten, Imbisse, Bänke)", "%d / %d" % [w.gaeste.size(), w.gaeste_kapazitaet()])
+		zoo_inhalt.add_child(platz)
 	var n: int = w.gaeste.size()
 	if n > 0:
 		var hunger := 0
@@ -2167,6 +2170,11 @@ func zeige_gehege_info(nummer: int) -> void:
 		var warnung := _label("Kein Weg führt hierher! Baue einen Weg bis an den Zaun,\ndamit Gäste die Tiere sehen können.", 20)
 		warnung.add_theme_color_override("font_color", Color(1, 0.5, 0.4))
 		info_liste.add_child(warnung)
+	if not tiere.is_empty():
+		var n: float = welt.neuheit(nummer)
+		var neu_label := _label("Neuheit: %d %%  ·  %s" % [roundi(n * 100.0), welt.neuheit_text(nummer)], 18)
+		neu_label.add_theme_color_override("font_color", Color(0.5, 1.0, 0.55) if n > 1.0 else (Color(1, 0.85, 0.4) if n > 0.65 else Color(1, 0.5, 0.4)))
+		info_liste.add_child(neu_label)
 	# Brut-Anbau
 	var brut_reihe := HBoxContainer.new()
 	brut_reihe.add_theme_constant_override("separation", 12)
