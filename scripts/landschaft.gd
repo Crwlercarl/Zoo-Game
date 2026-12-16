@@ -13,8 +13,17 @@ static func h(x: int, y: int, k: int = 0) -> float:
 
 # ---------------------------------------------------------------- Boden
 
-## Malt den ganzen Boden: Rand, Gras und Wege. Wird nur neu gemalt, wenn sich etwas ändert.
-static func zeichne_boden(z: CanvasItem, welt) -> void:
+## Malt den Boden: Rand, Gras und Wege. Wird nur neu gemalt, wenn sich etwas ändert.
+## "bereich" = nur diese Kacheln malen (leer = alle).
+static func zeichne_boden(z: CanvasItem, welt, bereich := Rect2i()) -> void:
+	if bereich.size == Vector2i.ZERO:
+		bereich = Rect2i(0, 0, welt.BREITE, welt.HOEHE)
+	bereich = bereich.intersection(Rect2i(0, 0, welt.BREITE, welt.HOEHE))
+	var x0 := bereich.position.x
+	var x1 := bereich.end.x
+	var y0 := bereich.position.y
+	var y1 := bereich.end.y
+	var flaeche := Rect2(Vector2(bereich.position) * K, Vector2(bereich.size) * K).grow(K * 2)
 	var biom: int = welt.biom
 	var karte: Dictionary = TierDaten.KARTEN[biom]
 	var hell: Color = karte["gras"][0]
@@ -27,24 +36,28 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 	var groesse: Vector2 = Vector2(welt.BREITE, welt.HOEHE) * K
 	z.draw_rect(Rect2(Vector2(-4000, -4000), groesse + Vector2(8000, 8000)), karte["aussen"])
 	# Gras
-	for y in welt.HOEHE:
-		for x in welt.BREITE:
+	for y in range(y0, y1):
+		for x in range(x0, x1):
 			var r := Rect2(Vector2(x, y) * K, Vector2(K, K))
 			z.draw_rect(r, hell.lerp(dunkel, 0.35 + h(x, y) * 0.3))
 	# Große weiche Flecken, damit man keine Kästchen sieht
 	for i in 70:
 		var m := Vector2(h(i, 1, 3) * groesse.x, h(i, 2, 3) * groesse.y)
+		if not flaeche.grow(120).has_point(m):
+			continue
 		var rad := 40.0 + h(i, 3, 3) * 70.0
 		var farbe := dunkel.darkened(0.06) if i % 2 == 0 else hell.lightened(0.05)
 		_ellipse(z, m, Vector2(rad * 1.5, rad), Color(farbe, 0.45))
 	# Gemalter Boden (Erde, Sand, Stein ...)
 	for q in welt.bodenarten:
+		if not bereich.grow(1).has_point(q):
+			continue
 		var art_q: int = welt.kacheln[welt.idx(q)]
 		if art_q == welt.GRAS or (art_q == welt.WEG and welt.pfade.has(q)):
 			Gestaltung.zeichne_boden(z, welt.bodenarten[q], Rect2(Vector2(q) * K, Vector2(K, K)), q.x, q.y, [], 0.0)
 	# Kleinkram auf dem Gras
-	for y in welt.HOEHE:
-		for x in welt.BREITE:
+	for y in range(y0, y1):
+		for x in range(x0, x1):
 			var art: int = welt.kacheln[welt.idx(Vector2i(x, y))]
 			if art != welt.GRAS and not (art == welt.WEG and welt.pfade.has(Vector2i(x, y))):
 				continue
@@ -52,8 +65,8 @@ static func zeichne_boden(z: CanvasItem, welt) -> void:
 				continue
 			_gras_details(z, biom, x, y, hell, dunkel)
 	# Wege
-	for y in welt.HOEHE:
-		for x in welt.BREITE:
+	for y in range(y0, y1):
+		for x in range(x0, x1):
 			var p := Vector2i(x, y)
 			if welt.kacheln[welt.idx(p)] == welt.WEG:
 				if welt.pfade.has(p):
@@ -279,42 +292,52 @@ static func _rand_hecke(z: CanvasItem, welt, karte: Dictionary) -> void:
 
 ## Malt einen Baum. Die Art hängt von der Karte und einer festen Zufallszahl ab.
 static func zeichne_baum(z: CanvasItem, biom: int, karte: Dictionary, p: Vector2i, m: Vector2, g: float, zeit: float) -> void:
+	var wind := sin(zeit * 1.1 + p.x * 0.7 + p.y * 0.3) * 2.5 * g
+	zeichne_baum_art(z, biom, karte, baum_art(biom, p), m, g, wind, zeit + p.x, zeit + p.y)
+
+
+## Welche Baumsorte an dieser Stelle wächst (0 bis 3, je nach Gebiet).
+static func baum_art(biom: int, p: Vector2i) -> int:
+	var wahl := h(p.x, p.y, 50)
+	match biom:
+		1:
+			return 0 if wahl < 0.45 else (1 if wahl < 0.7 else 2)
+		2:
+			return 0 if wahl < 0.65 else (1 if wahl < 0.85 else 2)
+		3:
+			return 0 if wahl < 0.4 else (1 if wahl < 0.75 else 2)
+		_:
+			return 0 if wahl < 0.45 else (1 if wahl < 0.6 else (2 if wahl < 0.78 else 3))
+
+
+## Malt eine Baumsorte. "m" liegt 14 * g über dem Fuß des Baums.
+static func zeichne_baum_art(z: CanvasItem, biom: int, karte: Dictionary, art: int, m: Vector2, g: float,
+		wind: float, zeit_a: float, zeit_b: float) -> void:
 	var krone: Color = karte["baum"][0]
 	var krone2: Color = karte["baum"][1]
-	var wahl := h(p.x, p.y, 50)
-	var wind := sin(zeit * 1.1 + p.x * 0.7 + p.y * 0.3) * 2.5 * g
 	_ellipse(z, m + Vector2(6, 14) * g, Vector2(26, 9) * g, Color(0, 0, 0, 0.18))
 	match biom:
 		1:
-			if wahl < 0.45:
-				_akazie(z, m + Vector2(0, 14) * g, g, wind, krone, krone2)
-			elif wahl < 0.7:
-				_baobab(z, m + Vector2(0, 14) * g, g, wind, krone)
-			else:
-				_busch(z, m + Vector2(0, 8) * g, g * 0.8, krone, krone2, wind, false)
+			match art:
+				0: _akazie(z, m + Vector2(0, 14) * g, g, wind, krone, krone2)
+				1: _baobab(z, m + Vector2(0, 14) * g, g, wind, krone)
+				_: _busch(z, m + Vector2(0, 8) * g, g * 0.8, krone, krone2, wind, false)
 		2:
-			if wahl < 0.65:
-				_tanne(z, m + Vector2(0, 14) * g, g, wind)
-			elif wahl < 0.85:
-				_busch(z, m + Vector2(0, 8) * g, g * 0.8, Color(0.2, 0.38, 0.32), Color(1, 1, 1), wind, false)
-			else:
-				_kahler_baum(z, m + Vector2(0, 14) * g, g, wind)
+			match art:
+				0: _tanne(z, m + Vector2(0, 14) * g, g, wind)
+				1: _busch(z, m + Vector2(0, 8) * g, g * 0.8, Color(0.2, 0.38, 0.32), Color(1, 1, 1), wind, false)
+				_: _kahler_baum(z, m + Vector2(0, 14) * g, g, wind)
 		3:
-			if wahl < 0.4:
-				_palme(z, m + Vector2(0, 14) * g, g, zeit + p.x)
-			elif wahl < 0.75:
-				_urwaldbaum(z, m + Vector2(0, 14) * g, g, wind, krone, krone2)
-			else:
-				_farn_busch(z, m + Vector2(0, 10) * g, g, krone2, zeit + p.y)
+			match art:
+				0: _palme(z, m + Vector2(0, 14) * g, g, zeit_a)
+				1: _urwaldbaum(z, m + Vector2(0, 14) * g, g, wind, krone, krone2)
+				_: _farn_busch(z, m + Vector2(0, 10) * g, g, krone2, zeit_b)
 		_:
-			if wahl < 0.45:
-				_laubbaum(z, m + Vector2(0, 14) * g, g, wind, krone, krone2, false)
-			elif wahl < 0.6:
-				_laubbaum(z, m + Vector2(0, 14) * g, g, wind, krone, krone2, true)
-			elif wahl < 0.78:
-				_birke(z, m + Vector2(0, 14) * g, g, wind)
-			else:
-				_busch(z, m + Vector2(0, 8) * g, g * 0.85, krone, krone2, wind, true)
+			match art:
+				0: _laubbaum(z, m + Vector2(0, 14) * g, g, wind, krone, krone2, false)
+				1: _laubbaum(z, m + Vector2(0, 14) * g, g, wind, krone, krone2, true)
+				2: _birke(z, m + Vector2(0, 14) * g, g, wind)
+				_: _busch(z, m + Vector2(0, 8) * g, g * 0.85, krone, krone2, wind, true)
 
 
 static func _laubbaum(z: CanvasItem, f: Vector2, g: float, wind: float, krone: Color, krone2: Color, obst: bool) -> void:

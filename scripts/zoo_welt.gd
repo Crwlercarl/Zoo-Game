@@ -77,15 +77,44 @@ var _felder_alt := true
 var _schrift: Font
 var _boden: Node2D # eigene Ebene für Gras und Wege, wird nur bei Änderungen neu gemalt
 var _boden_stand := -1
+const BODEN_TEILE := Vector2i(2, 2)
+const BODEN_SKALA := 1.5 # so fein wird der Boden ins Bild gemalt
+var _boden_teile: Array = [] # [SubViewport, Maler, Fläche in der Welt]
+var _boden_bilder: Array = [] # das Bild je Teil (erst direkt aus dem Viewport, später mit Mipmaps)
+var _boden_ruhe := -1.0 # Sekunden seit der letzten Änderung (-1 = Bild ist fertig)
+var _boden_neu := false # muss neu gemalt werden, sobald die Karte sichtbar ist
 
 
 func _ready() -> void:
 	_schrift = ThemeDB.fallback_font
 	_boden = Node2D.new()
 	_boden.show_behind_parent = true
+	_boden.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# Der Boden wird in 2 x 2 große Bilder gemalt. Danach zeigt das Spiel nur noch diese 4 Bilder.
+	var teil := Vector2(BREITE, HOEHE) * KACHEL / Vector2(BODEN_TEILE)
+	var kacheln_teil := Vector2i(BREITE / BODEN_TEILE.x, HOEHE / BODEN_TEILE.y)
+	for j in BODEN_TEILE.y:
+		for i in BODEN_TEILE.x:
+			var vp := SubViewport.new()
+			vp.size = Vector2i(teil * BODEN_SKALA)
+			vp.disable_3d = true
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			var maler := Node2D.new()
+			maler.scale = Vector2.ONE * BODEN_SKALA
+			maler.position = -Vector2(i, j) * teil * BODEN_SKALA
+			var bereich := Rect2i(Vector2i(i, j) * kacheln_teil, kacheln_teil).grow(1)
+			maler.draw.connect(func(): Landschaft.zeichne_boden(maler, self, bereich))
+			vp.add_child(maler)
+			add_child(vp)
+			_boden_teile.append([vp, maler, Rect2(Vector2(i, j) * teil, teil)])
+			_boden_bilder.append(null)
 	_boden.draw.connect(func():
 		_boden.draw_set_transform_matrix(Transform2D(Vector2(1, 0.5), Vector2(-1, 0.5), Vector2.ZERO))
-		Landschaft.zeichne_boden(_boden, self))
+		var groesse := Vector2(BREITE, HOEHE) * KACHEL
+		_boden.draw_rect(Rect2(Vector2(-4000, -4000), groesse + Vector2(8000, 8000)), TierDaten.KARTEN[biom]["aussen"])
+		for n in _boden_teile.size():
+			if _boden_bilder[n] != null:
+				_boden.draw_texture_rect(_boden_bilder[n], _boden_teile[n][2], false))
 	add_child(_boden)
 
 
@@ -1168,7 +1197,27 @@ func _process(delta: float) -> void:
 	var stand := hash([kacheln, distanz, biom, tore.keys(), pfade.keys(), bodenarten, roundi(gras * 8.0) if safari else 0])
 	if stand != _boden_stand:
 		_boden_stand = stand
+		_boden_neu = true
+	if _boden_neu and is_visible_in_tree():
+		_boden_neu = false
+		for n in _boden_teile.size():
+			var vp: SubViewport = _boden_teile[n][0]
+			_boden_teile[n][1].queue_redraw()
+			vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+			_boden_bilder[n] = vp.get_texture()
 		_boden.queue_redraw()
+		_boden_ruhe = 0.0
+	elif _boden_ruhe >= 0.0:
+		# Wenn eine Weile nichts mehr gebaut wurde: Bild mit Mipmaps (sieht beim Rauszoomen ruhiger aus)
+		_boden_ruhe += delta
+		if _boden_ruhe > 1.5 and is_visible_in_tree():
+			_boden_ruhe = -1.0
+			for n in _boden_teile.size():
+				var bild: Image = _boden_teile[n][0].get_texture().get_image()
+				if bild != null and not bild.is_empty():
+					bild.generate_mipmaps()
+					_boden_bilder[n] = ImageTexture.create_from_image(bild)
+			_boden.queue_redraw()
 	queue_redraw()
 
 
@@ -1252,9 +1301,16 @@ func _beschweren(gast: Dictionary, grund: String) -> void:
 	beschwerden[grund] = beschwerden.get(grund, 0.0) + 1.0
 
 
+const BLASEN_MAX := 3 # so viele Gäste zeigen höchstens gleichzeitig, was ihnen fehlt
+
+
 func _gaeste_bewegen(delta: float) -> void:
 	var bleiben: Array = []
 	var tempo: float = spiel.tempo_faktor() if spiel else 1.0
+	var blasen := 0
+	for gast in gaeste:
+		if gast.get("zeig_an", 0.0) > 0.0:
+			blasen += 1
 	for gast in gaeste:
 		if gast.get("jeep", false):
 			if _jeep_bewegen(gast, delta):
@@ -1289,6 +1345,13 @@ func _gaeste_bewegen(delta: float) -> void:
 			bleiben.append(gast)
 			continue
 		gast["zeigt"] = zeigt
+		# Nur ab und zu ploppt bei einzelnen Gästen eine Blase auf
+		gast["zeig_an"] = maxf(0.0, gast.get("zeig_an", 0.0) - delta)
+		gast["zeig_pause"] = maxf(0.0, gast.get("zeig_pause", randf_range(5.0, 20.0)) - delta)
+		if zeigt != "" and gast["zeig_an"] <= 0.0 and gast["zeig_pause"] <= 0.0 and blasen < BLASEN_MAX and randf() < delta * 0.2:
+			gast["zeig_an"] = 2.5
+			gast["zeig_pause"] = randf_range(20.0, 40.0)
+			blasen += 1
 		if gast["staunen"] > 0.0:
 			# Bleibt kurz vor einem Gehege stehen und staunt
 			gast["staunen"] -= delta
@@ -1876,34 +1939,68 @@ const TIER_GROESSE := 1.55 # Tiere und Gäste sind in der schrägen Ansicht etwa
 const ZAUN_HOEHE := 26.0
 
 
+var _sicht := Rect2() # der Teil der Welt, der gerade auf dem Bildschirm ist (in Bild-Koordinaten)
+
+
+## Ist der Punkt (Welt-Koordinaten) auf dem Bildschirm? "rand" = so viel darf er drüber hinausragen.
+func _sichtbar(g: Vector2, rand := 140.0) -> bool:
+	return _sicht.grow(rand).has_point(bild(g))
+
+
+## Ist ein Kachel-Rechteck (Gehege, Stand) ganz oder teilweise auf dem Bildschirm?
+func _rect_sichtbar(r: Rect2i, rand := 80.0) -> bool:
+	var a := Vector2(r.position) * KACHEL
+	var e := Vector2(r.end) * KACHEL
+	var oben := bild(a)
+	var unten := bild(e)
+	var links := bild(Vector2(a.x, e.y))
+	var rechts := bild(Vector2(e.x, a.y))
+	var umriss := Rect2(Vector2(links.x, oben.y), Vector2(rechts.x - links.x, unten.y - oben.y))
+	return _sicht.grow(rand).intersects(umriss)
+
+
 func _draw() -> void:
 	var karte: Dictionary = TierDaten.KARTEN[biom]
 	var zeit := Time.get_ticks_msec() / 1000.0
+	# Nur malen, was man auch sieht
+	var zu_bild := get_canvas_transform() * get_global_transform()
+	_sicht = zu_bild.affine_inverse() * get_viewport_rect()
+	if _sicht.size.x <= 0.0 or not is_visible_in_tree():
+		_sicht = Rect2(-100000, -100000, 200000, 200000)
 	# 1. Alles, was flach auf dem Boden liegt (wird schräg gedreht)
 	draw_set_transform_matrix(Transform2D(Vector2(1, 0.5), Vector2(-1, 0.5), Vector2.ZERO))
 	for nummer in gehege:
-		_zeichne_gehege_boden(nummer, zeit)
+		if _rect_sichtbar(gehege[nummer]["rect"]):
+			_zeichne_gehege_boden(nummer, zeit)
 	for nummer in staende:
-		_zeichne_stand_boden(nummer)
+		if _rect_sichtbar(staende[nummer]["rect"]):
+			_zeichne_stand_boden(nummer)
 	_zeichne_muell()
 	_zeichne_flache_markierungen()
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	# 2. Alles Aufrechte, von hinten nach vorne
 	var liste: Array = []
 	for nummer in gehege:
-		_gehege_teile(nummer, liste, zeit)
+		if _rect_sichtbar(gehege[nummer]["rect"], 160.0):
+			_gehege_teile(nummer, liste, zeit)
 	for nummer in staende:
 		var r: Rect2i = staende[nummer]["rect"]
+		if not _rect_sichtbar(r, 200.0):
+			continue
 		var n: int = nummer
 		liste.append([tiefe((Vector2(r.position) + Vector2(r.size) * 0.5) * KACHEL), func(): _zeichne_stand(n, zeit)])
 	for l in _laternen:
 		var lp: Vector2 = l[0]
+		if not _sichtbar(lp):
+			continue
 		liste.append([tiefe(lp), func(): _zeichne_laterne(bild(lp))])
 	for p in baeume:
 		var m := mitte_von(p)
+		if not _sichtbar(m, 200.0):
+			continue
 		var g: float = baeume[p] * 1.35
 		var bp: Vector2i = p
-		liste.append([tiefe(m), func(): Landschaft.zeichne_baum(self, biom, karte, bp, bild(m) - Vector2(0, 14 * g), g, zeit)])
+		liste.append([tiefe(m), func(): _zeichne_baum(bp, bild(m), g, karte, zeit)])
 	_hecke_teile(liste, karte)
 	# Eingang und Tore
 	var eltern: int = karte["eltern"]
@@ -1927,6 +2024,8 @@ func _draw() -> void:
 	# Frei laufende Tiere (Safari)
 	for t in wildtiere:
 		var wt: Dictionary = t
+		if not _sichtbar(wt["pos"], 200.0):
+			continue
 		liste.append([tiefe(wt["pos"]), func(): _zeichne_wildtier(wt, zeit)])
 	# Gäste
 	for gast in gaeste:
@@ -1935,6 +2034,8 @@ func _draw() -> void:
 		var a := mitte_von(gast["von"])
 		var b := mitte_von(gast["nach"])
 		var gp: Vector2 = a.lerp(b, gast["t"]) + gast["versatz"]
+		if not _sichtbar(gp, 120.0):
+			continue
 		var gd: Dictionary = gast
 		var richtung := bild(b - a)
 		if gast.get("jeep", false):
@@ -1945,6 +2046,8 @@ func _draw() -> void:
 		var fa := mitte_von(f["von"])
 		var fb := mitte_von(f["nach"])
 		var fp: Vector2 = fa.lerp(fb, f["t"]) + f["versatz"]
+		if not _sichtbar(fp, 120.0):
+			continue
 		var fd: Dictionary = f
 		var fr := bild(fb - fa) if f["arbeit"] <= 0.0 else Vector2.ZERO
 		liste.append([tiefe(fp), func(): _zeichne_personal(fd, bild(fp), fr)])
@@ -1953,9 +2056,11 @@ func _draw() -> void:
 		eintrag[1].call()
 	# 3. Schilder, Markierungen und Effekte liegen obenauf
 	for nummer in gehege:
-		_zeichne_gehege_schild(nummer)
+		if _rect_sichtbar(gehege[nummer]["rect"], 160.0):
+			_zeichne_gehege_schild(nummer)
 	for nummer in staende:
-		_zeichne_stand_schild(nummer)
+		if _rect_sichtbar(staende[nummer]["rect"], 160.0):
+			_zeichne_stand_schild(nummer)
 	_effekte_zeichnen()
 	if vorschau_an and vorschau_ok:
 		var mitte := bild((Vector2(vorschau_rect.position) + Vector2(vorschau_rect.size) * 0.5) * KACHEL)
@@ -2020,18 +2125,39 @@ func _hecke_teile(liste: Array, karte: Dictionary) -> void:
 				frei = true
 		if frei:
 			continue
+		if not _sichtbar(m, 120.0):
+			continue
 		var g := 0.9 + Landschaft.h(i, 7, 8) * 0.4
 		var schnee := biom == 2
-		liste.append([tiefe(m), func(): _zeichne_hecke(bild(m), g, krone, krone2, schnee)])
+		liste.append([tiefe(m), func():
+			var t := BildSpeicher.hole("hecke|%d" % biom, Vector2i(220, 180), Vector2(110, 120), 2.0,
+				func(z: CanvasItem): _zeichne_hecke(z, Vector2.ZERO, 1.0, krone, krone2, schnee))
+			if t.is_empty():
+				_zeichne_hecke(self, bild(m), g, krone, krone2, schnee)
+			else:
+				BildSpeicher.zeichne(self, t, bild(m), g)])
 
 
-func _zeichne_hecke(f: Vector2, g: float, krone: Color, krone2: Color, schnee: bool) -> void:
-	Landschaft._ellipse(self, f + Vector2(4, 4) * g, Vector2(40, 16) * g, Color(0, 0, 0, 0.2))
-	draw_circle(f + Vector2(-16, -14) * g, 22 * g, krone.darkened(0.08))
-	draw_circle(f + Vector2(16, -14) * g, 22 * g, krone.darkened(0.08))
-	draw_circle(f + Vector2(0, -26) * g, 24 * g, krone)
-	draw_circle(f + Vector2(-8, -34) * g, 12 * g, Color(1, 1, 1) if schnee else krone2)
-	draw_circle(f + Vector2(12, -24) * g, 9 * g, Color(1, 1, 1, 0.9) if schnee else krone2)
+static func _zeichne_hecke(z: CanvasItem, f: Vector2, g: float, krone: Color, krone2: Color, schnee: bool) -> void:
+	Landschaft._ellipse(z, f + Vector2(4, 4) * g, Vector2(40, 16) * g, Color(0, 0, 0, 0.2))
+	z.draw_circle(f + Vector2(-16, -14) * g, 22 * g, krone.darkened(0.08))
+	z.draw_circle(f + Vector2(16, -14) * g, 22 * g, krone.darkened(0.08))
+	z.draw_circle(f + Vector2(0, -26) * g, 24 * g, krone)
+	z.draw_circle(f + Vector2(-8, -34) * g, 12 * g, Color(1, 1, 1) if schnee else krone2)
+	z.draw_circle(f + Vector2(12, -24) * g, 9 * g, Color(1, 1, 1, 0.9) if schnee else krone2)
+
+
+## Ein Baum aus dem fertigen Bild; er wiegt sich leicht im Wind.
+func _zeichne_baum(p: Vector2i, m: Vector2, g: float, karte: Dictionary, zeit: float) -> void:
+	var art := Landschaft.baum_art(biom, p)
+	var b := biom
+	var t := BildSpeicher.hole("baum|%d|%d" % [biom, art], Vector2i(340, 360), Vector2(170, 310), 2.0,
+		func(z: CanvasItem): Landschaft.zeichne_baum_art(z, b, karte, art, Vector2(0, -14), 1.0, 0.0, 0.0, 0.0))
+	if t.is_empty():
+		Landschaft.zeichne_baum(self, biom, karte, p, m - Vector2(0, 14 * g), g, zeit)
+		return
+	var wind := sin(zeit * 1.1 + p.x * 0.7 + p.y * 0.3)
+	BildSpeicher.zeichne(self, t, m, g, false, -wind * 2.5 / 45.0)
 
 
 # ---------------------------------------------------------------- Gehege
@@ -2124,18 +2250,25 @@ func _gehege_teile(nummer: int, liste: Array, zeit: float) -> void:
 
 func _zaun_stueck(liste: Array, p: Vector2, q: Vector2, holz: Color) -> void:
 	var m := (p + q) * 0.5
-	liste.append([tiefe(m) - 0.5, func(): _zeichne_zaun(bild(p), bild(q), holz)])
+	liste.append([tiefe(m) - 0.5, func():
+		# Ein Zaunstück ist immer gleich: einmal als Bild malen, für die andere Richtung spiegeln
+		var t := BildSpeicher.hole("zaun|%s" % holz.to_html(), Vector2i(200, 160), Vector2(30, 80), 2.0,
+			func(z: CanvasItem): _zeichne_zaun(z, Vector2.ZERO, Vector2(KACHEL, KACHEL * 0.5), holz))
+		if t.is_empty():
+			_zeichne_zaun(self, bild(p), bild(q), holz)
+		else:
+			BildSpeicher.zeichne(self, t, bild(p), 1.0, bild(q).x < bild(p).x)])
 
 
-func _zeichne_zaun(p: Vector2, q: Vector2, holz: Color) -> void:
+static func _zeichne_zaun(z: CanvasItem, p: Vector2, q: Vector2, holz: Color) -> void:
 	var h := ZAUN_HOEHE
-	draw_line(p + Vector2(0, -h * 0.35), q + Vector2(0, -h * 0.35), holz.darkened(0.05), 4)
-	draw_line(p + Vector2(0, -h * 0.8), q + Vector2(0, -h * 0.8), holz.lightened(0.08), 4)
-	draw_line(p + Vector2(0, -h * 0.8 - 1.5), q + Vector2(0, -h * 0.8 - 1.5), holz.lightened(0.3), 1.2)
+	z.draw_line(p + Vector2(0, -h * 0.35), q + Vector2(0, -h * 0.35), holz.darkened(0.05), 4)
+	z.draw_line(p + Vector2(0, -h * 0.8), q + Vector2(0, -h * 0.8), holz.lightened(0.08), 4)
+	z.draw_line(p + Vector2(0, -h * 0.8 - 1.5), q + Vector2(0, -h * 0.8 - 1.5), holz.lightened(0.3), 1.2)
 	for pfosten in [p, q, p.lerp(q, 0.5)]:
-		draw_line(pfosten + Vector2(2, 1), pfosten + Vector2(6, 3), Color(0, 0, 0, 0.18), 4)
-		draw_line(pfosten, pfosten + Vector2(0, -h), holz.darkened(0.25), 5)
-		draw_circle(pfosten + Vector2(0, -h), 2.8, holz.lightened(0.15))
+		z.draw_line(pfosten + Vector2(2, 1), pfosten + Vector2(6, 3), Color(0, 0, 0, 0.18), 4)
+		z.draw_line(pfosten, pfosten + Vector2(0, -h), holz.darkened(0.25), 5)
+		z.draw_circle(pfosten + Vector2(0, -h), 2.8, holz.lightened(0.15))
 
 
 func _zeichne_napf(nummer: int, p: Vector2) -> void:
@@ -2266,71 +2399,43 @@ const MENSCH_GROESSE := 1.7 # Gäste und Personal sind so groß wie echte Mensch
 
 ## Malt etwas um den Fußpunkt "pos" herum größer.
 func _gross_um(pos: Vector2, faktor: float) -> void:
-	draw_set_transform(pos * (1.0 - faktor), 0.0, Vector2(faktor, faktor))
+	_basis = Transform2D(0.0, Vector2(faktor, faktor), 0.0, pos * (1.0 - faktor))
+	draw_set_transform_matrix(_basis)
+
+
+var _basis := Transform2D.IDENTITY # die Zeichen-Matrix, die beim Malen eines Menschen gerade gilt
 
 
 func _zeichne_gast(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 	_gross_um(pos, MENSCH_GROESSE)
 	_zeichne_gast_innen(gast, pos, richtung)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
+	_basis = Transform2D.IDENTITY
+	draw_set_transform_matrix(_basis)
 
 
 func _zeichne_gast_innen(gast: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 	var k := 0.75 if gast["kind"] else 1.0
-	var steht: bool = gast["staunen"] > 0.0 or richtung.length() < 1.0
+	var staunt: bool = gast["staunen"] > 0.0
+	var steht: bool = staunt or richtung.length() < 1.0
 	var schwung := 0.0 if steht else sin(gast["schritt"])
 	var hops := 0.0 if steht else absf(cos(gast["schritt"])) * 1.5
 	var p := pos + Vector2(0, -hops)
-	var haut: Color = gast["haut"]
 	var hemd: Color = gast["farbe"]
-	var hose: Color = gast["hose"]
-	var haare: Color = gast["haare"]
 	var seitlich := absf(richtung.x) > absf(richtung.y)
-	var nach_links := richtung.x < 0.0
-	# Schatten
-	draw_circle(pos + Vector2(0, 2) * k, 7 * k, Color(0, 0, 0, 0.2))
-	# Beine mit Schuhen
-	var huefte := p + Vector2(0, -8) * k
-	var fuss_l := p + Vector2(-2 + schwung * 3.0, 0) * k
-	var fuss_r := p + Vector2(2 - schwung * 3.0, 0) * k
-	draw_line(huefte + Vector2(-2, 0) * k, fuss_l, hose, 3.2 * k)
-	draw_line(huefte + Vector2(2, 0) * k, fuss_r, hose, 3.2 * k)
-	draw_circle(fuss_l + Vector2(0, 0.5), 1.8 * k, Color(0.2, 0.15, 0.12))
-	draw_circle(fuss_r + Vector2(0, 0.5), 1.8 * k, Color(0.2, 0.15, 0.12))
-	# Körper
-	var koerper := Rect2(p + Vector2(-5, -18) * k, Vector2(10, 11) * k)
-	draw_rect(koerper, hemd)
-	draw_circle(koerper.position + Vector2(5, 1.5) * k, 5 * k, hemd)
-	draw_line(koerper.position + Vector2(0, koerper.size.y), koerper.end, hemd.darkened(0.2), 1.5)
-	# Arme (beim Staunen vor Freude hochgerissen)
-	var arm_l := p + Vector2(-6 - schwung * 1.5, -9) * k
-	var arm_r := p + Vector2(6 + schwung * 1.5, -9) * k
-	if gast["staunen"] > 0.0 and gast["blase"] != "!":
-		arm_l = p + Vector2(-8, -24) * k
-		arm_r = p + Vector2(8, -24) * k
-	draw_line(p + Vector2(-5, -16) * k, arm_l, hemd.darkened(0.1), 2.5 * k)
-	draw_line(p + Vector2(5, -16) * k, arm_r, hemd.darkened(0.1), 2.5 * k)
-	draw_circle(arm_l, 1.8 * k, haut)
-	draw_circle(arm_r, 1.8 * k, haut)
-	# Kopf und Haare
+	var links := seitlich and richtung.x < 0.0
+	var ansicht := "s" if seitlich else ("h" if richtung.y < 0.0 and not staunt else "v")
+	var jubel: bool = staunt and gast["blase"] != "!"
+	# Der Körper kommt aus fertigen Bildteilen (schnell). Solange die noch nicht fertig sind: mit Formen malen.
+	if not Menschen.zeichne(self, gast, Menschen.pose(steht, schwung, ansicht, jubel), links, p, k, _basis):
+		draw_set_transform_matrix(_basis * Transform2D(Vector2(-1.0 if links else 1.0, 0.0), Vector2(0.0, 1.0), p))
+		Menschen.male(self, Vector2.ZERO, k, schwung, ansicht, jubel,
+			{"hemd": hemd, "hose": gast["hose"], "haut": gast["haut"], "haare": gast["haare"], "extra": gast["extra"]})
+		draw_set_transform_matrix(_basis)
 	var kopf := p + Vector2(0, -23) * k
-	draw_circle(kopf, 5.5 * k, haut)
-	if richtung.y < 0.0 and not seitlich and gast["staunen"] <= 0.0:
-		draw_circle(kopf, 5.5 * k, haare) # von hinten sieht man nur die Haare
-	else:
-		draw_arc(kopf + Vector2(0, -0.5) * k, 4.8 * k, PI * 1.05, PI * 1.95, 8, haare, 3.5 * k)
-		var blick := Vector2((-1.5 if nach_links else 1.5) if seitlich else 0.0, 0)
-		draw_circle(kopf + (blick + Vector2(-1.8, 0.5)) * k, 0.9 * k, Color(0.1, 0.1, 0.1))
-		draw_circle(kopf + (blick + Vector2(1.8, 0.5)) * k, 0.9 * k, Color(0.1, 0.1, 0.1))
-	if gast["extra"] == "hut":
-		draw_rect(Rect2(kopf + Vector2(-7, -5) * k, Vector2(14, 2.5) * k), hose.darkened(0.2))
-		draw_rect(Rect2(kopf + Vector2(-4.5, -10) * k, Vector2(9, 5.5) * k), hose.darkened(0.2))
-	# Eis oder Ballon
-	if gast["extra"] == "eis":
-		var e := arm_r + Vector2(1, -2) * k
-		draw_colored_polygon(PackedVector2Array([e + Vector2(-2.5, 0) * k, e + Vector2(2.5, 0) * k, e + Vector2(0, 6) * k]), Color(0.85, 0.62, 0.3))
-		draw_circle(e + Vector2(0, -1.5) * k, 3 * k, Color(1.0, 0.7, 0.8))
-	elif gast["extra"] == "ballon" and not regen:
+	var arm_r := p + Vector2(8, -24) * k if jubel else p + Vector2(6 + schwung * 1.5, -9) * k
+	if links:
+		arm_r.x = p.x - (arm_r.x - p.x)
+	if gast["extra"] == "ballon" and not regen:
 		var wind := sin(Time.get_ticks_msec() / 600.0 + gast["versatz"].x) * 3.0
 		var ballon := arm_r + Vector2(4 + wind, -26) * k
 		draw_line(arm_r, ballon + Vector2(0, 7) * k, Color(0.9, 0.9, 0.9), 1)
@@ -2346,7 +2451,7 @@ func _zeichne_gast_innen(gast: Dictionary, pos: Vector2, richtung: Vector2) -> v
 		draw_colored_polygon(schirm, hemd.lightened(0.25))
 		draw_polyline(schirm, hemd.darkened(0.3), 2)
 	# Was der Gast gerade braucht (Hunger, Klo, müde, schlechte Laune)
-	if gast["staunen"] <= 0.0 and gast.get("zeigt", "") != "":
+	if gast["staunen"] <= 0.0 and gast.get("zeigt", "") != "" and gast.get("zeig_an", 0.0) > 0.0:
 		var wb := kopf + Vector2(11, -17) * k
 		draw_colored_polygon(PackedVector2Array([wb + Vector2(-5, 5), wb + Vector2(-1, 7), wb + Vector2(-9, 12)]), Color(1, 1, 1, 0.95))
 		draw_circle(wb, 10, Color(1, 1, 1, 0.95))
@@ -2380,13 +2485,14 @@ func _zeichne_gast_innen(gast: Dictionary, pos: Vector2, richtung: Vector2) -> v
 func _zeichne_personal(f: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 	_gross_um(pos, MENSCH_GROESSE)
 	_zeichne_personal_innen(f, pos, richtung)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
+	_basis = Transform2D.IDENTITY
+	draw_set_transform_matrix(_basis)
 
 
 func _zeichne_personal_innen(f: Dictionary, pos: Vector2, richtung: Vector2) -> void:
 	var war_regen := regen
 	regen = false # Personal arbeitet ohne Schirm
-	_zeichne_gast(f, pos, richtung)
+	_zeichne_gast_innen(f, pos, richtung)
 	regen = war_regen
 	var arbeitet: bool = f["arbeit"] > 0.0
 	var wackeln := sin(Time.get_ticks_msec() / 90.0) * 4.0 if arbeitet else 0.0
