@@ -347,6 +347,8 @@ func stand_bauen(r: Rect2i, art: String) -> int:
 		for i in FischDaten.BECKEN_START:
 			becken.append([])
 		staende[nummer]["becken"] = becken
+	if art in ["kleintierhaus", "gewaechshaus"]:
+		staende[nummer]["plaetze"] = Haeuser.leere_plaetze()
 	_flaeche_setzen(r, STAND, nummer)
 	if not _laedt:
 		effekt_staub(r)
@@ -874,6 +876,31 @@ func attraktivitaet() -> int:
 	return roundi(punkte)
 
 
+## Alles, was drinnen ist (Aquariat, Kleintierhaus, Gewächshaus): Regen und Nacht machen ihm nichts aus.
+func drinnen_punkte() -> int:
+	var punkte := aquariat_punkte()
+	for nummer in staende:
+		var stand: Dictionary = staende[nummer]
+		if stand.has("plaetze") and rect_am_weg(stand["rect"]) and not stand.get("kaputt", false):
+			punkte += Haeuser.punkte(stand)
+	return punkte
+
+
+## Pflanzen im Gewächshaus wachsen, bis sie blühen.
+func _haeuser_schritt(delta: float) -> void:
+	for nummer in staende:
+		var stand: Dictionary = staende[nummer]
+		if stand["art"] != "gewaechshaus":
+			continue
+		for platz in stand["plaetze"]:
+			if platz["art"] != "" and platz["wachs"] < 1.0:
+				var dauer: float = Haeuser.WACHS_DAUER[Haeuser.stufe_von("gewaechshaus", platz["art"])]
+				platz["wachs"] = minf(1.0, platz["wachs"] + delta / dauer)
+				if platz["wachs"] >= 1.0 and not _laedt:
+					var r: Rect2i = stand["rect"]
+					effekt_muenze((Vector2(r.position) + Vector2(r.size.x / 2.0, 0.2)) * KACHEL, "Blüht!")
+
+
 ## Wie viele Gäste lockt das Aquariat an? Zählt nur, wenn es an einem Weg liegt.
 ## Das Aquariat ist drinnen: Regen und Nacht machen ihm nichts aus.
 func aquariat_punkte() -> int:
@@ -1307,6 +1334,7 @@ func _naechstes_ziel(gast: Dictionary) -> Variant:
 
 func _process(delta: float) -> void:
 	_tiere_bewegen(delta)
+	_haeuser_schritt(delta)
 	_gaeste_bewegen(delta)
 	_personal_bewegen(delta)
 	_ausbrecher_bewegen(delta)
@@ -2125,6 +2153,8 @@ func lichter() -> Array:
 		match stand["art"]:
 			"aquariat":
 				liste.append([m, 230.0, Color(0.3, 0.7, 1.0)])
+			"kleintierhaus", "gewaechshaus":
+				liste.append([m, 200.0, Color(1.0, 0.85, 0.5)])
 			"essen", "merch", "restaurant", "eiswagen", "getraenke", "popcorn", "ballon", "pavillon":
 				liste.append([m, 120.0, Color(1.0, 0.7, 0.35)])
 			"brunnen":
@@ -2888,6 +2918,10 @@ func _zeichne_stand(nummer: int, zeit: float) -> void:
 			_zeichne_wagen(pr, daten, zeit)
 		"restaurant":
 			_zeichne_restaurant(pr, daten)
+		"kleintierhaus":
+			_zeichne_kleintierhaus(pr, nummer, zeit)
+		"gewaechshaus":
+			_zeichne_gewaechshaus(pr, nummer, zeit)
 		"toilette":
 			_zeichne_toilette(pr)
 		"muelleimer":
@@ -3068,6 +3102,94 @@ func _zeichne_restaurant(pr: Rect2, daten: Dictionary) -> void:
 		draw_line(tp + Vector2(0, -12), tp + Vector2(0, -40), Color(0.5, 0.5, 0.5), 1.5)
 		var sp := tp + Vector2(0, -42)
 		draw_colored_polygon(PackedVector2Array([sp + Vector2(-22, 8), sp + Vector2(0, -6), sp + Vector2(22, 8)]), farbe.lightened(0.2) if k == 0 else Color(0.95, 0.93, 0.85))
+
+
+## Kleintierhaus: Holzhaus mit Fenstern, in denen man Terrarien sieht, und Schmetterlingen auf dem Dach.
+func _zeichne_kleintierhaus(pr: Rect2, nummer: int, zeit: float) -> void:
+	var innen := pr.grow(-14)
+	var wand := Color(0.78, 0.6, 0.4)
+	var deckel := _kasten(innen, 54, wand, wand.darkened(0.2), Color(0, 0, 0, 0))
+	var e := raute(innen)
+	# Bretter
+	for k in 4:
+		var y := -10.0 - k * 12.0
+		draw_line(e[3] + Vector2(0, y), e[2] + Vector2(0, y), wand.darkened(0.15), 1.5)
+		draw_line(e[2] + Vector2(0, y), e[1] + Vector2(0, y), wand.darkened(0.3), 1.5)
+	# Fenster mit Tieren dahinter
+	var plaetze: Array = staende[nummer].get("plaetze", [])
+	for k in 3:
+		var f := e[3].lerp(e[2], 0.18 + k * 0.25) + Vector2(-13, -42)
+		var r := Rect2(f, Vector2(26, 22))
+		var art: String = plaetze[k]["art"] if k < plaetze.size() else ""
+		draw_rect(r, Color(0.55, 0.78, 0.5) if art != "" else Color(0.3, 0.35, 0.38))
+		if art != "":
+			Haeuser.zeichne_kleintier(self, art, r.position + Vector2(13, 20), 0.4, zeit + k)
+		draw_rect(r, Color(0.35, 0.22, 0.12), false, 2.5)
+	var tuer := e[3].lerp(e[2], 0.92)
+	draw_rect(Rect2(tuer + Vector2(-9, -30), Vector2(18, 30)), Color(0.35, 0.5, 0.25))
+	# Grünes Dach
+	var mitte := (deckel[0] + deckel[2]) * 0.5
+	var spitze := mitte + Vector2(0, -40)
+	var dach := []
+	for i in 4:
+		dach.append(deckel[i] + (deckel[i] - mitte) * 0.15)
+	for i in 4:
+		draw_colored_polygon(PackedVector2Array([dach[i], dach[(i + 1) % 4], spitze]), Color(0.3, 0.55, 0.28).darkened(0.12 * ((i + 1) % 2)))
+	# Schild und Schmetterlinge
+	var schild := e[3].lerp(e[2], 0.5) + Vector2(0, -66)
+	draw_rect(Rect2(schild + Vector2(-58, -10), Vector2(116, 20)), Color(0.98, 0.95, 0.85))
+	draw_string(_schrift, schild + Vector2(-58, 5), "KLEINTIERE", HORIZONTAL_ALIGNMENT_CENTER, 116, 13, Color(0.3, 0.45, 0.2))
+	for k in 2:
+		var bp := spitze + Vector2(sin(zeit * 0.8 + k * 3.0) * 40, -10 + cos(zeit * 1.1 + k) * 12)
+		var schlag: float = absf(sin(zeit * 9.0 + k))
+		Haeuser._oval(self, bp + Vector2(-3, 0), Vector2(4 * schlag + 1, 4), [Color(1, 0.6, 0.2), Color(0.4, 0.6, 1.0)][k])
+		Haeuser._oval(self, bp + Vector2(3, 0), Vector2(4 * schlag + 1, 4), [Color(1, 0.6, 0.2), Color(0.4, 0.6, 1.0)][k])
+
+
+## Gewächshaus: Glashaus mit weißem Rahmen, drinnen sieht man Pflanzen und Blüten.
+func _zeichne_gewaechshaus(pr: Rect2, nummer: int, zeit: float) -> void:
+	var innen := pr.grow(-12)
+	var e := raute(innen)
+	var hoch := Vector2(0, -50)
+	var glas := Color(0.7, 0.9, 0.85, 0.45)
+	# Boden mit Beeten
+	draw_colored_polygon(e, Color(0.45, 0.32, 0.2))
+	var plaetze: Array = staende[nummer].get("plaetze", [])
+	var mitte := (e[0] + e[2]) * 0.5
+	# Pflanzen innen (hinten zuerst)
+	for k in mini(plaetze.size(), 8):
+		var pl: Dictionary = plaetze[k]
+		if pl["art"] == "":
+			continue
+		var gx := 0.2 + (k % 4) * 0.2
+		var gy := 0.3 + (k / 4) * 0.4
+		var g := innen.position + innen.size * Vector2(gx, gy)
+		Haeuser.zeichne_pflanze(self, pl["art"], bild(g), 0.55, pl["wachs"], zeit + k)
+	# Glaswände und Rahmen
+	draw_colored_polygon(PackedVector2Array([e[3], e[2], e[2] + hoch, e[3] + hoch]), glas)
+	draw_colored_polygon(PackedVector2Array([e[2], e[1], e[1] + hoch, e[2] + hoch]), Color(glas.r, glas.g, glas.b, 0.55))
+	var first_l := e[0].lerp(e[3], 0.5) + hoch + Vector2(0, -36)
+	var first_r := e[1].lerp(e[2], 0.5) + hoch + Vector2(0, -36)
+	draw_colored_polygon(PackedVector2Array([e[3] + hoch, e[2] + hoch, first_r, first_l]), Color(0.8, 0.95, 0.95, 0.5))
+	draw_colored_polygon(PackedVector2Array([e[2] + hoch, e[1] + hoch, first_r]), Color(0.75, 0.9, 0.92, 0.55))
+	var weiss := Color(0.97, 0.97, 0.95)
+	for i in 4:
+		draw_line(e[i], e[i] + hoch, weiss, 3)
+	for t in [0.33, 0.66]:
+		draw_line(e[3].lerp(e[2], t), e[3].lerp(e[2], t) + hoch, weiss, 2)
+		draw_line(e[2].lerp(e[1], t), e[2].lerp(e[1], t) + hoch, weiss, 2)
+		draw_line(e[3].lerp(e[2], t) + hoch, first_l.lerp(first_r, t), weiss, 2)
+	draw_line(e[3] + hoch, e[2] + hoch, weiss, 3)
+	draw_line(e[2] + hoch, e[1] + hoch, weiss, 3)
+	draw_line(first_l, first_r, weiss, 3)
+	draw_line(e[3] + hoch, first_l, weiss, 3)
+	draw_line(e[2] + hoch, first_r, weiss, 3)
+	draw_line(e[1] + hoch, first_r, weiss, 3)
+	# Glanz
+	draw_line(e[3].lerp(e[2], 0.1) + Vector2(0, -12), e[3].lerp(e[2], 0.25) + Vector2(0, -40), Color(1, 1, 1, 0.5), 3)
+	var schild := e[3].lerp(e[2], 0.5) + Vector2(0, -8)
+	draw_rect(Rect2(schild + Vector2(-60, -10), Vector2(120, 20)), Color(0.25, 0.45, 0.25))
+	draw_string(_schrift, schild + Vector2(-60, 5), "GEWÄCHSHAUS", HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color(1, 1, 0.9))
 
 
 ## Das Aquariat: ein großes Haus mit Glaskuppel voller Wasser und Fische.
@@ -4072,6 +4194,8 @@ func als_daten() -> Dictionary:
 			eintrag["kaputt"] = true
 		if staende[nummer].has("tierart"):
 			eintrag["tierart"] = staende[nummer]["tierart"]
+		if staende[nummer].has("plaetze"):
+			eintrag["plaetze"] = staende[nummer]["plaetze"]
 		stand_liste.append(eintrag)
 	var personal_liste := []
 	for f in personal:
@@ -4203,6 +4327,12 @@ func aus_daten(d: Dictionary, neues_biom: int) -> Array:
 				staende[nummer]["kaputt"] = true
 			if art == "unterschlupf" and TierDaten.TIERE.has(str(st.get("tierart", ""))):
 				staende[nummer]["tierart"] = str(st["tierart"])
+			if staende[nummer].has("plaetze") and st.get("plaetze") is Array:
+				var liste: Array = st["plaetze"]
+				for i in mini(liste.size(), Haeuser.PLAETZE):
+					var pl = liste[i]
+					if pl is Dictionary and Haeuser.daten(art).has(str(pl.get("art", ""))):
+						staende[nummer]["plaetze"][i] = {"art": str(pl["art"]), "wachs": clampf(float(pl.get("wachs", 0.0)), 0.0, 1.0)}
 			if art == "aquariat" and st.has("becken"):
 				var becken: Array = []
 				for b in st["becken"]:

@@ -182,7 +182,7 @@ func _process(delta: float) -> void:
 	for i in welten.size():
 		if not karte_verbunden(i):
 			continue
-		var beliebtheit: float = welten[i].attraktivitaet() * draussen + welten[i].aquariat_punkte() * drinnen
+		var beliebtheit: float = welten[i].attraktivitaet() * draussen + welten[i].drinnen_punkte() * drinnen
 		if beliebtheit <= 0.0:
 			continue
 		_gast_timer_je_karte[i] += delta
@@ -399,7 +399,7 @@ func beliebtheit_gesamt() -> int:
 	var summe := 0
 	for i in welten.size():
 		if karte_verbunden(i):
-			summe += welten[i].attraktivitaet() + welten[i].aquariat_punkte()
+			summe += welten[i].attraktivitaet() + welten[i].drinnen_punkte()
 	return summe
 
 
@@ -1927,6 +1927,8 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 					ui.zeige_reparatur(welt.stand_bei(p))
 				elif stand["art"] == "aquariat":
 					ui.zeige_aquariat(welt.stand_bei(p))
+				elif stand.has("plaetze"):
+					ui.zeige_haus(welt.stand_bei(p))
 				elif stand["art"] == "unterschlupf":
 					ui.zeige_safari(welt.stand_bei(p))
 				elif bau.has("impuls"):
@@ -2004,6 +2006,43 @@ func _weg_bauen(p: Vector2i, pfad := false) -> void:
 			auftrag_ereignis("wege", 1)
 
 
+## Kleintierhaus/Gewächshaus: ein Tier oder Samen kaufen und in den ersten freien Platz setzen.
+func haus_kaufen(nummer: int, art: String) -> String:
+	if not welt.staende.has(nummer):
+		return "Das Haus gibt es nicht mehr."
+	var stand: Dictionary = welt.staende[nummer]
+	var haus: String = stand["art"]
+	var stufe := Haeuser.stufe_von(haus, art)
+	if level < Haeuser.STUFE_LEVEL[stufe]:
+		return "%s gibt es ab Zoo-Level %d." % [Haeuser.name_von(haus, art), Haeuser.STUFE_LEVEL[stufe]]
+	var preis := Haeuser.preis_von(haus, art)
+	if geld < preis:
+		return "Nicht genug Geld! Das kostet %d $." % preis
+	for platz in stand["plaetze"]:
+		if platz["art"] == "":
+			platz["art"] = art
+			platz["wachs"] = 0.0
+			buchen("unterhalt", -preis)
+			xp_bekommen(5 + stufe * 10)
+			return ""
+	return "Alle %d Plätze sind belegt. Tippe auf einen Platz, um ihn frei zu machen." % Haeuser.PLAETZE
+
+
+## Einen Platz frei machen: Tiere werden für die Hälfte verkauft, Pflanzen kommen weg.
+func haus_leeren(nummer: int, i: int) -> int:
+	if not welt.staende.has(nummer):
+		return 0
+	var stand: Dictionary = welt.staende[nummer]
+	var platz: Dictionary = stand["plaetze"][i]
+	if platz["art"] == "":
+		return 0
+	var zurueck := Haeuser.preis_von(stand["art"], platz["art"]) / 2 if stand["art"] == "kleintierhaus" else 0
+	geld += zurueck
+	platz["art"] = ""
+	platz["wachs"] = 0.0
+	return zurueck
+
+
 ## Warum kann man das noch nicht bauen? "" = man kann.
 func bau_sperre(bau_id: String) -> String:
 	var bau := TierDaten.bau_daten(bau_id)
@@ -2056,6 +2095,10 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 			ui.meldung("%s gebaut! Tiere in Gehegen daneben werden glücklicher." % bau["name"])
 		elif bau_id == "unterschlupf":
 			ui.meldung("Unterschlupf gebaut! Setze jetzt ein Tier aus der Kiste ein.\nIn jeden Unterschlupf passt nur eine Tierart.", 4.5)
+		elif bau_id == "kleintierhaus" and welt.rect_am_weg(welt.vorschau_rect):
+			ui.meldung("Kleintierhaus gebaut! Tippe es an, um Tiere für die Terrarien zu kaufen.", 5.0)
+		elif bau_id == "gewaechshaus" and welt.rect_am_weg(welt.vorschau_rect):
+			ui.meldung("Gewächshaus gebaut! Tippe es an, um Samen zu pflanzen. Blühende Pflanzen locken Gäste an.", 5.0)
 		elif bau_id == "aquariat" and welt.rect_am_weg(welt.vorschau_rect):
 			ui.meldung("Aquariat gebaut! Tippe es an, um hineinzugehen. Fische fängst du beim Angeln (Expedition).", 5.0)
 		elif not welt.rect_am_weg(welt.vorschau_rect):

@@ -140,6 +140,14 @@ var angel_zu_frueh := 0.0
 
 # Aquariat (Innenansicht)
 var aq_fenster: Control
+var haus_fenster: Control
+var haus_titel: Label
+var haus_info: Label
+var haus_plaetze: Array = [] # Knöpfe für die 8 Terrarien/Beete
+var haus_laden: HBoxContainer
+var haus_nummer := -1
+var _haus_leeren_wahl := -1 # zweimal tippen = frei machen
+var _haus_timer := 0.0
 var aq_hinten: Control
 var aq_nummer := -1
 var aq_titel: Label
@@ -200,6 +208,7 @@ func _ready() -> void:
 	_baue_fangen()
 	_baue_angeln()
 	_baue_aquariat()
+	_baue_haus()
 	_baue_becken_popup()
 	_baue_wetter_anzeige()
 	_baue_reittier_wahl()
@@ -1025,6 +1034,19 @@ func _bau_vorschau(c: Control, id: String) -> void:
 		"statue":
 			c.draw_rect(Rect2(m + Vector2(-20, 10), Vector2(40, 12)), Color(0.55, 0.55, 0.6))
 			TierDaten.zeichne_tier(c, "loewe*g", m + Vector2(0, -4), 0.75, false)
+		"kleintierhaus":
+			c.draw_rect(Rect2(m + Vector2(-30, -4), Vector2(60, 26)), Color(0.78, 0.6, 0.4))
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-36, -2), m + Vector2(0, -26), m + Vector2(36, -2)]), Color(0.3, 0.55, 0.28))
+			c.draw_rect(Rect2(m + Vector2(-24, 2), Vector2(22, 16)), Color(0.55, 0.78, 0.5))
+			Haeuser.zeichne_kleintier(c, "pfeilgiftfrosch", m + Vector2(-13, 17), 0.5, 0.0)
+			Haeuser.zeichne_kleintier(c, "schmetterling", m + Vector2(16, 0), 0.5, 0.0)
+		"gewaechshaus":
+			c.draw_rect(Rect2(m + Vector2(-32, -4), Vector2(64, 26)), Color(0.7, 0.9, 0.88))
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-34, -4), m + Vector2(0, -24), m + Vector2(34, -4)]), Color(0.8, 0.95, 0.95))
+			Haeuser.zeichne_pflanze(c, "sonnenblume", m + Vector2(-14, 22), 0.45, 1.0, 0.0)
+			Haeuser.zeichne_pflanze(c, "tulpe", m + Vector2(12, 22), 0.5, 1.0, 0.0)
+			for x in [-32, 0, 32]:
+				c.draw_line(m + Vector2(x, 22), m + Vector2(x, -4), Color.WHITE, 2)
 		"aquariat":
 			c.draw_rect(Rect2(m + Vector2(-30, 0), Vector2(60, 22)), Color(0.85, 0.92, 0.98))
 			var kuppel := PackedVector2Array()
@@ -2659,6 +2681,13 @@ func _process(delta: float) -> void:
 			meldung_box.visible = false
 	if info_fenster.visible:
 		_gehege_info_aktualisieren()
+	if haus_fenster.visible:
+		_haus_timer -= delta
+		for b in haus_plaetze:
+			b.queue_redraw()
+		if _haus_timer <= 0.0:
+			_haus_timer = 1.0
+			_haus_info_setzen()
 	_fenster_einpassen()
 	_leisten_anordnen()
 	if angel_phase != "":
@@ -3446,6 +3475,165 @@ func _baue_aquariat() -> void:
 	aq_eimer_label = _label("", 20)
 	aq_eimer_label.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 	spalte.add_child(aq_eimer_label)
+
+
+# ---------------------------------------------------------------- Kleintierhaus und Gewächshaus
+
+func _baue_haus() -> void:
+	var teile := _fenster("Kleintierhaus")
+	haus_fenster = teile[0]
+	haus_titel = teile[2]
+	var inhalt: VBoxContainer = teile[1]
+	haus_info = _label("", 18)
+	haus_info.add_theme_color_override("font_color", Color(0.75, 0.95, 0.75))
+	inhalt.add_child(haus_info)
+	var raster := GridContainer.new()
+	raster.columns = 4
+	raster.add_theme_constant_override("h_separation", 10)
+	raster.add_theme_constant_override("v_separation", 10)
+	inhalt.add_child(raster)
+	haus_plaetze.clear()
+	for i in Haeuser.PLAETZE:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(220, 150)
+		b.pressed.connect(func(): _haus_platz_getippt(i))
+		b.draw.connect(func(): _zeichne_haus_platz(b, i))
+		raster.add_child(b)
+		haus_plaetze.append(b)
+	var unter := _label("Kaufen (kommt in den ersten freien Platz):", 18)
+	inhalt.add_child(unter)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(920, 128)
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inhalt.add_child(scroll)
+	haus_laden = HBoxContainer.new()
+	haus_laden.add_theme_constant_override("separation", 8)
+	scroll.add_child(haus_laden)
+
+
+func zeige_haus(nummer: int) -> void:
+	haus_nummer = nummer
+	_haus_leeren_wahl = -1
+	var stand: Dictionary = spiel.welt.staende.get(nummer, {})
+	if stand.is_empty():
+		return
+	var haus: String = stand["art"]
+	haus_titel.text = "Kleintierhaus" if haus == "kleintierhaus" else "Gewächshaus"
+	for kind in haus_laden.get_children():
+		kind.get_parent().remove_child(kind)
+		kind.queue_free()
+	var arten: Array = Haeuser.daten(haus).keys()
+	arten.sort_custom(func(a, b): return Haeuser.stufe_von(haus, a) < Haeuser.stufe_von(haus, b))
+	for art in arten:
+		var stufe := Haeuser.stufe_von(haus, art)
+		var gesperrt: bool = spiel.level < Haeuser.STUFE_LEVEL[stufe]
+		var b := _knopf("", func():
+			var fehler: String = spiel.haus_kaufen(haus_nummer, art)
+			if fehler != "":
+				meldung(fehler)
+			else:
+				meldung("%s %s!" % [Haeuser.name_von(haus, art), "eingezogen" if haus == "kleintierhaus" else "gepflanzt"], 2.0)
+			_haus_info_setzen())
+		b.custom_minimum_size = Vector2(150, 120)
+		b.disabled = gesperrt
+		var bild := Control.new()
+		bild.custom_minimum_size = Vector2(150, 64)
+		bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bild.draw.connect(func():
+			var z := Time.get_ticks_msec() / 1000.0
+			if haus == "kleintierhaus":
+				Haeuser.zeichne_kleintier(bild, art, Vector2(75, 58), 0.9, z)
+			else:
+				Haeuser.zeichne_pflanze(bild, art, Vector2(75, 62), 0.85, 1.0, z))
+		var spalte := VBoxContainer.new()
+		spalte.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		spalte.set_anchors_preset(Control.PRESET_FULL_RECT)
+		spalte.add_theme_constant_override("separation", 0)
+		spalte.add_child(bild)
+		var name_label := _label(Haeuser.name_von(haus, art), 15)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name_label.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[stufe])
+		spalte.add_child(name_label)
+		var preis_label := _label(("ab Level %d" % Haeuser.STUFE_LEVEL[stufe]) if gesperrt else ("%d $" % Haeuser.preis_von(haus, art)), 15)
+		preis_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		preis_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		preis_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		spalte.add_child(preis_label)
+		b.add_child(spalte)
+		haus_laden.add_child(b)
+	_haus_info_setzen()
+	_oeffne(haus_fenster)
+
+
+func _haus_info_setzen() -> void:
+	var stand: Dictionary = spiel.welt.staende.get(haus_nummer, {})
+	if stand.is_empty():
+		haus_fenster.visible = false
+		return
+	var belegt := 0
+	var bluehend := 0
+	for pl in stand["plaetze"]:
+		if pl["art"] != "":
+			belegt += 1
+			if pl["wachs"] >= 1.0:
+				bluehend += 1
+	var text := ""
+	if stand["art"] == "kleintierhaus":
+		text = "%d von %d Terrarien belegt  ·  lockt %d Gäste-Punkte an" % [belegt, Haeuser.PLAETZE, Haeuser.punkte(stand)]
+	else:
+		text = "%d von %d Beeten bepflanzt, %d blühen  ·  lockt %d Gäste-Punkte an" % [belegt, Haeuser.PLAETZE, bluehend, Haeuser.punkte(stand)]
+	if not spiel.welt.rect_am_weg(stand["rect"]):
+		text += "\nKein Weg! Gäste können nicht herein."
+	else:
+		text += "\nVerschiedene Arten bringen extra Punkte. Bei Regen und nachts besonders beliebt."
+	haus_info.text = text
+
+
+func _haus_platz_getippt(i: int) -> void:
+	var stand: Dictionary = spiel.welt.staende.get(haus_nummer, {})
+	if stand.is_empty():
+		return
+	var pl: Dictionary = stand["plaetze"][i]
+	if pl["art"] == "":
+		meldung("Dieser Platz ist frei. Kaufe unten etwas!", 2.0)
+		return
+	var haus: String = stand["art"]
+	if _haus_leeren_wahl != i:
+		_haus_leeren_wahl = i
+		var was := "verkaufen (für %d $)" % (Haeuser.preis_von(haus, pl["art"]) / 2) if haus == "kleintierhaus" else "ausgraben"
+		var zustand := "" if haus == "kleintierhaus" else ("  ·  blüht" if pl["wachs"] >= 1.0 else "  ·  wächst noch: %d %%" % roundi(pl["wachs"] * 100.0))
+		meldung("%s (%s)%s\nNochmal tippen zum %s." % [Haeuser.name_von(haus, pl["art"]), Haeuser.STUFEN_NAMEN[Haeuser.stufe_von(haus, pl["art"])], zustand, was], 3.5)
+		return
+	_haus_leeren_wahl = -1
+	var zurueck: int = spiel.haus_leeren(haus_nummer, i)
+	meldung("Platz ist frei%s." % ((" (+%d $)" % zurueck) if zurueck > 0 else ""), 2.0)
+	_haus_info_setzen()
+
+
+func _zeichne_haus_platz(b: Button, i: int) -> void:
+	var stand: Dictionary = spiel.welt.staende.get(haus_nummer, {})
+	if stand.is_empty() or i >= stand["plaetze"].size():
+		return
+	var pl: Dictionary = stand["plaetze"][i]
+	var r := Rect2(Vector2(8, 8), b.size - Vector2(16, 16))
+	var zeit := Time.get_ticks_msec() / 1000.0 + i
+	if stand["art"] == "kleintierhaus":
+		Haeuser.zeichne_terrarium(b, r, pl["art"], zeit)
+		if pl["art"] != "":
+			Haeuser.zeichne_kleintier(b, pl["art"], r.position + Vector2(r.size.x * 0.5, r.size.y * 0.85), 1.1, zeit)
+	else:
+		b.draw_rect(r, Color(0.78, 0.92, 0.9))
+		b.draw_rect(Rect2(r.position + Vector2(0, r.size.y * 0.72), Vector2(r.size.x, r.size.y * 0.28)), Color(0.42, 0.3, 0.18))
+		if pl["art"] != "":
+			Haeuser.zeichne_pflanze(b, pl["art"], r.position + Vector2(r.size.x * 0.5, r.size.y * 0.8), 1.25, pl["wachs"], zeit)
+			if pl["wachs"] < 1.0:
+				b.draw_rect(Rect2(r.position + Vector2(10, r.size.y - 12), Vector2((r.size.x - 20) * pl["wachs"], 6)), Color(0.4, 0.85, 0.35))
+		b.draw_rect(r, Color(0.95, 0.95, 0.93), false, 4.0)
+	if pl["art"] == "":
+		b.draw_string(ThemeDB.fallback_font, r.position + Vector2(0, r.size.y * 0.5), "frei", HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 22, Color(1, 1, 1, 0.6))
+	if _haus_leeren_wahl == i:
+		b.draw_rect(r, Color(1, 0.4, 0.3), false, 5.0)
 
 
 func zeige_aquariat(nummer: int) -> void:
