@@ -397,8 +397,13 @@ func _felder_berechnen() -> void:
 			continue # kaputte Stände kann niemand benutzen
 		var art: String = staende[nummer]["art"]
 		var arten: Array = [art]
-		if art in ["blumen", "brunnen", "statue", "bank"]:
+		var bd := TierDaten.bau_daten(art)
+		if bd.has("deko"):
 			arten.append("deko")
+		if art == "restaurant":
+			arten.append("essen") # hungrige Gäste gehen auch ins Restaurant
+		if bd.get("ruhe", false):
+			arten.append("bank") # im Pavillon kann man sich ausruhen
 		var r: Rect2i = staende[nummer]["rect"]
 		for x in range(r.position.x - 1, r.end.x + 1):
 			for y in range(r.position.y - 1, r.end.y + 1):
@@ -1231,7 +1236,7 @@ func gast_spawnen() -> bool:
 		"rest": randf_range(40.0, 70.0), "geht": false, "farbe": farbe,
 		"hunger": randf_range(0.0, 0.5), "klo": randf_range(0.0, 0.4), "muede": randf_range(0.0, 0.3),
 		"laune": spiel.gast_start_laune(self) if spiel else 0.75, "will": "", "will_pause": 0.0, "nutzt": 0.0, "nutzt_art": "",
-		"zeigt": "", "merch": false, "muell": false, "beklagt": {},
+		"zeigt": "", "merch": false, "muell": false, "beklagt": {}, "gekauft": {},
 		"versatz": Vector2(randf_range(-14, 14), randf_range(-14, 14)),
 		"haut": haut[randi() % haut.size()], "haare": haare[randi() % haare.size()], "hose": hosen[randi() % hosen.size()],
 		"kind": randf() < 0.3, "extra": "eis" if wurf < 0.2 else ("ballon" if wurf < 0.35 else ("hut" if wurf < 0.5 else "")),
@@ -1536,6 +1541,14 @@ func _gast_auf_kachel(gast: Dictionary) -> void:
 	var d := feld_wert("deko", p)
 	if d >= 0 and d <= 1:
 		gast["laune"] += 0.01
+	# Kinder toben auf dem Spielplatz
+	if gast["kind"]:
+		var sp := feld_wert("spielplatz", p)
+		if sp >= 0 and sp <= 1:
+			gast["laune"] += 0.05
+			if randf() < 0.3:
+				gast["staunen"] = 1.2
+				gast["blase"] = "herz"
 	for f in personal:
 		if f["typ"] == "fuehrer" and absi(f["von"].x - p.x) + absi(f["von"].y - p.y) <= 2:
 			gast["laune"] += 0.03
@@ -1563,6 +1576,22 @@ func _gast_auf_kachel(gast: Dictionary) -> void:
 			gast["nutzt"] = 1.2
 			gast["nutzt_art"] = "merch"
 			return
+	# Kleine Stände: im Vorbeigehen ein Eis, ein Getränk, Popcorn oder einen Ballon kaufen
+	if spiel and gast["will"] == "":
+		var gekauft: Dictionary = gast.get("gekauft", {})
+		for art in IMPULS_STAENDE:
+			if gekauft.has(art) or feld_wert(art, p) != 0:
+				continue
+			gekauft[art] = true
+			gast["gekauft"] = gekauft
+			var chance := clampf(0.2 + 0.5 * gast["laune"], 0.0, 0.7) * clampf(1.4 - 0.45 * spiel.preis_verhaeltnis("essen"), 0.05, 1.0)
+			if art == "eiswagen":
+				chance *= {"sonne": 1.4, "regen": 0.3, "gewitter": 0.2}.get(spiel.wetter, 0.8)
+			elif art == "ballon":
+				chance *= 1.6 if gast["kind"] else 0.5
+			if randf() < chance:
+				_impuls_kaufen(gast, art, p)
+				return
 	# Ist ein Wunsch erfüllbar? Dann dorthin gehen
 	if gast["will"] == "" and gast["will_pause"] <= 0.0:
 		var bester := ""
@@ -1577,7 +1606,9 @@ func _gast_auf_kachel(gast: Dictionary) -> void:
 		gast["nutzt_art"] = art
 		match art:
 			"essen":
-				if spiel and randf() < spiel.kauf_chance("essen"):
+				if spiel and _stand_an("restaurant", p) >= 0 and _stand_an("essen", p) < 0 and randf() < spiel.kauf_chance("essen"):
+					_restaurant_kaufen(gast, p)
+				elif spiel and randf() < spiel.kauf_chance("essen"):
 					_kaufen(gast, "essen", p)
 					gast["hunger"] = 0.0
 					gast["nutzt"] = 2.0
@@ -1601,6 +1632,47 @@ func _gast_auf_kachel(gast: Dictionary) -> void:
 				gast["nutzt"] = 4.0
 				gast["nutzt_art"] = "bank"
 				gast["laune"] += 0.03
+
+
+func _impuls_kaufen(gast: Dictionary, art: String, p: Vector2i) -> void:
+	var preis: int = spiel.impuls_preis(art)
+	if Skills.hat("marktforschung"):
+		preis = roundi(preis * 1.25)
+	spiel.gast_zahlt(preis, TierDaten.bau_daten(art).get("konto", "imbiss"))
+	gast["laune"] += 0.04
+	gast["nutzt"] = 1.0
+	gast["nutzt_art"] = art
+	if art == "eiswagen" and gast["extra"] == "":
+		gast["extra"] = "eis"
+	elif art == "ballon":
+		gast["extra"] = "ballon"
+	elif art in ["popcorn", "getraenke"]:
+		gast["hunger"] = maxf(0.0, gast["hunger"] - 0.25)
+		gast["muell"] = gast["muell"] or randf() < 0.5
+	_stand_verdient(_stand_an(art, p), preis)
+
+
+func _restaurant_kaufen(gast: Dictionary, p: Vector2i) -> void:
+	var preis: int = spiel.preis("essen") * 2
+	if Skills.hat("marktforschung"):
+		preis = roundi(preis * 1.25)
+	spiel.gast_zahlt(preis, "imbiss")
+	gast["hunger"] = 0.0
+	gast["nutzt"] = 4.0
+	gast["laune"] += 0.15
+	gast["staunen"] = 1.2
+	gast["blase"] = "herz"
+	_stand_verdient(_stand_an("restaurant", p), preis)
+
+
+func _stand_verdient(nummer: int, preis: int) -> void:
+	if nummer < 0:
+		return
+	staende[nummer]["verdient"] += preis
+	if _muenz_pause.get(nummer, 0.0) <= 0.0:
+		_muenz_pause[nummer] = 1.0
+		var r: Rect2i = staende[nummer]["rect"]
+		effekt_muenze((Vector2(r.position) + Vector2(r.size.x / 2.0, 0.2)) * KACHEL, "+%d $" % preis)
 
 
 func _kaufen(gast: Dictionary, art: String, p: Vector2i) -> void:
@@ -1829,7 +1901,10 @@ func _arbeit_fertig(f: Dictionary) -> void:
 # ---------------------------------------------------------------- Überraschungen
 
 var ausbrecher: Array = [] # ausgebüxte Tiere: das Tier selbst, dazu "aus_gehege", "aus_zeit" und "aus_kachel"
-const STURM_ZIELE := ["essen", "merch", "toilette", "bank", "muelleimer", "blumen", "brunnen", "statue"]
+const STURM_ZIELE := ["essen", "merch", "toilette", "bank", "muelleimer", "blumen", "brunnen", "statue",
+	"eiswagen", "getraenke", "popcorn", "ballon", "spielplatz", "blumenbogen", "pavillon"]
+## Kleine Stände, an denen Gäste im Vorbeigehen kaufen
+const IMPULS_STAENDE := ["eiswagen", "getraenke", "popcorn", "ballon"]
 
 
 func kranke_im_gehege(nummer: int) -> int:
@@ -2050,7 +2125,7 @@ func lichter() -> Array:
 		match stand["art"]:
 			"aquariat":
 				liste.append([m, 230.0, Color(0.3, 0.7, 1.0)])
-			"essen", "merch":
+			"essen", "merch", "restaurant", "eiswagen", "getraenke", "popcorn", "ballon", "pavillon":
 				liste.append([m, 120.0, Color(1.0, 0.7, 0.35)])
 			"brunnen":
 				liste.append([m, 90.0, Color(0.5, 0.8, 1.0)])
@@ -2784,8 +2859,11 @@ func _zeichne_stand_boden(nummer: int) -> void:
 		"blumen":
 			draw_rect(pr.grow(-6), Color(0.62, 0.5, 0.35))
 			draw_rect(pr.grow(-10), Color(0.42, 0.28, 0.16))
-		"bank", "muelleimer":
+		"bank", "muelleimer", "hecke", "blumenbogen", "teich":
 			pass
+		"spielplatz":
+			draw_rect(pr.grow(-4), Color(0.92, 0.82, 0.55))
+			draw_rect(pr.grow(-4), Color(0.75, 0.62, 0.38), false, 3.0)
 		"unterschlupf":
 			draw_circle(pr.get_center(), pr.size.x * 0.48, Color(0.66, 0.52, 0.34, 0.7))
 			draw_circle(pr.get_center(), pr.size.x * 0.38, Color(0.6, 0.46, 0.3, 0.8))
@@ -2804,8 +2882,12 @@ func _zeichne_stand(nummer: int, zeit: float) -> void:
 	match stand["art"]:
 		"aquariat":
 			_zeichne_aquariat(pr, nummer, zeit)
-		"blumen", "bank", "brunnen", "statue":
+		"blumen", "bank", "brunnen", "statue", "hecke", "blumenbogen", "teich", "pavillon", "spielplatz":
 			_zeichne_deko(stand["art"], pr, zeit)
+		"eiswagen", "getraenke", "popcorn", "ballon":
+			_zeichne_wagen(pr, daten, zeit)
+		"restaurant":
+			_zeichne_restaurant(pr, daten)
 		"toilette":
 			_zeichne_toilette(pr)
 		"muelleimer":
@@ -2894,6 +2976,98 @@ func _zeichne_kiosk(pr: Rect2, daten: Dictionary) -> void:
 	draw_rect(Rect2(mitte + Vector2(-46, -12), Vector2(92, 22)), Color(0.98, 0.95, 0.85))
 	draw_rect(Rect2(mitte + Vector2(-46, -12), Vector2(92, 22)), farbe.darkened(0.3), false, 2.0)
 	draw_string(_schrift, mitte + Vector2(-46, 5), daten.get("schild", ""), HORIZONTAL_ALIGNMENT_CENTER, 92, 15, farbe.darkened(0.4))
+
+
+## Kleiner Verkaufswagen mit Sonnenschirm (Eis, Getränke, Popcorn, Ballons).
+func _zeichne_wagen(pr: Rect2, daten: Dictionary, zeit: float) -> void:
+	var farbe: Color = daten.get("farbe", Color(0.9, 0.4, 0.4))
+	var innen := pr.grow(-16)
+	var m := bild(pr.get_center())
+	Landschaft._ellipse(self, m + Vector2(6, 4), Vector2(30, 13), Color(0, 0, 0, 0.2))
+	var deckel := _kasten(innen, 26, Color(0.96, 0.95, 0.9), Color(0.82, 0.8, 0.76), Color(0.98, 0.97, 0.94))
+	var e := raute(innen)
+	# Streifen und Räder
+	draw_line(e[3] + Vector2(0, -20), e[2] + Vector2(0, -20), farbe, 5)
+	draw_line(e[2] + Vector2(0, -20), e[1] + Vector2(0, -20), farbe.darkened(0.15), 5)
+	for rp in [e[3].lerp(e[2], 0.25), e[3].lerp(e[2], 0.8)]:
+		draw_circle(rp + Vector2(0, -2), 5, Color(0.18, 0.18, 0.2))
+		draw_circle(rp + Vector2(0, -2), 2, Color(0.6, 0.6, 0.62))
+	var oben := (deckel[0] + deckel[2]) * 0.5
+	match daten["id"]:
+		"eiswagen":
+			for i in 3:
+				var k := oben + Vector2(-10 + i * 10, -2)
+				draw_circle(k, 5, [Color(1, 0.7, 0.8), Color(0.65, 0.42, 0.25), Color(0.95, 0.95, 0.8)][i])
+		"getraenke":
+			for i in 3:
+				draw_rect(Rect2(oben + Vector2(-12 + i * 9, -12), Vector2(6, 12)), [Color(0.95, 0.4, 0.2), Color(0.3, 0.75, 0.95), Color(0.5, 0.85, 0.3)][i])
+		"popcorn":
+			draw_rect(Rect2(oben + Vector2(-9, -20), Vector2(18, 20)), Color(0.85, 0.92, 0.98, 0.6))
+			for i in 9:
+				draw_circle(oben + Vector2(-6 + (i % 3) * 6, -4 - (i / 3) * 5), 3, Color(1, 0.96, 0.78))
+			draw_rect(Rect2(oben + Vector2(-9, -20), Vector2(18, 20)), Color(0.9, 0.2, 0.2), false, 2)
+	# Sonnenschirm
+	var stab := oben + Vector2(14, 0)
+	draw_line(stab, stab + Vector2(0, -46), Color(0.45, 0.45, 0.48), 2.5)
+	var sp := stab + Vector2(0, -50)
+	for i in 8:
+		var w0 := TAU * i / 8.0
+		var w1 := TAU * (i + 1) / 8.0
+		draw_colored_polygon(PackedVector2Array([sp, sp + Vector2(cos(w0) * 34, sin(w0) * 14 + 10), sp + Vector2(cos(w1) * 34, sin(w1) * 14 + 10)]),
+			farbe if i % 2 == 0 else Color(0.98, 0.96, 0.92))
+	if daten["id"] == "ballon":
+		for i in 4:
+			var bp := stab + Vector2(-22 + i * 9, -62 - (i % 2) * 10 + sin(zeit * 1.5 + i) * 2)
+			draw_line(bp, oben + Vector2(-4, -2), Color(0.3, 0.3, 0.3), 1)
+			draw_circle(bp, 7, [Color(1, 0.3, 0.4), Color(0.3, 0.6, 1), Color(1, 0.85, 0.2), Color(0.5, 0.85, 0.4)][i])
+			draw_circle(bp + Vector2(-2, -2), 2, Color(1, 1, 1, 0.6))
+	# Schild
+	var schild := sp + Vector2(0, -18)
+	draw_rect(Rect2(schild + Vector2(-36, -10), Vector2(72, 18)), Color(0.98, 0.95, 0.85))
+	draw_rect(Rect2(schild + Vector2(-36, -10), Vector2(72, 18)), farbe.darkened(0.3), false, 2.0)
+	draw_string(_schrift, schild + Vector2(-36, 4), daten.get("schild", ""), HORIZONTAL_ALIGNMENT_CENTER, 72, 12, farbe.darkened(0.45))
+
+
+## Restaurant: großes Haus mit Ziegeldach, Fenstern und Tischen mit Sonnenschirmen davor.
+func _zeichne_restaurant(pr: Rect2, daten: Dictionary) -> void:
+	var farbe: Color = daten.get("farbe", Color(0.6, 0.22, 0.18))
+	var haus := Rect2(pr.position + Vector2(14, 14), Vector2(pr.size.x - 28, pr.size.y * 0.55))
+	var wand := Color(0.95, 0.89, 0.77)
+	var deckel := _kasten(haus, 58, wand, wand.darkened(0.18), Color(0, 0, 0, 0))
+	var e := raute(haus)
+	# Fenster mit warmem Licht
+	for t in [0.2, 0.45, 0.7]:
+		var f := e[3].lerp(e[2], t) + Vector2(0, -38)
+		draw_rect(Rect2(f + Vector2(-9, 0), Vector2(18, 20)), Color(1, 0.88, 0.5))
+		draw_rect(Rect2(f + Vector2(-9, 0), Vector2(18, 20)), Color(0.45, 0.3, 0.2), false, 2)
+	var tuer := e[3].lerp(e[2], 0.88)
+	draw_rect(Rect2(tuer + Vector2(-8, -30), Vector2(16, 30)), Color(0.45, 0.28, 0.15))
+	for t in [0.3, 0.7]:
+		var f := e[2].lerp(e[1], t) + Vector2(0, -38)
+		draw_rect(Rect2(f + Vector2(-8, 0), Vector2(16, 18)), Color(0.9, 0.78, 0.45))
+	# Dach
+	var mitte := (deckel[0] + deckel[2]) * 0.5
+	var first_l := deckel[0].lerp(deckel[3], 0.5) + Vector2(0, -34)
+	var first_r := deckel[1].lerp(deckel[2], 0.5) + Vector2(0, -34)
+	draw_colored_polygon(PackedVector2Array([deckel[3], deckel[2], first_r, first_l]), farbe)
+	draw_colored_polygon(PackedVector2Array([deckel[0], deckel[1], first_r, first_l]), farbe.darkened(0.2))
+	draw_colored_polygon(PackedVector2Array([deckel[2], deckel[1], first_r]), farbe.darkened(0.3))
+	for i in 5:
+		var t := (i + 1) / 6.0
+		draw_line(deckel[3].lerp(deckel[2], t), first_l.lerp(first_r, t), farbe.darkened(0.25), 1.5)
+	# Schild über der Tür
+	var schild := mitte + Vector2(0, -52)
+	draw_rect(Rect2(schild + Vector2(-60, -11), Vector2(120, 22)), Color(0.2, 0.15, 0.12))
+	draw_string(_schrift, schild + Vector2(-60, 5), daten.get("schild", ""), HORIZONTAL_ALIGNMENT_CENTER, 120, 14, Color(1, 0.85, 0.4))
+	# Terrasse: Tische mit Schirmen
+	for k in 2:
+		var g := pr.position + Vector2(pr.size.x * (0.3 + k * 0.4), pr.size.y * 0.83)
+		var tp := bild(g)
+		Landschaft._ellipse(self, tp + Vector2(0, -12), Vector2(12, 6), Color(0.96, 0.96, 0.94))
+		draw_line(tp, tp + Vector2(0, -12), Color(0.4, 0.4, 0.4), 2)
+		draw_line(tp + Vector2(0, -12), tp + Vector2(0, -40), Color(0.5, 0.5, 0.5), 1.5)
+		var sp := tp + Vector2(0, -42)
+		draw_colored_polygon(PackedVector2Array([sp + Vector2(-22, 8), sp + Vector2(0, -6), sp + Vector2(22, 8)]), farbe.lightened(0.2) if k == 0 else Color(0.95, 0.93, 0.85))
 
 
 ## Das Aquariat: ein großes Haus mit Glaskuppel voller Wasser und Fische.
@@ -3009,6 +3183,93 @@ func _zeichne_deko(art: String, pr: Rect2, zeit: float) -> void:
 			var sockel := Rect2(pr.get_center() - Vector2(30, 30), Vector2(60, 60))
 			_kasten(sockel, 24, Color(0.6, 0.6, 0.64), Color(0.48, 0.48, 0.52), Color(0.7, 0.7, 0.74))
 			TierDaten.zeichne_tier(self, "loewe*g", m + Vector2(0, -26), 1.8, false)
+		"hecke":
+			Landschaft._ellipse(self, m + Vector2(6, 4), Vector2(22, 9), Color(0, 0, 0, 0.2))
+			draw_rect(Rect2(m + Vector2(-9, -14), Vector2(18, 14)), Color(0.62, 0.4, 0.26))
+			draw_rect(Rect2(m + Vector2(-10, -16), Vector2(20, 4)), Color(0.52, 0.32, 0.2))
+			draw_circle(m + Vector2(0, -34), 20, Color(0.16, 0.42, 0.18))
+			draw_circle(m + Vector2(-4, -38), 15, Color(0.22, 0.52, 0.22))
+			draw_circle(m + Vector2(-8, -43), 6, Color(0.35, 0.65, 0.32))
+		"blumenbogen":
+			var l := bild(pr.position + Vector2(10, 32))
+			var r := bild(pr.position + Vector2(54, 32))
+			var punkte := PackedVector2Array()
+			for i in 15:
+				var t := i / 14.0
+				punkte.append(l.lerp(r, t) + Vector2(0, -44 - sin(t * PI) * 28))
+			for seite in [l, r]:
+				draw_line(seite, seite + Vector2(0, -44), Color(0.3, 0.3, 0.32), 3)
+			draw_polyline(punkte, Color(0.3, 0.3, 0.32), 3)
+			for i in punkte.size():
+				draw_circle(punkte[i] + Vector2(0, 2), 6, Color(0.2, 0.5, 0.22))
+			for i in 22:
+				var t := i / 21.0
+				var q: Vector2
+				if t < 0.25:
+					q = l + Vector2(0, -44 * t / 0.25)
+				elif t > 0.75:
+					q = r + Vector2(0, -44 * (1.0 - t) / 0.25)
+				else:
+					var u := (t - 0.25) / 0.5
+					q = l.lerp(r, u) + Vector2(0, -44 - sin(u * PI) * 28)
+				draw_circle(q + Vector2(sin(i * 2.3) * 4, cos(i * 1.7) * 3), 3.2, Color(1, 0.3, 0.45) if i % 3 != 0 else Color(1, 0.85, 0.9))
+		"teich":
+			var rad := (e[1].x - e[3].x) * 0.4
+			Landschaft._ellipse(self, m, Vector2(rad + 6, (rad + 6) * 0.5), Color(0.55, 0.48, 0.38))
+			Landschaft._ellipse(self, m, Vector2(rad, rad * 0.5), Color(0.25, 0.52, 0.72))
+			Landschaft._ellipse(self, m + Vector2(-rad * 0.2, -rad * 0.1), Vector2(rad * 0.5, rad * 0.18), Color(0.45, 0.72, 0.9, 0.5))
+			for i in 4:
+				var bl := m + Vector2(cos(i * 1.9) * rad * 0.55, sin(i * 1.9) * rad * 0.25)
+				Landschaft._ellipse(self, bl, Vector2(9, 4.5), Color(0.28, 0.6, 0.28))
+				if i % 2 == 0:
+					draw_circle(bl + Vector2(0, -3), 3.5, Color(1, 0.75, 0.85))
+					draw_circle(bl + Vector2(0, -3), 1.5, Color(1, 0.9, 0.3))
+			var t := fmod(zeit * 0.6, 1.0)
+			draw_arc(m + Vector2(rad * 0.3, 2), 12 * t + 2, 0, TAU, 16, Color(1, 1, 1, 0.5 * (1.0 - t)), 1.2)
+			# Frosch
+			var fr := m + Vector2(-rad * 0.55, -rad * 0.05)
+			Landschaft._ellipse(self, fr, Vector2(6, 4), Color(0.35, 0.65, 0.25))
+			draw_circle(fr + Vector2(-3, -3), 2, Color(0.35, 0.65, 0.25))
+			draw_circle(fr + Vector2(3, -3), 2, Color(0.35, 0.65, 0.25))
+			draw_circle(fr + Vector2(-3, -3.5), 0.9, Color.BLACK)
+			draw_circle(fr + Vector2(3, -3.5), 0.9, Color.BLACK)
+		"pavillon":
+			var innen := pr.grow(-14)
+			var ecken := raute(innen)
+			Landschaft._ellipse(self, m + Vector2(6, 6), Vector2(70, 32), Color(0, 0, 0, 0.18))
+			draw_colored_polygon(ecken, Color(0.82, 0.8, 0.74))
+			for i in 4:
+				draw_line(ecken[i], ecken[i] + Vector2(0, -66), Color(0.96, 0.96, 0.93), 5)
+			# Bänke innen
+			draw_line(ecken[3].lerp(m, 0.4) + Vector2(0, -8), ecken[0].lerp(m, 0.4) + Vector2(0, -8), Color(0.62, 0.4, 0.22), 5)
+			var spitze := m + Vector2(0, -112)
+			var dach := []
+			for i in 4:
+				dach.append(ecken[i] + (ecken[i] - m) * 0.18 + Vector2(0, -66))
+			for i in 4:
+				var a: Vector2 = dach[i]
+				var b: Vector2 = dach[(i + 1) % 4]
+				draw_colored_polygon(PackedVector2Array([a, b, spitze]), Color(0.28, 0.55, 0.45).darkened(0.12 * (i % 2)))
+			draw_line(spitze, spitze + Vector2(0, -10), Color(0.9, 0.75, 0.3), 3)
+			draw_circle(spitze + Vector2(0, -12), 3, Color(0.95, 0.8, 0.3))
+		"spielplatz":
+			var a := bild(pr.position + Vector2(24, 24))
+			var b := bild(pr.position + Vector2(24, 100))
+			# Rutsche: Turm mit Dach und gelber Rutsche
+			_kasten(Rect2(pr.position + Vector2(14, 14), Vector2(24, 24)), 40, Color(0.9, 0.3, 0.25), Color(0.75, 0.22, 0.2), Color(0.95, 0.85, 0.6))
+			draw_colored_polygon(PackedVector2Array([a + Vector2(-20, -40), a + Vector2(0, -64), a + Vector2(20, -40)]), Color(0.3, 0.55, 0.9))
+			draw_line(a + Vector2(8, -36), b + Vector2(4, -4), Color(1, 0.8, 0.2), 9)
+			draw_line(a + Vector2(8, -36), b + Vector2(4, -4), Color(1, 0.9, 0.45), 3)
+			# Schaukel
+			var s1 := bild(pr.position + Vector2(90, 30))
+			var s2 := bild(pr.position + Vector2(90, 100))
+			for st in [s1, s2]:
+				draw_line(st, st + Vector2(0, -52), Color(0.4, 0.42, 0.48), 4)
+			draw_line(s1 + Vector2(0, -52), s2 + Vector2(0, -52), Color(0.4, 0.42, 0.48), 4)
+			var sm := s1.lerp(s2, 0.5) + Vector2(sin(zeit * 2.2) * 10, 0)
+			draw_line(s1.lerp(s2, 0.42) + Vector2(0, -52), sm + Vector2(-6, -14), Color(0.3, 0.3, 0.3), 1.5)
+			draw_line(s1.lerp(s2, 0.58) + Vector2(0, -52), sm + Vector2(6, -14), Color(0.3, 0.3, 0.3), 1.5)
+			draw_rect(Rect2(sm + Vector2(-9, -16), Vector2(18, 4)), Color(0.62, 0.4, 0.22))
 
 
 func _zeichne_laterne(pos: Vector2) -> void:

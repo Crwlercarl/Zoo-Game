@@ -747,6 +747,12 @@ func kauf_chance(art: String) -> float:
 	return clampf(0.9 - 0.4 * r, 0.02, 0.8)
 
 
+## Preis an den kleinen Ständen (Eis, Getränke, Popcorn, Ballons): folgt dem Imbiss-Preis.
+func impuls_preis(art: String) -> int:
+	var basis := float(TierDaten.bau_daten(art).get("impuls", 3))
+	return maxi(1, roundi(basis * preis("essen") / float(STANDARD_PREISE["essen"])))
+
+
 func gast_zahlt(betrag: int, konto: String) -> void:
 	buchen(konto, betrag)
 
@@ -1923,6 +1929,16 @@ func _tippen(bildschirm_pos: Vector2) -> void:
 					ui.zeige_aquariat(welt.stand_bei(p))
 				elif stand["art"] == "unterschlupf":
 					ui.zeige_safari(welt.stand_bei(p))
+				elif bau.has("impuls"):
+					ui.meldung("%s: Gäste kaufen im Vorbeigehen für %d $. Bisher %d $ verdient.%s" % [bau["name"], impuls_preis(stand["art"]), stand["verdient"],
+						"" if welt.rect_am_weg(stand["rect"]) else "\nEs fehlt noch ein Weg daneben!"])
+				elif stand["art"] == "restaurant":
+					ui.meldung("Restaurant: Ein Essen kostet %d $ (doppelter Imbiss-Preis). Bisher %d $ verdient.%s" % [preis("essen") * 2, stand["verdient"],
+						"" if welt.rect_am_weg(stand["rect"]) else "\nEs fehlt noch ein Weg daneben!"])
+				elif stand["art"] == "spielplatz":
+					ui.meldung("Spielplatz: Kinder, die vorbeikommen, bekommen richtig gute Laune.")
+				elif stand["art"] == "pavillon":
+					ui.meldung("Pavillon: Müde Gäste ruhen sich hier aus. Tiere daneben sind %d Punkte glücklicher." % bau["deko"])
 				elif bau.has("einnahme"):
 					var am_weg: bool = welt.rect_am_weg(stand["rect"])
 					ui.meldung("%s: Preis %d $ (%s), bisher %d $ verdient.%s" % [bau["name"], preis(stand["art"]), preis_meinung(stand["art"]), stand["verdient"],
@@ -1988,12 +2004,24 @@ func _weg_bauen(p: Vector2i, pfad := false) -> void:
 			auftrag_ereignis("wege", 1)
 
 
+## Warum kann man das noch nicht bauen? "" = man kann.
+func bau_sperre(bau_id: String) -> String:
+	var bau := TierDaten.bau_daten(bau_id)
+	if level < int(bau.get("level", 1)):
+		return "ab Level %d" % bau["level"]
+	var skill: String = bau.get("skill", "")
+	if skill != "" and not Skills.hat(skill):
+		return "Skill \"%s\" lernen" % Skills.daten(skill)["name"]
+	return ""
+
+
 ## Gehege und Stände: erst tippen = Vorschau, nochmal tippen = bauen.
 func _platzieren(bau_id: String, p: Vector2i) -> void:
 	var bau := TierDaten.bau_daten(bau_id)
 	var preis: int = bau["preis"]
-	if level < int(bau["level"]):
-		ui.meldung("%s gibt es ab Zoo-Level %d." % [bau["name"], bau["level"]])
+	var sperre := bau_sperre(bau_id)
+	if sperre != "":
+		ui.meldung("%s: %s" % [bau["name"], sperre])
 		return
 	if bau.get("safari", "") == "nein" and welt.safari:
 		ui.meldung("In der Safari gibt es keine Gehege und keine Fußwege.\nBaue Unterschlüpfe und eine Jeep-Spur.")

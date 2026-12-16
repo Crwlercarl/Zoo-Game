@@ -893,7 +893,7 @@ func _bau_sichtbarkeit() -> void:
 ## Kleines Vorschaubild für eine Kachel im Baumenü.
 func _bau_vorschau(c: Control, id: String) -> void:
 	var m := c.size / 2 + Vector2(0, 2)
-	var gesperrt: bool = spiel.level < int(bau_level[id])
+	var gesperrt: bool = spiel.bau_sperre(id) != ""
 	var daten := TierDaten.bau_daten(id)
 	if id.begins_with("boden_"):
 		var typ := id.trim_prefix("boden_")
@@ -933,6 +933,67 @@ func _bau_vorschau(c: Control, id: String) -> void:
 			for i in 4:
 				c.draw_rect(Rect2(m + Vector2(-28 + i * 14, -22), Vector2(14, 20)), farbe if i % 2 == 0 else Color.WHITE)
 			c.draw_string(ThemeDB.fallback_font, m + Vector2(-30, 16), daten["schild"], HORIZONTAL_ALIGNMENT_CENTER, 60, 11, Color(0.25, 0.12, 0.05))
+		"eiswagen", "getraenke", "popcorn", "ballon":
+			var farbe: Color = daten["farbe"]
+			c.draw_rect(Rect2(m + Vector2(-20, -2), Vector2(40, 18)), Color(0.95, 0.95, 0.92))
+			c.draw_rect(Rect2(m + Vector2(-20, -2), Vector2(40, 5)), farbe)
+			c.draw_circle(m + Vector2(-12, 18), 5, Color(0.2, 0.2, 0.22))
+			c.draw_circle(m + Vector2(12, 18), 5, Color(0.2, 0.2, 0.22))
+			c.draw_line(m + Vector2(0, -2), m + Vector2(0, -20), Color(0.4, 0.4, 0.42), 2)
+			var schirm := PackedVector2Array()
+			for i in 9:
+				var w := PI + PI * i / 8.0
+				schirm.append(m + Vector2(0, -18) + Vector2(cos(w) * 26, sin(w) * 12))
+			c.draw_colored_polygon(schirm, farbe)
+			match id:
+				"eiswagen":
+					c.draw_circle(m + Vector2(26, -4), 6, Color(1, 0.7, 0.8))
+					c.draw_colored_polygon(PackedVector2Array([m + Vector2(21, -2), m + Vector2(31, -2), m + Vector2(26, 12)]), Color(0.85, 0.65, 0.35))
+				"getraenke":
+					c.draw_rect(Rect2(m + Vector2(21, -6), Vector2(10, 18)), Color(0.3, 0.75, 0.95))
+				"popcorn":
+					c.draw_rect(Rect2(m + Vector2(20, -2), Vector2(12, 14)), Color(0.9, 0.2, 0.2))
+					for i in 4:
+						c.draw_circle(m + Vector2(22 + i * 3, -4), 3, Color(1, 0.95, 0.75))
+				"ballon":
+					for i in 3:
+						var bp := m + Vector2(22 + i * 6, -26 + (i % 2) * 6)
+						c.draw_line(bp, m + Vector2(26, 6), Color(0.3, 0.3, 0.3), 1)
+						c.draw_circle(bp, 6, [Color(1, 0.3, 0.4), Color(0.3, 0.6, 1), Color(1, 0.85, 0.2)][i])
+		"restaurant":
+			c.draw_rect(Rect2(m + Vector2(-34, -6), Vector2(68, 28)), Color(0.95, 0.88, 0.75))
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-40, -4), m + Vector2(0, -26), m + Vector2(40, -4)]), Color(0.6, 0.22, 0.18))
+			c.draw_rect(Rect2(m + Vector2(-6, 6), Vector2(12, 16)), Color(0.45, 0.28, 0.15))
+			for x in [-24, 14]:
+				c.draw_rect(Rect2(m + Vector2(x, 2), Vector2(10, 9)), Color(1, 0.9, 0.5))
+		"spielplatz":
+			c.draw_rect(Rect2(m + Vector2(-34, 12), Vector2(68, 8)), Color(0.92, 0.82, 0.55))
+			c.draw_line(m + Vector2(-26, 14), m + Vector2(-26, -18), Color(0.9, 0.3, 0.25), 4)
+			c.draw_line(m + Vector2(-10, 14), m + Vector2(-10, -18), Color(0.9, 0.3, 0.25), 4)
+			c.draw_rect(Rect2(m + Vector2(-28, -22), Vector2(20, 6)), Color(0.3, 0.55, 0.9))
+			c.draw_line(m + Vector2(-10, -12), m + Vector2(26, 12), Color(1, 0.8, 0.2), 6)
+			c.draw_line(m + Vector2(12, -20), m + Vector2(12, 4), Color(0.45, 0.45, 0.5), 2)
+			c.draw_rect(Rect2(m + Vector2(6, 4), Vector2(12, 4)), Color(0.6, 0.38, 0.2))
+		"hecke":
+			c.draw_rect(Rect2(m + Vector2(-8, 8), Vector2(16, 12)), Color(0.7, 0.45, 0.3))
+			c.draw_circle(m + Vector2(0, -4), 17, Color(0.2, 0.5, 0.22))
+			c.draw_circle(m + Vector2(-5, -9), 7, Color(0.3, 0.62, 0.3))
+		"blumenbogen":
+			c.draw_arc(m + Vector2(0, 14), 26, PI, TAU, 16, Color(0.25, 0.5, 0.2), 6)
+			for i in 9:
+				var w := PI + PI * i / 8.0
+				c.draw_circle(m + Vector2(0, 14) + Vector2(cos(w), sin(w)) * 26, 4, Color(1, 0.35, 0.5) if i % 2 == 0 else Color(1, 0.9, 0.9))
+		"teich":
+			c.draw_circle(m, 26, Color(0.5, 0.4, 0.3))
+			c.draw_circle(m, 22, Color(0.3, 0.6, 0.8))
+			c.draw_circle(m + Vector2(-8, -4), 6, Color(0.3, 0.65, 0.3))
+			c.draw_circle(m + Vector2(-8, -4), 2.5, Color(1, 0.8, 0.9))
+			c.draw_circle(m + Vector2(9, 6), 5, Color(0.3, 0.65, 0.3))
+		"pavillon":
+			for x in [-24, 24]:
+				c.draw_line(m + Vector2(x, 20), m + Vector2(x, -6), Color(0.95, 0.95, 0.92), 4)
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-34, -4), m + Vector2(0, -28), m + Vector2(34, -4)]), Color(0.3, 0.55, 0.45))
+			c.draw_rect(Rect2(m + Vector2(-26, 18), Vector2(52, 5)), Color(0.8, 0.78, 0.72))
 		"toilette":
 			c.draw_rect(Rect2(m + Vector2(-20, -20), Vector2(40, 40)), Color(0.92, 0.9, 0.84))
 			c.draw_rect(Rect2(m + Vector2(-24, -26), Vector2(48, 8)), Color(0.25, 0.42, 0.7))
@@ -2665,12 +2726,15 @@ func aktualisieren() -> void:
 		auftrag_bild.queue_redraw()
 	for id in bau_level:
 		var b: Button = bau_knoepfe[id]
-		var gesperrt: bool = spiel.level < bau_level[id]
+		var sperre: String = spiel.bau_sperre(id)
+		var gesperrt := sperre != ""
 		var daten := TierDaten.bau_daten(id)
 		if b.disabled != gesperrt or b.get_meta("info").text == "":
 			b.disabled = gesperrt
 			var groesse: int = daten["groesse"]
-			b.get_meta("info").text = ("ab Level %d" % bau_level[id]) if gesperrt else ("%d $  ·  %dx%d" % [daten["preis"], groesse, groesse])
+			b.get_meta("info").text = sperre.replace(" lernen", "") if gesperrt else ("%d $  ·  %dx%d" % [daten["preis"], groesse, groesse])
+			if id == "gehege" and not gesperrt:
+				b.get_meta("info").text = "ab %d $  ·  frei" % spiel.welt.gehege_preis(Vector2i(3, 3))
 			if id == "brut" and not gesperrt:
 				b.get_meta("info").text = "%d $  ·  am Gehege" % daten["preis"]
 			b.get_meta("bild").queue_redraw()
@@ -2820,7 +2884,7 @@ func modus_anzeigen(modus: String) -> void:
 		_ when modus.begins_with("boden_"):
 			hinweis_label.text = "Wische über die Wiese, um den Boden zu malen. \"Gras\" macht es wieder grün."
 		"gehege":
-			hinweis_label.text = "Tippe auf eine freie Wiese neben einem Weg."
+			hinweis_label.text = "Zieh mit dem Finger ein Gehege auf (3x3 bis %dx%d) oder tippe für 4x4. Nochmal hineintippen = bauen." % [spiel.welt.gehege_max(), spiel.welt.gehege_max()]
 		"abriss":
 			hinweis_label.text = "Tippe auf Weg, Gehege, Stand oder Baum zum Abreißen (halbes Geld zurück)."
 		"einsetzen":
