@@ -52,7 +52,7 @@ const LISTE := [
 	{"id": "futter", "zweig": "tiere", "reihe": 1, "kosten": 1, "braucht": ["pflege"], "symbol": "kiste",
 		"name": "Gutes Futter", "text": "Futter kostet 25 % weniger und macht länger satt."},
 	{"id": "grosse_gehege", "zweig": "tiere", "reihe": 1, "kosten": 1, "braucht": ["pflege"], "symbol": "hammer",
-		"name": "Große Gehege", "text": "Gehege dürfen bis zu 8 x 8 Kacheln groß sein (sonst 6 x 6)."},
+		"name": "Große Gehege", "text": "Gehege dürfen bis zu 64 Felder groß sein (sonst 36)."},
 	{"id": "zucht", "zweig": "tiere", "reihe": 2, "kosten": 2, "braucht": ["futter"], "symbol": "pfote",
 		"name": "Zucht-Profi", "text": "Babys kommen schneller zur Welt, Zwillinge sind häufiger."},
 	{"id": "tierarzt", "zweig": "tiere", "reihe": 2, "kosten": 2, "braucht": ["grosse_gehege"], "symbol": "kolben",

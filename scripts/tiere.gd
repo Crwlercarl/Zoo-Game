@@ -130,7 +130,7 @@ const BAUTEN := [
 	{"id": "boden_eis", "kategorie": "boden", "name": "Eis", "preis": 5, "groesse": 1, "level": 1,
 		"text": "Glattes, hellblaues Eis. Wische über die Wiese, um den Boden zu malen. Auch Graspfade bekommen diesen Boden."},
 	{"id": "gehege", "safari": "nein", "kategorie": "gehege", "name": "Gehege", "preis": 424, "groesse": 4, "level": 1,
-		"text": "Zieh mit dem Finger auf, wie groß es sein soll (3x3 bis 6x6). 24 $ pro Feld, etwa 1 Tier pro 4 Felder. Muss an einem Weg liegen."},
+		"text": "Mal es mit dem Finger in jeder Form (9 bis 36 Felder, mindestens 2 breit). 24 $ pro Feld, etwa 1 Tier pro 4 Felder. Muss an einem Weg liegen."},
 	{"id": "unterschlupf", "safari": "nur", "kategorie": "gehege", "name": "Unterschlupf", "preis": 250, "groesse": 2, "level": 1, "unterhalt": 20,
 		"text": "Safari: Ein Zuhause für eine Tierart (bis zu 6 Tiere). Die Tiere laufen frei in der Savanne herum."},
 	{"id": "brut", "safari": "nein", "kategorie": "spezial", "name": "Brut-Anbau", "preis": 500, "groesse": 1, "level": 1,

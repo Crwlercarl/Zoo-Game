@@ -141,6 +141,9 @@ var angel_zu_frueh := 0.0
 # Aquariat (Innenansicht)
 var aq_fenster: Control
 var haus_fenster: Control
+var entwurf_leiste: PanelContainer
+var entwurf_text: Label
+var entwurf_bauen: Button
 var haus_titel: Label
 var haus_info: Label
 var haus_plaetze: Array = [] # Knöpfe für die 8 Terrarien/Beete
@@ -869,6 +872,53 @@ func _baue_werkzeuge() -> void:
 			b.toggle_mode = true
 			bau_knoepfe[id] = b
 		werkzeug_leiste.add_child(b)
+	_baue_entwurf_leiste()
+
+
+## Leiste oben beim Gehege-Malen: Größe, Preis, Plätze und die Knöpfe "Bauen" und "Löschen".
+func _baue_entwurf_leiste() -> void:
+	entwurf_leiste = PanelContainer.new()
+	entwurf_leiste.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	entwurf_leiste.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	entwurf_leiste.position.y = 120
+	entwurf_leiste.visible = false
+	var stil := StyleBoxFlat.new()
+	stil.bg_color = Color(0.1, 0.16, 0.12, 0.92)
+	stil.set_corner_radius_all(14)
+	stil.border_color = Color(1.0, 0.8, 0.2)
+	stil.set_border_width_all(3)
+	stil.set_content_margin_all(10)
+	entwurf_leiste.add_theme_stylebox_override("panel", stil)
+	wurzel.add_child(entwurf_leiste)
+	var reihe := HBoxContainer.new()
+	reihe.add_theme_constant_override("separation", 12)
+	entwurf_leiste.add_child(reihe)
+	entwurf_text = _label("", 19)
+	entwurf_text.custom_minimum_size = Vector2(380, 0)
+	entwurf_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reihe.add_child(entwurf_text)
+	entwurf_bauen = _knopf("Gehege\nbauen", func(): spiel.entwurf_bauen())
+	entwurf_bauen.custom_minimum_size = Vector2(130, 70)
+	reihe.add_child(entwurf_bauen)
+	var loeschen := _knopf("Löschen", func(): spiel.entwurf_loeschen())
+	loeschen.custom_minimum_size = Vector2(110, 70)
+	reihe.add_child(loeschen)
+
+
+func entwurf_anzeigen() -> void:
+	var w = spiel.welt
+	var n: int = w.entwurf.size()
+	entwurf_leiste.visible = spiel.modus == "gehege" and n > 0
+	if not entwurf_leiste.visible:
+		return
+	var preis: int = w.gehege_preis(n)
+	if w.entwurf_fehler != "":
+		entwurf_text.text = "%d Felder  ·  %s" % [n, w.entwurf_fehler]
+		entwurf_text.add_theme_color_override("font_color", Color(1, 0.8, 0.4))
+	else:
+		entwurf_text.text = "%d Felder  ·  Platz für %d Tiere  ·  %d $" % [n, w.plaetze_fuer(n), preis]
+		entwurf_text.add_theme_color_override("font_color", Color(0.7, 1.0, 0.7))
+	entwurf_bauen.disabled = w.entwurf_fehler != "" or spiel.geld < preis
 
 
 ## Zeigt nur die Kacheln einer Kategorie.
@@ -2439,7 +2489,7 @@ func _baue_hilfe() -> void:
 	hilfe_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
 	var text := _label(
-		"1.  Tippe auf \"Bauen\" und zieh ein Gehege mit dem Finger auf (so groß, wie du willst) neben einem Weg.\n     Graspfade führen über die Wiese, unter \"Boden\" malst du Sand, Stein, Erde und mehr.\n" +
+		"1.  Tippe auf \"Bauen\" und mal ein Gehege mit dem Finger auf die Wiese, in jeder Form, neben einem Weg.\n     Über Gemaltes wischen = wegradieren. Dann oben auf \"Gehege bauen\" tippen.\n     Graspfade führen über die Wiese, unter \"Boden\" malst du Sand, Stein, Erde und mehr.\n" +
 		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege. Pro Gehege nur eine Tierart!\n" +
 		"     Gehege antippen, dann \"Gehege gestalten\": Boden malen, Bäume, Felsen, Teiche, Hütten.\n     Passt es zu den Wünschen der Tiere, sind sie glücklicher.\n" +
 		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
@@ -2717,6 +2767,8 @@ func _process(delta: float) -> void:
 
 
 func aktualisieren() -> void:
+	if entwurf_leiste and entwurf_leiste.visible:
+		entwurf_anzeigen()
 	var welt = spiel.welt
 	if _geld_anzeige < 0.0:
 		_geld_anzeige = spiel.geld
@@ -2764,7 +2816,7 @@ func aktualisieren() -> void:
 			var groesse: int = daten["groesse"]
 			b.get_meta("info").text = sperre.replace(" lernen", "") if gesperrt else ("%d $  ·  %dx%d" % [daten["preis"], groesse, groesse])
 			if id == "gehege" and not gesperrt:
-				b.get_meta("info").text = "ab %d $  ·  frei" % spiel.welt.gehege_preis(Vector2i(3, 3))
+				b.get_meta("info").text = "ab %d $  ·  frei malen" % spiel.welt.gehege_preis(spiel.welt.GEHEGE_MIN)
 			if id == "brut" and not gesperrt:
 				b.get_meta("info").text = "%d $  ·  am Gehege" % daten["preis"]
 			b.get_meta("bild").queue_redraw()
@@ -2883,6 +2935,7 @@ func modus_anzeigen(modus: String) -> void:
 	for m in bau_knoepfe:
 		bau_knoepfe[m].set_pressed_no_signal(m == modus)
 	_leisten_anordnen()
+	entwurf_anzeigen()
 	var safari: bool = spiel.welt.safari
 	match modus:
 		"ansehen" when safari:
@@ -2914,7 +2967,7 @@ func modus_anzeigen(modus: String) -> void:
 		_ when modus.begins_with("boden_"):
 			hinweis_label.text = "Wische über die Wiese, um den Boden zu malen. \"Gras\" macht es wieder grün."
 		"gehege":
-			hinweis_label.text = "Zieh mit dem Finger ein Gehege auf (3x3 bis %dx%d) oder tippe für 4x4. Nochmal hineintippen = bauen." % [spiel.welt.gehege_max(), spiel.welt.gehege_max()]
+			hinweis_label.text = "Male das Gehege mit dem Finger auf die Wiese (%d bis %d Felder). Über Gemaltes wischen = wegradieren. Dann oben auf \"Gehege bauen\"." % [spiel.welt.GEHEGE_MIN, spiel.welt.gehege_max()]
 		"abriss":
 			hinweis_label.text = "Tippe auf Weg, Gehege, Stand oder Baum zum Abreißen (halbes Geld zurück)."
 		"einsetzen":

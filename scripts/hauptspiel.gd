@@ -84,7 +84,7 @@ var _letzte_weg_kachel := Vector2i(-99, -99)
 var _zieht := false # wird gerade ein Objekt gezogen?
 var _voll_pause := 60.0 # damit die Meldung "Zoo voll" nicht dauernd kommt
 var _gehege_zieht := false # Gehege wird gerade mit dem Finger aufgezogen
-var _gehege_start := Vector2i.ZERO
+var _gehege_malt := true # true = Felder dazumalen, false = wegradieren
 var _zieh_griff := Vector2i.ZERO
 var gestalten_werkzeug := "boden:gras" # z.B. "boden:sand", "objekt:felsen", "entfernen"
 
@@ -789,7 +789,7 @@ func unterhalt_pro_tag() -> int:
 		for nummer in w.staende:
 			summe += int(TierDaten.bau_daten(w.staende[nummer]["art"]).get("unterhalt", 0))
 		for nummer in w.gehege:
-			summe += w.gehege_kacheln(nummer) * GEHEGE_UNTERHALT_FELD
+			summe += w.gehege_flaeche(nummer) * GEHEGE_UNTERHALT_FELD
 			for tier in w.gehege[nummer]["tiere"]:
 				summe += tierpflege(tier["art"])
 	return summe
@@ -1334,6 +1334,9 @@ func brut_anbau_bauen(nummer: int) -> void:
 	if level < int(bau["level"]):
 		ui.meldung("Den Brut-Anbau gibt es ab Zoo-Level %d." % bau["level"])
 		return
+	if not welt.brut_moeglich(nummer):
+		ui.meldung("Der Brut-Anbau braucht eine Ecke mit 2x2 Feldern im Gehege. Dieses Gehege ist zu schmal.")
+		return
 	if geld < int(bau["preis"]):
 		ui.meldung("Der Brut-Anbau kostet %d $." % bau["preis"])
 		return
@@ -1530,6 +1533,9 @@ func fisch_gefangen(art: String) -> Dictionary:
 
 func modus_setzen(neuer_modus: String) -> void:
 	modus = neuer_modus
+	if modus != "gehege":
+		welt.entwurf.clear()
+		welt.entwurf_fehler = ""
 	welt.vorschau_an = false
 	welt.zieh_an = false
 	_zieht = false
@@ -1642,7 +1648,7 @@ func _gestalten_tippen(p: Vector2i, leise := false) -> void:
 		if i == welt.napf_kachel(nummer):
 			ui.meldung("Hier steht der Futternapf.")
 			return
-		if g["objekte"].size() >= maxi(5, welt.gehege_kacheln(nummer) * 9 / 16):
+		if g["objekte"].size() >= maxi(5, welt.gehege_flaeche(nummer) * 9 / 16):
 			ui.meldung("Das Gehege ist voll genug. Die Tiere brauchen auch Platz zum Laufen!")
 			return
 		var preis: int = Gestaltung.OBJEKTE[typ]["preis"]
@@ -2068,6 +2074,9 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 	if bau.get("safari", "") == "nur" and not welt.safari:
 		ui.meldung("%s gibt es nur in der Safari (Savanne)." % bau["name"])
 		return
+	if bau_id == "gehege":
+		_entwurf_feld(p, not welt.entwurf.has(p), true)
+		return
 	if bau_id == "brut":
 		# Der Brut-Anbau wird an ein Gehege angebaut: einfach auf das Gehege tippen
 		var g: int = welt.gehege_bei(p)
@@ -2076,17 +2085,11 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 		else:
 			brut_anbau_bauen(g)
 		return
-	if bau_id == "gehege" and welt.vorschau_an:
-		preis = welt.gehege_preis(welt.vorschau_rect.size)
 	if welt.vorschau_an and welt.vorschau_ok and welt.vorschau_rect.has_point(p):
 		if geld < preis:
 			ui.meldung("Nicht genug Geld! %s kostet %d $." % [bau["name"], preis])
 			return
-		var nummer: int
-		if bau_id == "gehege":
-			nummer = welt.gehege_bauen(welt.vorschau_rect)
-		else:
-			nummer = welt.stand_bauen(welt.vorschau_rect, bau_id)
+		var nummer: int = welt.stand_bauen(welt.vorschau_rect, bau_id)
 		welt.vorschau_an = false
 		if nummer < 0:
 			return
@@ -2103,8 +2106,6 @@ func _platzieren(bau_id: String, p: Vector2i) -> void:
 			ui.meldung("Aquariat gebaut! Tippe es an, um hineinzugehen. Fische fängst du beim Angeln (Expedition).", 5.0)
 		elif not welt.rect_am_weg(welt.vorschau_rect):
 			ui.meldung("%s gebaut! Jetzt fehlt noch ein Weg daneben." % bau["name"])
-		elif bau_id == "gehege":
-			ui.meldung("Gehege gebaut! Platz für %d Tiere. Setze jetzt Tiere aus der Kiste ein." % welt.gehege_plaetze(nummer))
 		else:
 			ui.meldung("%s gebaut! %s" % [bau["name"], bau["text"].get_slice(".", 0) + "."])
 		return
@@ -2118,15 +2119,6 @@ func _vorschau_pruefen(bau_id: String) -> void:
 	var preis: int = bau["preis"]
 	welt.vorschau_ok = welt.kann_platzieren(welt.vorschau_rect, {})
 	welt.vorschau_an = true
-	if bau_id == "gehege":
-		var gr: Vector2i = welt.vorschau_rect.size
-		preis = welt.gehege_preis(gr)
-		if not welt.vorschau_ok:
-			ui.meldung("Hier ist kein Platz für ein %dx%d-Gehege. Zieh ein Gehege auf freier Wiese auf." % [gr.x, gr.y])
-		else:
-			ui.meldung("Gehege %dx%d: %d Tiere, %d $. Nochmal hineintippen = bauen.\nZum Ändern mit dem Finger neu aufziehen (bis %dx%d)." % [
-				gr.x, gr.y, welt.plaetze_fuer(gr), preis, welt.gehege_max(), welt.gehege_max()], 5.0)
-		return
 	if not welt.vorschau_ok:
 		ui.meldung("Hier ist kein Platz. %s braucht %dx%d freie Wiese." % [bau["name"], bau["groesse"], bau["groesse"]])
 	elif geld < preis:
@@ -2162,7 +2154,7 @@ func _abreissen(p: Vector2i) -> void:
 	elif ergebnis.get("was") == "weg":
 		geld += (PFAD_KOSTEN if ergebnis.get("pfad", false) else (SPUR_KOSTEN if welt.safari else WEG_KOSTEN)) / 2
 	elif ergebnis.get("was") == "gehege":
-		geld += welt.gehege_preis(ergebnis.get("groesse", Vector2i(4, 4))) / 2
+		geld += welt.gehege_preis(int(ergebnis.get("flaeche", 16))) / 2
 		kiste.append_array(ergebnis["tiere"])
 		if not ergebnis["tiere"].is_empty():
 			ui.meldung("Die Tiere sind zurück in der Kiste.")
@@ -2267,6 +2259,71 @@ func _zoomen(faktor: float, um_punkt: Vector2) -> void:
 	_kamera_begrenzen()
 
 
+## Gehege-Entwurf: Feld dazu (an = true) oder weg. "tippen": einzelnes Antippen mit Meldung.
+func _entwurf_feld(p: Vector2i, an: bool, tippen := false) -> void:
+	if welt.safari:
+		ui.meldung("In der Safari gibt es keine Gehege. Baue Unterschlüpfe.")
+		return
+	if an:
+		if not welt.felder_frei([p]):
+			if tippen:
+				ui.meldung("Hier ist keine freie Wiese. Male das Gehege auf die Wiese.", 2.5)
+			return
+		if welt.entwurf.size() >= welt.gehege_max():
+			if tippen:
+				ui.meldung("Mehr Felder gehen nicht (höchstens %d)." % welt.gehege_max(), 2.5)
+			return
+		welt.entwurf[p] = true
+	else:
+		welt.entwurf.erase(p)
+	welt.entwurf_fehler = welt.entwurf_pruefen(welt.entwurf.keys()) if not welt.entwurf.is_empty() else ""
+	ui.entwurf_anzeigen()
+	if tippen:
+		_entwurf_meldung()
+
+
+func _entwurf_malen(bildschirm_pos: Vector2) -> void:
+	var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(bildschirm_pos))
+	if p != _letzte_weg_kachel:
+		_letzte_weg_kachel = p
+		_entwurf_feld(p, _gehege_malt)
+
+
+func _entwurf_meldung() -> void:
+	if welt.entwurf.is_empty():
+		return
+	if welt.entwurf_fehler != "":
+		ui.meldung(welt.entwurf_fehler, 3.0)
+
+
+func entwurf_loeschen() -> void:
+	welt.entwurf.clear()
+	welt.entwurf_fehler = ""
+	ui.entwurf_anzeigen()
+
+
+func entwurf_bauen() -> void:
+	var felder: Array = welt.entwurf.keys()
+	var fehler: String = welt.entwurf_pruefen(felder)
+	if fehler != "":
+		ui.meldung(fehler)
+		return
+	var preis: int = welt.gehege_preis(felder.size())
+	if geld < preis:
+		ui.meldung("Nicht genug Geld! Das Gehege kostet %d $." % preis)
+		return
+	var nummer: int = welt.gehege_bauen_felder(felder)
+	if nummer < 0:
+		ui.meldung("Hier ist kein Platz.")
+		return
+	geld -= preis
+	entwurf_loeschen()
+	if welt.wege_am_gehege(nummer).is_empty():
+		ui.meldung("Gehege gebaut! Jetzt fehlt noch ein Weg bis an den Zaun.", 4.0)
+	else:
+		ui.meldung("Gehege gebaut! Platz für %d Tiere. Setze jetzt Tiere aus der Kiste ein." % welt.gehege_plaetze(nummer), 4.0)
+
+
 func _weg_malen(bildschirm_pos: Vector2) -> void:
 	var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(bildschirm_pos))
 	if p != _letzte_weg_kachel:
@@ -2316,8 +2373,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 			if _gehege_zieht:
 				_gehege_zieht = false
-				if _finger.is_empty() and not _zwei_finger and modus == "gehege":
-					_vorschau_pruefen("gehege")
+				if _finger.is_empty():
+					_entwurf_meldung()
 					return
 			if _finger.is_empty() and not _bewegt and not _zwei_finger:
 				_tippen(event.position)
@@ -2340,10 +2397,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				if modus in ["weg", "pfad", "spur"] or modus.begins_with("boden_"):
 					_weg_malen(_start_pos)
 				elif modus == "gehege" and not welt.safari:
-					# Gehege aufziehen, wenn der Finger auf freier Wiese anfängt
+					# Gehege malen, wenn der Finger auf Wiese oder dem Entwurf anfängt.
+					# Fängt er auf dem Entwurf an, wird radiert.
 					var k: Vector2i = welt.kachel_bei(bildschirm_zu_welt(_start_pos))
-					_gehege_zieht = welt.kann_platzieren(Rect2i(k, Vector2i.ONE), {})
-					_gehege_start = k
+					_gehege_zieht = welt.entwurf.has(k) or welt.felder_frei([k])
+					_gehege_malt = not welt.entwurf.has(k)
+					_letzte_weg_kachel = Vector2i(-99, -99)
+					if _gehege_zieht:
+						_entwurf_malen(_start_pos)
 				elif _gestalten_malt():
 					_gestalten_malen(_start_pos)
 			if _bewegt:
@@ -2351,15 +2412,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					var p: Vector2i = welt.kachel_bei(bildschirm_zu_welt(event.position))
 					var groesse: Vector2i = welt.objekt_rect(welt.auswahl).size
 					welt.zieh_rect = Rect2i(p - _zieh_griff, groesse)
-					welt.zieh_ok = welt.kann_platzieren(welt.zieh_rect, welt.auswahl)
+					welt.zieh_ok = welt.platz_fuer(welt.auswahl, welt.zieh_rect)
 					welt.zieh_an = true
 				elif modus in ["weg", "pfad", "spur"] or modus.begins_with("boden_"):
 					_weg_malen(event.position)
 				elif _gehege_zieht:
-					var k: Vector2i = welt.kachel_bei(bildschirm_zu_welt(event.position))
-					welt.vorschau_rect = welt.gehege_rect_zwischen(_gehege_start, k)
-					welt.vorschau_ok = welt.kann_platzieren(welt.vorschau_rect, {})
-					welt.vorschau_an = true
+					_entwurf_malen(event.position)
 				elif _gestalten_malt():
 					_gestalten_malen(event.position)
 				else:
