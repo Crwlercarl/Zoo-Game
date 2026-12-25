@@ -47,7 +47,7 @@ var karten_fenster: Control
 var karten_raster: GridContainer
 var skills_fenster: Control
 var skills_kopf: Label
-var skills_spalten: HBoxContainer
+var skills_spalten: BoxContainer
 var skills_knopf: Button
 var hinweis_label: Label
 var meldung_box: PanelContainer
@@ -151,6 +151,19 @@ var haus_laden: HBoxContainer
 var haus_nummer := -1
 var _haus_leeren_wahl := -1 # zweimal tippen = frei machen
 var _haus_timer := 0.0
+var _umriss: ShaderMaterial
+var abdunkeln: ColorRect # dunkelt die Welt ab, solange ein Fenster offen ist
+var arten_label: Label
+var level_balken: ProgressBar
+var expedition_raster: GridContainer
+var karten_scroll: ScrollContainer
+var skills_scroll: ScrollContainer
+var hilfe_scroll: ScrollContainer
+var hilfe_raster: GridContainer
+var haus_raster: GridContainer
+var haus_scroll: ScrollContainer
+var zoo_spalte: VBoxContainer # hier hinein kommen die Zeilen im Finanz-Fenster
+var info_scroll: ScrollContainer
 var aq_hinten: Control
 var aq_nummer := -1
 var aq_titel: Label
@@ -174,8 +187,6 @@ var _konfetti: Array = []
 var leisten_symbole: Array[Control] = []
 var album_spalten := 5
 var album_scroll: ScrollContainer
-var hilfe_text: Label
-var expedition_spalten: Array[Control] = []
 var umbruch_labels: Array[Label] = []
 
 
@@ -184,11 +195,17 @@ func _ready() -> void:
 	wurzel = Control.new()
 	wurzel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wurzel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wurzel.theme = _baue_theme()
+	wurzel.theme = Stil.theme()
 	add_child(wurzel)
 	_baue_obere_leiste()
 	_baue_untere_leiste()
 	_baue_meldung()
+	abdunkeln = ColorRect.new()
+	abdunkeln.color = Color(0.12, 0.07, 0.02, 0.5)
+	abdunkeln.set_anchors_preset(Control.PRESET_FULL_RECT)
+	abdunkeln.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	abdunkeln.visible = false
+	wurzel.add_child(abdunkeln)
 	_baue_expedition()
 	_baue_karten()
 	_baue_skills()
@@ -227,89 +244,78 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- Aufbau
 
-func _baue_theme() -> Theme:
-	var t := Theme.new()
-	t.default_font_size = 22
-	var knopf := StyleBoxFlat.new()
-	knopf.bg_color = Color(0.27, 0.5, 0.33)
-	knopf.set_corner_radius_all(14)
-	knopf.set_content_margin_all(10)
-	# Dunkle Unterkante und weicher Schatten: Knöpfe sehen aus wie zum Drücken
-	knopf.border_color = Color(0.16, 0.32, 0.2)
-	knopf.border_width_bottom = 5
-	knopf.shadow_color = Color(0, 0, 0, 0.3)
-	knopf.shadow_size = 4
-	knopf.shadow_offset = Vector2(0, 3)
-	var knopf_hover := knopf.duplicate()
-	knopf_hover.bg_color = Color(0.32, 0.58, 0.38)
-	var knopf_gedrueckt := knopf.duplicate()
-	knopf_gedrueckt.bg_color = Color(0.98, 0.74, 0.22)
-	knopf_gedrueckt.border_color = Color(0.75, 0.5, 0.1)
-	knopf_gedrueckt.border_width_bottom = 2
-	knopf_gedrueckt.border_width_top = 3
-	knopf_gedrueckt.shadow_offset = Vector2(0, 1)
-	var knopf_aus := knopf.duplicate()
-	knopf_aus.bg_color = Color(0.32, 0.32, 0.32)
-	knopf_aus.border_color = Color(0.22, 0.22, 0.22)
-	t.set_stylebox("normal", "Button", knopf)
-	t.set_stylebox("hover", "Button", knopf_hover)
-	t.set_stylebox("pressed", "Button", knopf_gedrueckt)
-	t.set_stylebox("hover_pressed", "Button", knopf_gedrueckt)
-	t.set_stylebox("disabled", "Button", knopf_aus)
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_color("font_pressed_color", "Button", Color(0.15, 0.1, 0.0))
-	t.set_color("font_hover_pressed_color", "Button", Color(0.15, 0.1, 0.0))
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(0.1, 0.16, 0.12, 0.93)
-	panel.set_corner_radius_all(16)
-	panel.set_content_margin_all(18)
-	panel.border_color = Color(0.95, 0.7, 0.2)
-	panel.set_border_width_all(3)
-	panel.shadow_color = Color(0, 0, 0, 0.35)
-	panel.shadow_size = 10
-	panel.shadow_offset = Vector2(0, 5)
-	t.set_stylebox("panel", "PanelContainer", panel)
-	return t
-
-
 func _knopf(text: String, aktion: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(110, 70)
 	b.pressed.connect(aktion)
+	if text.begins_with("Verkaufen") or text.ends_with("verkaufen"):
+		Stil.knopf_farbe(b, Stil.ORANGE)
 	return b
 
 
-## Gibt einem Knopf der unteren Leiste ein gemaltes Symbol über dem Text
-## (und einen roten Punkt mit Zahl, z.B. für die Kiste).
-func _symbol_knopf(b: Button, symbol: String) -> void:
-	b.custom_minimum_size.y = 84
+## Menüpunkt der unteren Leiste: farbige Kachel mit Bild, darunter der Name
+## (und ein roter Punkt mit Zahl, z.B. für die Kiste).
+func _symbol_knopf(b: Button, symbol: String, farbe: Color) -> void:
 	for zustand in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-		var stil: StyleBoxFlat = wurzel.theme.get_stylebox(zustand, "Button").duplicate()
-		stil.content_margin_top = 38
-		stil.content_margin_bottom = 4
-		b.add_theme_stylebox_override(zustand, stil)
+		var leer := StyleBoxEmpty.new()
+		leer.content_margin_top = 58
+		b.add_theme_stylebox_override(zustand, leer)
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.87, 0.4))
+	b.add_theme_color_override("font_hover_pressed_color", Color(1.0, 0.87, 0.4))
+	b.add_theme_color_override("font_outline_color", Color(0.2, 0.1, 0.03, 0.9))
+	b.add_theme_constant_override("outline_size", 6)
+	var normal := Stil.knopf(farbe, false, 17)
+	var gedrueckt := Stil.knopf(farbe.lightened(0.1), true, 17, Stil.GOLD)
 	var bild := Control.new()
 	bild.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bild.set_meta("symbol", symbol)
 	bild.set_meta("zahl", 0)
 	bild.draw.connect(func():
-		var m := Vector2(bild.size.x / 2.0, 25 + (2.0 if b.button_pressed else 0.0))
-		var farbe := Color(0.2, 0.12, 0.0) if b.button_pressed else Color(1, 1, 1)
-		Symbole.zeichne(bild, symbol, m, 1.0, farbe)
+		var an := b.button_pressed or b.is_pressed()
+		var r := Rect2(bild.size.x / 2.0 - 34, 0, 68, 60)
+		(gedrueckt if an else normal).draw(bild.get_canvas_item(), r)
+		Symbole.zeichne(bild, symbol, r.position + Vector2(34, 29.0 if an else 27.0), 1.26)
 		var zahl: int = bild.get_meta("zahl")
 		if zahl != 0:
-			var p := Vector2(bild.size.x - 16, 14)
-			bild.draw_circle(p + Vector2(0, 1), 12, Color(0, 0, 0, 0.3))
-			bild.draw_circle(p, 12, Color(0.9, 0.2, 0.2))
-			bild.draw_arc(p, 12, 0, TAU, 20, Color(1, 1, 1), 2)
+			var p := Vector2(r.end.x - 4, 9)
+			bild.draw_circle(p + Vector2(0, 2), 14, Color(0.2, 0.1, 0.0, 0.35))
+			bild.draw_circle(p, 13.5, Color.WHITE, true, -1.0, true)
+			bild.draw_circle(p, 11.5, Color(0.9, 0.2, 0.2), true, -1.0, true)
 			var text := "!" if zahl < 0 else str(zahl)
-			bild.draw_string(ThemeDB.fallback_font, p + Vector2(-14, 6), text, HORIZONTAL_ALIGNMENT_CENTER, 28, 16, Color.WHITE))
+			bild.draw_string(ThemeDB.fallback_font, p + Vector2(-14, 6), text, HORIZONTAL_ALIGNMENT_CENTER, 28, 17, Color.WHITE))
 	b.add_child(bild)
 	b.toggled.connect(func(_an): bild.queue_redraw())
+	b.button_down.connect(bild.queue_redraw)
+	b.button_up.connect(bild.queue_redraw)
 	b.set_meta("symbol_bild", bild)
 	leisten_symbole.append(bild)
+
+
+## Kleines Symbol als eigenes Feld, z.B. neben einer Zahl.
+func _symbol_bild(symbol: String, groesse := 30.0) -> Control:
+	var bild := Control.new()
+	bild.custom_minimum_size = Vector2(groesse, groesse)
+	bild.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bild.draw.connect(func(): Symbole.zeichne(bild, symbol, bild.size / 2.0, groesse / 36.0))
+	return bild
+
+
+## Legt eine Zeile auf eine helle Karte.
+func _karte(inhalt: Control, farbe := Stil.KARTE, rand := Stil.KARTE_RAND, abstand := 8) -> PanelContainer:
+	var k := PanelContainer.new()
+	k.add_theme_stylebox_override("panel", Stil.karte(farbe, rand, abstand))
+	k.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	k.add_child(inhalt)
+	return k
+
+
+## Farbiger Rand je nach Seltenheit.
+func _rand_farbe(stufe: int) -> Color:
+	return Stil.KARTE_RAND if stufe <= 0 else TierDaten.SELTENHEIT_FARBEN[stufe].lerp(Stil.PAPIER, 0.25)
 
 
 func _label(text: String, groesse := 22) -> Label:
@@ -319,20 +325,27 @@ func _label(text: String, groesse := 22) -> Label:
 	return l
 
 
+## Zeigt nur den Umriss: für Tiere, die man noch nicht entdeckt hat.
+func _schatten_material() -> ShaderMaterial:
+	if _umriss == null:
+		var code := Shader.new()
+		code.code = "shader_type canvas_item; void fragment() { COLOR.rgb = vec3(0.77, 0.67, 0.52); }"
+		_umriss = ShaderMaterial.new()
+		_umriss.shader = code
+	return _umriss
+
+
 ## Ein kleines Bild, auf das ein Tier gezeichnet wird.
 func _tier_bild(art: String, groesse: Vector2, skala: float, unbekannt := false) -> Control:
 	var bild := Control.new()
 	bild.custom_minimum_size = groesse
 	bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if unbekannt:
+		bild.material = _schatten_material()
 	bild.draw.connect(func():
-		if unbekannt:
-			bild.draw_circle(bild.size / 2, min(bild.size.x, bild.size.y) * 0.3, Color(0.2, 0.2, 0.2))
-			bild.draw_string(ThemeDB.fallback_font, bild.size / 2 + Vector2(-bild.size.x / 2, 10), "?",
-				HORIZONTAL_ALIGNMENT_CENTER, bild.size.x, 30, Color(0.6, 0.6, 0.6))
-		else:
-			# Alle Tiere gleich groß zeigen, damit sie ins Bild passen
-			var g: float = TierDaten.groesse_von(art)
-			TierDaten.zeichne_tier(bild, art, bild.size / 2 + Vector2(0, 6), skala * 0.9 / g, false))
+		# Alle Tiere gleich groß zeigen, damit sie ins Bild passen
+		var g: float = TierDaten.groesse_von(art)
+		TierDaten.zeichne_tier(bild, art, bild.size / 2 + Vector2(0, 6), skala * 0.9 / g, false))
 	return bild
 
 
@@ -351,15 +364,29 @@ func _fenster(titel: String, schliessbar := true) -> Array:
 	var inhalt := VBoxContainer.new()
 	inhalt.add_theme_constant_override("separation", 12)
 	panel.add_child(inhalt)
+	var menue: Array = Stil.MENUE.get(Stil.FENSTER.get(titel, ""), ["", Stil.GRUEN])
+	var leiste := PanelContainer.new()
+	leiste.add_theme_stylebox_override("panel", Stil.titel(menue[1]))
+	inhalt.add_child(leiste)
 	var kopf := HBoxContainer.new()
-	inhalt.add_child(kopf)
+	kopf.add_theme_constant_override("separation", 12)
+	leiste.add_child(kopf)
+	if menue[0] != "":
+		kopf.add_child(_symbol_bild(menue[0], 46.0))
 	var titel_label := _label(titel, 30)
 	titel_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	titel_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	titel_label.add_theme_color_override("font_color", Color.WHITE)
+	titel_label.add_theme_color_override("font_outline_color", menue[1].darkened(0.55))
+	titel_label.add_theme_constant_override("outline_size", 8)
+	titel_label.custom_minimum_size.y = 50
+	titel_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	kopf.add_child(titel_label)
 	if schliessbar:
-		var zu := _knopf("X", func(): mitte.visible = false)
-		zu.custom_minimum_size = Vector2(70, 60)
+		var zu := _knopf("", func(): mitte.visible = false)
+		Stil.knopf_farbe(zu, Stil.ROT)
+		zu.custom_minimum_size = Vector2(62, 54)
+		zu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		zu.draw.connect(func(): Symbole.zeichne(zu, "kreuz", zu.size / 2.0 + Vector2(0, 1.0 if zu.is_pressed() else -2.0), 0.78))
 		kopf.add_child(zu)
 	fenster.append(mitte)
 	return [mitte, inhalt, titel_label]
@@ -368,51 +395,66 @@ func _fenster(titel: String, schliessbar := true) -> Array:
 func _baue_obere_leiste() -> void:
 	obere_leiste = PanelContainer.new()
 	obere_leiste.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	var stil := StyleBoxFlat.new()
-	stil.bg_color = Color(0.1, 0.16, 0.12, 0.85)
+	var stil := StyleBoxEmpty.new()
 	stil.set_content_margin_all(8)
 	obere_leiste.add_theme_stylebox_override("panel", stil)
 	wurzel.add_child(obere_leiste)
 	var reihe := HFlowContainer.new()
 	reihe.alignment = FlowContainer.ALIGNMENT_CENTER
-	reihe.add_theme_constant_override("v_separation", 2)
+	reihe.add_theme_constant_override("h_separation", 8)
+	reihe.add_theme_constant_override("v_separation", 6)
 	obere_leiste.add_child(reihe)
-	karte_label = _label("")
-	karte_label.add_theme_color_override("font_color", Color(0.7, 1.0, 0.6))
-	geld_label = _label("")
-	geld_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
-	gaeste_label = _label("")
-	tiere_label = _label("")
-	attr_label = _label("")
-	level_label = _label("")
-	level_label.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
-	reihe.add_theme_constant_override("h_separation", 20)
-	for l in [karte_label, geld_label, gaeste_label, tiere_label, attr_label, level_label]:
-		reihe.add_child(l)
+	# Jede Zahl bekommt ihr eigenes Schild mit Symbol
+	karte_label = _anzeige(reihe, "karte")
+	geld_label = _anzeige(reihe, "muenze")
+	gaeste_label = _anzeige(reihe, "gast")
+	tiere_label = _anzeige(reihe, "pfote")
+	arten_label = _anzeige(reihe, "album")
+	attr_label = _anzeige(reihe, "herz")
+	level_label = _anzeige(reihe, "stern")
+	level_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.55))
+	level_balken = ProgressBar.new()
+	level_balken.custom_minimum_size = Vector2(64, 16)
+	level_balken.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	level_balken.show_percentage = false
+	level_balken.max_value = 1.0
+	level_balken.step = 0.01
+	level_balken.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	level_label.get_parent().add_child(level_balken)
 	# Fünf Sterne: zeigen, wie glücklich die Tiere im Zoo sind
 	sterne_bild = Control.new()
-	sterne_bild.custom_minimum_size = Vector2(120, 26)
+	sterne_bild.custom_minimum_size = Vector2(118, 30)
+	sterne_bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sterne_bild.draw.connect(func():
 		var voll: int = spiel.sterne()
 		for i in 5:
-			var m := Vector2(12 + i * 24, 13)
-			var punkte := PackedVector2Array()
-			for k in 10:
-				var r := 11.0 if k % 2 == 0 else 4.5
-				var w := -PI / 2 + TAU * k / 10.0
-				punkte.append(m + Vector2(cos(w), sin(w)) * r)
-			sterne_bild.draw_colored_polygon(punkte, Color(1.0, 0.82, 0.2) if i < voll else Color(0.35, 0.35, 0.35)))
-	reihe.add_child(sterne_bild)
+			Symbole.zeichne(sterne_bild, "stern" if i < voll else "stern_leer", Vector2(12 + i * 23.5, 15), 0.64))
+	var schild := PanelContainer.new()
+	schild.add_theme_stylebox_override("panel", Stil.schild(12))
+	schild.add_child(sterne_bild)
+	reihe.add_child(schild)
+
+
+## Ein Schild der oberen Leiste: Symbol und Text. Gibt den Text zurück.
+func _anzeige(reihe: Control, symbol: String) -> Label:
+	var schild := PanelContainer.new()
+	schild.add_theme_stylebox_override("panel", Stil.schild(6))
+	reihe.add_child(schild)
+	var zeile := HBoxContainer.new()
+	zeile.add_theme_constant_override("separation", 6)
+	schild.add_child(zeile)
+	zeile.add_child(_symbol_bild(symbol, 30.0))
+	var l := _label("", 21)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	zeile.add_child(l)
+	return l
 
 
 func _baue_untere_leiste() -> void:
 	untere_leiste = PanelContainer.new()
 	untere_leiste.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	untere_leiste.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var stil := StyleBoxFlat.new()
-	stil.bg_color = Color(0.1, 0.16, 0.12, 0.85)
-	stil.set_content_margin_all(8)
-	untere_leiste.add_theme_stylebox_override("panel", stil)
+	untere_leiste.add_theme_stylebox_override("panel", Stil.brett())
 	wurzel.add_child(untere_leiste)
 	var reihe := HFlowContainer.new()
 	reihe.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -454,30 +496,28 @@ func _baue_untere_leiste() -> void:
 	reihe.add_child(_knopf("Zoo", func(): _oeffne(zoo_fenster)))
 	var hilfe := _knopf("?", func(): _oeffne(hilfe_fenster))
 	hilfe.custom_minimum_size = Vector2(60, 76)
-	for kind in reihe.get_children():
-		if kind is Button:
-			kind.add_theme_font_size_override("font_size", 20)
-			if kind.custom_minimum_size.x > 100:
-				kind.custom_minimum_size.x = 100
 	reihe.add_child(hilfe)
-	# Symbole über den Texten
-	var symbole := {"Ansehen": "auge", "Bauen": "hammer", "Karten": "karte", "Expedition": "kompass",
-		"Kiste": "kiste", "Markt": "markt", "Aufträge": "auftrag", "Album": "album", "Zoo": "zoo", "Skills": "skill"}
 	for kind in reihe.get_children():
-		if kind is Button and symbole.has(kind.text):
-			_symbol_knopf(kind, symbole[kind.text])
+		if kind is Button and Stil.MENUE.has(kind.text):
+			var menue: Array = Stil.MENUE[kind.text]
+			kind.custom_minimum_size = Vector2(98, 84)
+			kind.add_theme_font_size_override("font_size", 18)
+			_symbol_knopf(kind, menue[0], menue[1])
+			if kind.text == "?":
+				kind.text = "Hilfe"
 	_baue_bau_leiste()
 	_baue_gestalten_leiste()
 
 	hinweis_label = _label("", 20)
+	hinweis_label.add_theme_color_override("font_color", Color.WHITE)
 	hinweis_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	hinweis_label.offset_left = 20
 	hinweis_label.offset_right = -20
 	hinweis_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hinweis_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	hinweis_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hinweis_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	hinweis_label.add_theme_constant_override("outline_size", 6)
+	hinweis_label.add_theme_color_override("font_outline_color", Color(0.2, 0.11, 0.04))
+	hinweis_label.add_theme_constant_override("outline_size", 9)
 	hinweis_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wurzel.add_child(hinweis_label)
 
@@ -493,13 +533,7 @@ func _baue_bau_leiste() -> void:
 	bau_leiste.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bau_leiste.position.y -= 98
 	bau_leiste.visible = false
-	var stil := StyleBoxFlat.new()
-	stil.bg_color = Color(0.1, 0.16, 0.12, 0.93)
-	stil.set_corner_radius_all(16)
-	stil.set_content_margin_all(8)
-	stil.border_color = Color(0.95, 0.7, 0.2)
-	stil.set_border_width_all(3)
-	bau_leiste.add_theme_stylebox_override("panel", stil)
+	bau_leiste.add_theme_stylebox_override("panel", Stil.fenster(16))
 	wurzel.add_child(bau_leiste)
 	var spalte := VBoxContainer.new()
 	spalte.add_theme_constant_override("separation", 6)
@@ -517,11 +551,12 @@ func _baue_bau_leiste() -> void:
 		r.custom_minimum_size = Vector2(150, 40)
 		r.add_theme_font_size_override("font_size", 19)
 		r.set_meta("reiter", true)
+		Stil.reiter(r)
 		reiter.add_child(r)
 		bau_reiter[id] = r
 	# Kacheln, die sich seitlich wischen lassen
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(1060, 112)
+	scroll.custom_minimum_size = Vector2(1060, 116)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	spalte.add_child(scroll)
@@ -542,23 +577,16 @@ func _baue_bau_leiste() -> void:
 			spiel.modus_setzen(modus))
 		b.toggle_mode = true
 		b.button_group = gruppe
-		b.custom_minimum_size = Vector2(150, 108)
+		b.custom_minimum_size = Vector2(152, 112)
 		b.set_meta("kategorie", bau["kategorie"])
-		# Ausgewählte Kachel: goldener Rahmen statt gelber Fläche, damit die Schrift lesbar bleibt
-		var gewaehlt := StyleBoxFlat.new()
-		gewaehlt.bg_color = Color(0.3, 0.55, 0.35)
-		gewaehlt.set_corner_radius_all(12)
-		gewaehlt.border_color = Color(1.0, 0.8, 0.2)
-		gewaehlt.set_border_width_all(4)
-		b.add_theme_stylebox_override("pressed", gewaehlt)
-		b.add_theme_stylebox_override("hover_pressed", gewaehlt)
+		Stil.kachel(b)
 		var inhalt := VBoxContainer.new()
 		inhalt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inhalt.set_anchors_preset(Control.PRESET_FULL_RECT)
 		inhalt.add_theme_constant_override("separation", 0)
 		b.add_child(inhalt)
 		var bild := Control.new()
-		bild.custom_minimum_size = Vector2(150, 56)
+		bild.custom_minimum_size = Vector2(152, 60)
 		bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bild.draw.connect(func(): _bau_vorschau(bild, modus))
 		inhalt.add_child(bild)
@@ -569,7 +597,7 @@ func _baue_bau_leiste() -> void:
 		var info := _label("", 15)
 		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		info.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		info.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35)))
 		inhalt.add_child(info)
 		b.set_meta("info", info)
 		b.set_meta("bild", bild)
@@ -589,13 +617,7 @@ func _baue_gestalten_leiste() -> void:
 	gestalten_leiste.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	gestalten_leiste.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	gestalten_leiste.visible = false
-	var stil := StyleBoxFlat.new()
-	stil.bg_color = Color(0.1, 0.16, 0.12, 0.94)
-	stil.set_corner_radius_all(16)
-	stil.set_content_margin_all(8)
-	stil.border_color = Color(0.45, 0.8, 0.35)
-	stil.set_border_width_all(3)
-	gestalten_leiste.add_theme_stylebox_override("panel", stil)
+	gestalten_leiste.add_theme_stylebox_override("panel", Stil.fenster(16))
 	wurzel.add_child(gestalten_leiste)
 	var spalte := VBoxContainer.new()
 	spalte.add_theme_constant_override("separation", 6)
@@ -624,10 +646,12 @@ func _baue_gestalten_leiste() -> void:
 		r.toggle_mode = true
 		r.custom_minimum_size = Vector2(120, 46)
 		r.add_theme_font_size_override("font_size", 19)
+		Stil.reiter(r)
 		reiter.add_child(r)
 		gestalten_reiter[id] = r
 	var weg := _knopf("Entfernen", func(): spiel.gestalten_werkzeug_setzen("entfernen"))
 	weg.toggle_mode = true
+	Stil.reiter(weg)
 	weg.custom_minimum_size = Vector2(130, 46)
 	weg.add_theme_font_size_override("font_size", 19)
 	reiter.add_child(weg)
@@ -642,14 +666,10 @@ func _baue_gestalten_leiste() -> void:
 	var fertig := _knopf("Fertig", func(): spiel.gestalten_beenden())
 	fertig.custom_minimum_size = Vector2(110, 46)
 	fertig.add_theme_font_size_override("font_size", 19)
-	var fertig_stil := StyleBoxFlat.new()
-	fertig_stil.bg_color = Color(0.25, 0.55, 0.3)
-	fertig_stil.set_corner_radius_all(12)
-	fertig.add_theme_stylebox_override("normal", fertig_stil)
 	reiter.add_child(fertig)
 	# Werkzeuge zum Wischen
 	gestalten_scroll = ScrollContainer.new()
-	gestalten_scroll.custom_minimum_size = Vector2(1060, 104)
+	gestalten_scroll.custom_minimum_size = Vector2(1060, 108)
 	gestalten_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	gestalten_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	spalte.add_child(gestalten_scroll)
@@ -672,22 +692,16 @@ func _baue_gestalten_leiste() -> void:
 				return
 			spiel.gestalten_werkzeug_setzen(werkzeug))
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(118, 100)
+		b.custom_minimum_size = Vector2(122, 104)
 		b.set_meta("kategorie", art)
-		var gewaehlt := StyleBoxFlat.new()
-		gewaehlt.bg_color = Color(0.3, 0.55, 0.35)
-		gewaehlt.set_corner_radius_all(12)
-		gewaehlt.border_color = Color(1.0, 0.8, 0.2)
-		gewaehlt.set_border_width_all(4)
-		b.add_theme_stylebox_override("pressed", gewaehlt)
-		b.add_theme_stylebox_override("hover_pressed", gewaehlt)
+		Stil.kachel(b)
 		var inhalt := VBoxContainer.new()
 		inhalt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inhalt.set_anchors_preset(Control.PRESET_FULL_RECT)
 		inhalt.add_theme_constant_override("separation", 0)
 		b.add_child(inhalt)
 		var bild := Control.new()
-		bild.custom_minimum_size = Vector2(118, 54)
+		bild.custom_minimum_size = Vector2(122, 56)
 		bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bild.draw.connect(func(): _gestalten_symbol(bild, art, typ))
 		inhalt.add_child(bild)
@@ -698,7 +712,7 @@ func _baue_gestalten_leiste() -> void:
 		var preis := _label("%d $" % daten["preis"], 15)
 		preis.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		preis.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		preis.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		preis.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35)))
 		inhalt.add_child(preis)
 		b.set_meta("wunsch", name_label)
 		reihe.add_child(b)
@@ -802,7 +816,7 @@ func gestalten_aktualisieren() -> void:
 	var wunsch_dinge := {}
 	if art == "":
 		gestalten_wert.text = "–"
-		gestalten_wert.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+		gestalten_wert.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.8, 0.8)))
 		gestalten_text.text = "Noch keine Tiere im Gehege. Du kannst trotzdem schon gestalten. Wenn ein Tier einzieht, siehst du hier, was es sich wünscht."
 		gestalten_vorlage.disabled = true
 		gestalten_vorlage.text = "Passend\neinrichten"
@@ -810,7 +824,7 @@ func gestalten_aktualisieren() -> void:
 		var b: Dictionary = Gestaltung.bewertung(g["boden"], g["objekte"], art, welt.gestaltbare_kacheln(nummer))
 		var wert: int = b["wert"]
 		gestalten_wert.text = "%d %%" % wert
-		gestalten_wert.add_theme_color_override("font_color", Color(1.0 - wert / 100.0, 0.55 + wert / 250.0, 0.3))
+		gestalten_wert.add_theme_color_override("font_color", Stil.tinte(Color(1.0 - wert / 100.0, 0.55 + wert / 250.0, 0.3)))
 		var teile: Array = []
 		for typ in b["boden"]:
 			var ist: float = b["boden"][typ][0]
@@ -834,7 +848,7 @@ func gestalten_aktualisieren() -> void:
 			continue
 		var typ: String = w.get_slice(":", 1)
 		var gewuenscht: bool = wunsch_boden.has(typ) if w.begins_with("boden:") else wunsch_dinge.has(typ)
-		knopf.get_meta("wunsch").add_theme_color_override("font_color", Color(0.55, 1.0, 0.45) if gewuenscht else Color(1, 1, 1))
+		knopf.get_meta("wunsch").add_theme_color_override("font_color", Stil.tinte(Color(0.55, 1.0, 0.45) if gewuenscht else Color(1, 1, 1)))
 		knopf.get_meta("wunsch").text = ("♥ " if gewuenscht else "") + (Gestaltung.BODEN[typ]["name"] if w.begins_with("boden:") else Gestaltung.OBJEKTE[typ]["name"])
 
 
@@ -845,29 +859,29 @@ func _baue_werkzeuge() -> void:
 	werkzeug_leiste.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	werkzeug_leiste.grow_vertical = Control.GROW_DIRECTION_BOTH
 	werkzeug_leiste.position.x -= 14
-	werkzeug_leiste.position.y -= 60
+	werkzeug_leiste.position.y -= 88
 	werkzeug_leiste.add_theme_constant_override("separation", 12)
 	werkzeug_leiste.visible = false
 	wurzel.add_child(werkzeug_leiste)
-	for w in [["bauen", "Ver-\nschieben", Color(0.25, 0.45, 0.6)], ["abriss", "Ab-\nreißen", Color(0.7, 0.25, 0.2)], ["fertig", "Fertig", Color(0.25, 0.55, 0.3)]]:
+	for w in [["bauen", "Schieben", Stil.BLAU, "schieben"], ["abriss", "Abreißen", Stil.ROT, "abriss"], ["fertig", "Fertig", Stil.GRUEN, "haken"]]:
 		var id: String = w[0]
 		var b := _knopf(w[1], func():
 			if id == "fertig":
 				spiel.modus_setzen("ansehen")
 			else:
 				spiel.modus_setzen(id))
-		b.custom_minimum_size = Vector2(92, 92)
-		b.add_theme_font_size_override("font_size", 16)
+		b.custom_minimum_size = Vector2(98, 92)
+		b.add_theme_font_size_override("font_size", 17)
 		var farbe: Color = w[2]
 		for zustand in ["normal", "hover", "pressed", "hover_pressed"]:
-			var st := StyleBoxFlat.new()
-			st.bg_color = farbe if zustand in ["normal", "hover"] else Color(0.95, 0.7, 0.2)
-			if zustand == "hover":
-				st.bg_color = farbe.lightened(0.1)
-			st.set_corner_radius_all(46)
-			st.border_color = Color(1, 1, 1, 0.85)
-			st.set_border_width_all(3)
+			var an: bool = zustand.contains("pressed")
+			var st := Stil.knopf(farbe, an, 24, Stil.GOLD if an else Color.TRANSPARENT)
+			st.content_margin_top = 54
+			st.content_margin_left = 4
+			st.content_margin_right = 4
 			b.add_theme_stylebox_override(zustand, st)
+		var symbol: String = w[3]
+		b.draw.connect(func(): Symbole.zeichne(b, symbol, Vector2(b.size.x / 2.0, 33), 1.1))
 		if id != "fertig":
 			b.toggle_mode = true
 			bau_knoepfe[id] = b
@@ -882,13 +896,7 @@ func _baue_entwurf_leiste() -> void:
 	entwurf_leiste.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	entwurf_leiste.position.y = 120
 	entwurf_leiste.visible = false
-	var stil := StyleBoxFlat.new()
-	stil.bg_color = Color(0.1, 0.16, 0.12, 0.92)
-	stil.set_corner_radius_all(14)
-	stil.border_color = Color(1.0, 0.8, 0.2)
-	stil.set_border_width_all(3)
-	stil.set_content_margin_all(10)
-	entwurf_leiste.add_theme_stylebox_override("panel", stil)
+	entwurf_leiste.add_theme_stylebox_override("panel", Stil.fenster(18))
 	wurzel.add_child(entwurf_leiste)
 	var reihe := HBoxContainer.new()
 	reihe.add_theme_constant_override("separation", 12)
@@ -902,6 +910,7 @@ func _baue_entwurf_leiste() -> void:
 	reihe.add_child(entwurf_bauen)
 	var loeschen := _knopf("Löschen", func(): spiel.entwurf_loeschen())
 	loeschen.custom_minimum_size = Vector2(110, 70)
+	Stil.knopf_farbe(loeschen, Stil.ROT)
 	reihe.add_child(loeschen)
 
 
@@ -914,10 +923,10 @@ func entwurf_anzeigen() -> void:
 	var preis: int = w.gehege_preis(n)
 	if w.entwurf_fehler != "":
 		entwurf_text.text = "%d Felder  ·  %s" % [n, w.entwurf_fehler]
-		entwurf_text.add_theme_color_override("font_color", Color(1, 0.8, 0.4))
+		entwurf_text.add_theme_color_override("font_color", Stil.tinte(Color(1, 0.8, 0.4)))
 	else:
 		entwurf_text.text = "%d Felder  ·  Platz für %d Tiere  ·  %d $" % [n, w.plaetze_fuer(n), preis]
-		entwurf_text.add_theme_color_override("font_color", Color(0.7, 1.0, 0.7))
+		entwurf_text.add_theme_color_override("font_color", Stil.tinte(Color(0.7, 1.0, 0.7)))
 	entwurf_bauen.disabled = w.entwurf_fehler != "" or spiel.geld < preis
 
 
@@ -1137,13 +1146,14 @@ func _wischbar(b: Button, scroll: ScrollContainer) -> void:
 
 func _baue_meldung() -> void:
 	meldung_box = PanelContainer.new()
+	meldung_box.add_theme_stylebox_override("panel", Stil.fenster(16))
 	meldung_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	meldung_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	meldung_box.position.y += 64
 	meldung_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meldung_box.visible = false
 	wurzel.add_child(meldung_box)
-	meldung_label = _label("", 24)
+	meldung_label = _label("", 21)
 	meldung_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	meldung_box.add_child(meldung_label)
 
@@ -1151,57 +1161,49 @@ func _baue_meldung() -> void:
 func _baue_expedition() -> void:
 	var teile := _fenster("Expedition: Tiere fangen")
 	expedition_fenster = teile[0]
-	var inhalt: VBoxContainer = teile[1]
-	inhalt.add_theme_constant_override("separation", 8)
-	serie_label = _label("", 20)
+	expedition_raster = GridContainer.new()
+	expedition_raster.columns = 2
+	expedition_raster.add_theme_constant_override("h_separation", 14)
+	expedition_raster.add_theme_constant_override("v_separation", 12)
+	teile[1].add_child(expedition_raster)
+	var links := VBoxContainer.new()
+	links.add_theme_constant_override("separation", 10)
+	links.custom_minimum_size.x = 520
+	expedition_raster.add_child(links)
+	var rechts := VBoxContainer.new()
+	rechts.add_theme_constant_override("separation", 8)
+	expedition_raster.add_child(rechts)
+
+	# Links: So geht's, Tier-Köder, Angelköder und Netz
+	serie_label = _label("", 18)
 	serie_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	serie_label.custom_minimum_size.x = 640
-	expedition_spalten.append(serie_label)
-	serie_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.35))
-	inhalt.add_child(serie_label)
-	# Ausrüstung: Köder und Netze
-	var ausruestung := HFlowContainer.new()
-	ausruestung.add_theme_constant_override("h_separation", 10)
-	ausruestung.add_theme_constant_override("v_separation", 8)
-	inhalt.add_child(ausruestung)
-	var koeder_kauf := _knopf("Angelköder\n%d $" % spiel.KOEDER_PREIS, spiel.koeder_kaufen)
-	koeder_kauf.custom_minimum_size = Vector2(150, 64)
-	koeder_kauf.add_theme_font_size_override("font_size", 19)
-	ausruestung.add_child(koeder_kauf)
-	koeder_schalter = CheckButton.new()
-	koeder_schalter.add_theme_font_size_override("font_size", 19)
-	koeder_schalter.toggled.connect(func(an): spiel.koeder_an = an)
-	koeder_schalter.tooltip_text = "Angelköder: seltene Fische doppelt so oft"
-	ausruestung.add_child(koeder_schalter)
-	var netz_kauf := _knopf("Netz kaufen\n%d $" % spiel.NETZ_PREIS, spiel.netz_kaufen)
-	netz_kauf.custom_minimum_size = Vector2(150, 64)
-	netz_kauf.add_theme_font_size_override("font_size", 19)
-	ausruestung.add_child(netz_kauf)
-	netz_schalter = CheckButton.new()
-	netz_schalter.add_theme_font_size_override("font_size", 19)
-	netz_schalter.toggled.connect(func(an): spiel.netz_an = an)
-	ausruestung.add_child(netz_schalter)
-	# Tier-Köder für den Lasso-Ritt: einer pro Seltenheit
-	var koeder_text := _label("Tier-Köder: Tiere der gewählten Seltenheit tauchen beim Ritt viel öfter auf.", 18)
-	koeder_text.add_theme_color_override("font_color", Color(0.75, 0.9, 0.75))
-	inhalt.add_child(koeder_text)
-	var kauf_reihe := HFlowContainer.new()
-	kauf_reihe.add_theme_constant_override("h_separation", 8)
-	kauf_reihe.add_theme_constant_override("v_separation", 8)
-	inhalt.add_child(kauf_reihe)
+	serie_label.custom_minimum_size.x = 480
+	links.add_child(_karte(serie_label, Color(1.0, 0.94, 0.78), Color(0.93, 0.76, 0.42), 12))
+	var koeder := VBoxContainer.new()
+	koeder.add_theme_constant_override("separation", 8)
+	links.add_child(_karte(koeder, Stil.KARTE, Stil.KARTE_RAND, 12))
+	koeder.add_child(_zoo_ueberschrift("Tier-Köder"))
+	var koeder_text := _label("Damit tauchen Tiere dieser Seltenheit viel öfter auf.", 17)
+	koeder_text.add_theme_color_override("font_color", Stil.TINTE_HELL)
+	koeder.add_child(koeder_text)
+	var kauf_reihe := GridContainer.new()
+	kauf_reihe.columns = 4
+	kauf_reihe.add_theme_constant_override("h_separation", 6)
+	koeder.add_child(kauf_reihe)
 	for stufe in 4:
 		var st: int = stufe
 		var b := _knopf("", func(): spiel.tier_koeder_kaufen(st))
-		b.custom_minimum_size = Vector2(150, 64)
-		b.add_theme_font_size_override("font_size", 17)
-		b.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[stufe])
+		b.custom_minimum_size = Vector2(120, 78)
+		b.add_theme_font_size_override("font_size", 16)
+		Stil.kachel(b)
+		b.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[stufe]))
 		kauf_reihe.add_child(b)
 		tier_koeder_knoepfe.append(b)
-	var wahl_reihe := HFlowContainer.new()
-	wahl_reihe.add_theme_constant_override("h_separation", 8)
-	wahl_reihe.add_theme_constant_override("v_separation", 8)
-	inhalt.add_child(wahl_reihe)
-	wahl_reihe.add_child(_label("Benutzen:", 18))
+	koeder.add_child(_label("Beim nächsten Ritt benutzen:", 17))
+	var wahl_reihe := GridContainer.new()
+	wahl_reihe.columns = 5
+	wahl_reihe.add_theme_constant_override("h_separation", 6)
+	koeder.add_child(wahl_reihe)
 	var gruppe := ButtonGroup.new()
 	for wahl in range(-1, 4):
 		var w: int = wahl
@@ -1210,74 +1212,131 @@ func _baue_expedition() -> void:
 			aktualisieren())
 		b.toggle_mode = true
 		b.button_group = gruppe
-		b.custom_minimum_size = Vector2(110, 52)
-		b.add_theme_font_size_override("font_size", 16)
+		b.custom_minimum_size = Vector2(94, 58)
+		b.add_theme_font_size_override("font_size", 15)
+		Stil.reiter(b)
 		wahl_reihe.add_child(b)
 		koeder_wahl_knoepfe.append(b)
-	# Tägliche Expedition
-	var taeglich := HBoxContainer.new()
-	taeglich.add_theme_constant_override("separation", 16)
-	inhalt.add_child(taeglich)
-	var t_text := _label("Täglicher Lasso-Ritt: gratis, nur die seltensten Tiere, die du schon finden kannst (mehr mit dem Skillbaum)! Fängst du keins, darfst du es heute nochmal versuchen.", 20)
-	t_text.add_theme_color_override("font_color", Color(0.8, 0.6, 1.0))
-	t_text.custom_minimum_size = Vector2(640, 0)
-	t_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	expedition_spalten.append(t_text)
-	taeglich.add_child(t_text)
+	var ausruestung := GridContainer.new()
+	ausruestung.columns = 2
+	ausruestung.add_theme_constant_override("h_separation", 10)
+	ausruestung.add_theme_constant_override("v_separation", 8)
+	links.add_child(_karte(ausruestung, Stil.KARTE, Stil.KARTE_RAND, 12))
+	var netz_kauf := _knopf("Netz\n%d $" % spiel.NETZ_PREIS, spiel.netz_kaufen)
+	netz_kauf.custom_minimum_size = Vector2(130, 62)
+	netz_kauf.add_theme_font_size_override("font_size", 18)
+	ausruestung.add_child(netz_kauf)
+	netz_schalter = _schalter(func(an): spiel.netz_an = an)
+	ausruestung.add_child(netz_schalter)
+	var koeder_kauf := _knopf("Angelköder\n%d $" % spiel.KOEDER_PREIS, spiel.koeder_kaufen)
+	koeder_kauf.custom_minimum_size = Vector2(130, 62)
+	koeder_kauf.add_theme_font_size_override("font_size", 18)
+	ausruestung.add_child(koeder_kauf)
+	koeder_schalter = _schalter(func(an): spiel.koeder_an = an)
+	koeder_schalter.tooltip_text = "Angelköder: seltene Fische doppelt so oft"
+	ausruestung.add_child(koeder_schalter)
+
+	# Rechts: wohin geht die Reise?
 	taeglich_knopf = _knopf("Los!", spiel.taegliche_starten)
-	taeglich_knopf.custom_minimum_size = Vector2(150, 56)
-	taeglich.add_child(taeglich_knopf)
-	# Gebiete
+	var t_text := _reiseziel(rechts, "Täglicher Lasso-Ritt", Color(0.56, 0.38, 0.83), -1, taeglich_knopf, Color(0.95, 0.91, 1.0))
+	t_text.text = "Gratis! Nur die seltensten Tiere, die du schon finden kannst. Klappt es nicht, versuch es heute nochmal."
 	for i in TierDaten.GEBIETE.size():
 		var gebiet: Dictionary = TierDaten.GEBIETE[i]
-		var reihe := HBoxContainer.new()
-		reihe.add_theme_constant_override("separation", 16)
-		inhalt.add_child(reihe)
-		var spalte := VBoxContainer.new()
-		spalte.add_theme_constant_override("separation", 0)
-		spalte.custom_minimum_size = Vector2(640, 0)
-		expedition_spalten.append(spalte)
-		reihe.add_child(spalte)
-		spalte.add_child(_label("%s   –   %d $" % [gebiet["name"], gebiet["kosten"]], 22))
-		var tierliste := _label("", 16)
-		tierliste.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tierliste.add_theme_color_override("font_color", Color(0.75, 0.85, 0.75))
-		spalte.add_child(tierliste)
-		expedition_tierlisten.append(tierliste)
 		var index: int = i
 		var start := _knopf("Starten", func(): spiel.expedition_starten(index))
-		start.custom_minimum_size = Vector2(150, 56)
-		reihe.add_child(start)
 		expedition_knoepfe.append(start)
-	# Angeln: Fische für das Aquariat
-	var angel_reihe := HBoxContainer.new()
-	angel_reihe.add_theme_constant_override("separation", 16)
-	inhalt.add_child(angel_reihe)
-	var angel_spalte := VBoxContainer.new()
-	angel_spalte.add_theme_constant_override("separation", 0)
-	angel_spalte.custom_minimum_size = Vector2(640, 0)
-	expedition_spalten.append(angel_spalte)
-	angel_reihe.add_child(angel_spalte)
-	var angel_name := _label("Angeln am Meer   –   %d $" % FischDaten.ANGEL_PREIS, 22)
-	angel_name.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
-	angel_spalte.add_child(angel_name)
-	angel_liste = _label("", 16)
-	angel_liste.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	angel_liste.add_theme_color_override("font_color", Color(0.7, 0.82, 0.9))
-	angel_spalte.add_child(angel_liste)
+		expedition_tierlisten.append(_reiseziel(rechts, "%s  ·  %d $" % [gebiet["name"], gebiet["kosten"]], Stil.TINTE, i, start))
 	angel_knopf = _knopf("Angeln", spiel.angeln_starten)
-	angel_knopf.custom_minimum_size = Vector2(150, 56)
-	angel_reihe.add_child(angel_knopf)
+	angel_liste = _reiseziel(rechts, "Angeln am Meer  ·  %d $" % FischDaten.ANGEL_PREIS, Color(0.1, 0.45, 0.72), 4, angel_knopf, Color(0.9, 0.96, 1.0))
+
+
+func _schalter(aktion: Callable) -> CheckButton:
+	var c := CheckButton.new()
+	c.focus_mode = Control.FOCUS_NONE
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.add_theme_font_size_override("font_size", 18)
+	c.toggled.connect(aktion)
+	return c
+
+
+## Eine Zeile mit Landschaftsbild, Name, Text und Knopf. Gibt das Textfeld zurück.
+func _reiseziel(eltern: Control, name: String, farbe: Color, bild: int, knopf: Button, grund := Stil.KARTE) -> Label:
+	var reihe := HBoxContainer.new()
+	reihe.add_theme_constant_override("separation", 12)
+	eltern.add_child(_karte(reihe, grund, Stil.KARTE_RAND, 8))
+	reihe.add_child(_landschaft(bild, Vector2(112, 70)))
+	var spalte := VBoxContainer.new()
+	spalte.add_theme_constant_override("separation", 0)
+	spalte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spalte.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	reihe.add_child(spalte)
+	var titel := _label(name, 21)
+	titel.add_theme_color_override("font_color", farbe)
+	spalte.add_child(titel)
+	var text := _label("", 15)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 280
+	text.add_theme_color_override("font_color", Stil.TINTE_HELL)
+	spalte.add_child(text)
+	knopf.custom_minimum_size = Vector2(124, 58)
+	knopf.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	knopf.add_theme_font_size_override("font_size", 19)
+	reihe.add_child(knopf)
+	return text
+
+
+## Kleines Landschaftsbild einer Karte mit einem typischen Tier.
+## 0 bis 3 = Karten, 4 = Meer, -1 = täglicher Ritt. Gesperrte Karten sind blass mit Schloss.
+func _landschaft(nr: int, groesse: Vector2) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = groesse
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.clip_contents = true
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		var g := c.size
+		var himmel: Array = [[Color(0.5, 0.8, 1.0), Color(0.85, 0.95, 1.0)], [Color(1.0, 0.72, 0.38), Color(1.0, 0.92, 0.7)],
+			[Color(0.55, 0.72, 0.95), Color(0.9, 0.95, 1.0)], [Color(0.35, 0.72, 0.68), Color(0.8, 0.95, 0.8)],
+			[Color(0.4, 0.75, 1.0), Color(0.85, 0.96, 1.0)], [Color(0.35, 0.22, 0.6), Color(0.95, 0.6, 0.6)]][nr]
+		c.draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(g.x, 0), g, Vector2(0, g.y)]),
+			PackedColorArray([himmel[0], himmel[0], himmel[1], himmel[1]]))
+		c.draw_circle(Vector2(g.x * 0.8, g.y * 0.26), g.y * 0.13, Color(1.0, 0.93, 0.6), true, -1.0, true)
+		var boden: Color = Color(0.16, 0.5, 0.82) if nr == 4 else (Color(0.3, 0.45, 0.3) if nr == -1 else TierDaten.KARTEN[nr]["gras"][0])
+		for lage in 2:
+			var p := PackedVector2Array([Vector2(0, g.y)])
+			for i in 13:
+				p.append(Vector2(g.x * i / 12.0, g.y * (0.56 + lage * 0.2 + sin(i * 0.75 + lage * 2.4) * 0.06)))
+			p.append(g)
+			c.draw_colored_polygon(p, boden.darkened(0.16) if lage == 0 else boden)
+		if nr >= 0 and nr < 4:
+			var karte: Dictionary = TierDaten.KARTEN[nr]
+			Landschaft.zeichne_baum_art(c, nr, karte, 0, Vector2(g.x * 0.2, g.y * 0.86), g.y / 105.0, 0.0, 0.0, 0.0)
+			var tier: String = ["kuh", "loewe", "eisbaer", "affe"][nr]
+			TierDaten.zeichne_tier(c, tier, Vector2(g.x * 0.63, g.y * 0.68), g.y / 62.0 / TierDaten.groesse_von(tier), true)
+		elif nr == 4:
+			FischDaten.zeichne(c, FischDaten.FISCHE.keys()[0], Vector2(g.x * 0.5, g.y * 0.72), g.y / 60.0, false)
+		else:
+			TierDaten.zeichne_tier(c, "weisser_hirsch", Vector2(g.x * 0.5, g.y * 0.66), g.y / 70.0 / TierDaten.groesse_von("weisser_hirsch"), false)
+		if nr >= 0 and nr < 4 and not spiel.freigeschaltet[nr]:
+			c.draw_rect(Rect2(Vector2.ZERO, g), Color(0.93, 0.87, 0.76, 0.62))
+			Symbole.zeichne(c, "schloss", g / 2.0, g.y / 80.0)
+		var rahmen := Stil.flaeche(Color.TRANSPARENT, 9, Stil.HOLZ, 3)
+		rahmen.draw_center = false
+		c.draw_style_box(rahmen, Rect2(Vector2.ZERO, g)))
+	return c
 
 
 func _baue_karten() -> void:
 	var teile := _fenster("Deine Karten")
 	karten_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
-	var info := _label("Jede Karte ist ein eigenes Gebiet mit eigenen Tieren. Neue Karten brauchen einen Skill, Aufgaben und Geld.\nVerbinde Karten, indem du einen Weg bis zum Tor baust.", 19)
+	var info := _label("Jede Karte hat eigene Tiere. Neue Karten brauchen einen Skill, Aufgaben und Geld. Verbinde sie mit einem Weg bis zum Tor.", 18)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.custom_minimum_size.x = 300
 	inhalt.add_child(info)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(940, 470)
+	scroll.custom_minimum_size = Vector2(960, 470)
+	karten_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	inhalt.add_child(scroll)
 	karten_raster = GridContainer.new()
@@ -1294,20 +1353,18 @@ func karten_neu_fuellen() -> void:
 	for i in TierDaten.KARTEN.size():
 		var karte: Dictionary = TierDaten.KARTEN[i]
 		var kachel := PanelContainer.new()
-		var stil := StyleBoxFlat.new()
-		stil.bg_color = karte["gras"][0].darkened(0.45 if i != 2 else 0.6)
-		stil.set_corner_radius_all(12)
-		stil.set_content_margin_all(12)
-		if i == spiel.aktive_karte:
-			stil.border_color = Color(1.0, 0.85, 0.3)
-			stil.set_border_width_all(4)
-		kachel.add_theme_stylebox_override("panel", stil)
-		kachel.custom_minimum_size = Vector2(640 if hochformat else 910, 0)
+		var hier: bool = i == spiel.aktive_karte
+		var ton: Color = karte["gras"][0]
+		kachel.add_theme_stylebox_override("panel", Stil.karte(ton.lerp(Color(1.0, 0.99, 0.95), 0.74), Stil.ORANGE if hier else ton.darkened(0.12), 12))
+		kachel.custom_minimum_size = Vector2(620 if hochformat else 932, 0)
 		karten_raster.add_child(kachel)
 		var zeile := HBoxContainer.new()
 		zeile.add_theme_constant_override("separation", 14)
 		kachel.add_child(zeile)
+		zeile.add_child(_landschaft(i, Vector2(150, 110) if hochformat else Vector2(220, 130)))
 		var spalte := VBoxContainer.new()
+		spalte.add_theme_constant_override("separation", 2)
+		spalte.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		spalte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		zeile.add_child(spalte)
 		spalte.add_child(_label("%d.  %s" % [i + 1, karte["name"]], 26))
@@ -1338,14 +1395,14 @@ func karten_neu_fuellen() -> void:
 			for bed in bedingungen:
 				var l := _label(("✓  " if bed[0] else "✗  ") + bed[1], 17)
 				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if bed[0] else Color(1.0, 0.72, 0.5))
+				l.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 1.0, 0.6) if bed[0] else Color(1.0, 0.72, 0.5)))
 				spalte.add_child(l)
 			b = _knopf("Freischalten", func():
 				spiel.karte_freischalten(index)
 				if karten_fenster.visible:
 					karten_neu_fuellen())
 			b.disabled = not spiel.karte_fehlt(i).is_empty() or spiel.geld < int(karte["preis"])
-		b.custom_minimum_size = Vector2(200, 60)
+		b.custom_minimum_size = Vector2(150 if hochformat else 190, 60)
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		zeile.add_child(b)
 
@@ -1361,14 +1418,16 @@ func _baue_skills() -> void:
 	skills_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
 	skills_kopf = _label("", 21)
-	skills_kopf.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
+	skills_kopf.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 0.85, 1.0)))
 	inhalt.add_child(skills_kopf)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(1130, 470)
+	skills_scroll = scroll
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	inhalt.add_child(scroll)
-	skills_spalten = HBoxContainer.new()
+	skills_spalten = BoxContainer.new()
 	skills_spalten.add_theme_constant_override("separation", 14)
+	skills_spalten.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(skills_spalten)
 
 
@@ -1380,11 +1439,11 @@ func skills_neu_fuellen() -> void:
 		kind.queue_free()
 	for zweig in Skills.ZWEIGE:
 		var spalte := VBoxContainer.new()
-		spalte.custom_minimum_size = Vector2(365, 0)
+		spalte.custom_minimum_size = Vector2(580 if hochformat else 365, 0)
 		spalte.add_theme_constant_override("separation", 8)
 		skills_spalten.add_child(spalte)
 		var titel := _label(zweig["name"], 26)
-		titel.add_theme_color_override("font_color", zweig["farbe"])
+		titel.add_theme_color_override("font_color", Stil.tinte(zweig["farbe"]))
 		spalte.add_child(titel)
 		var unter := _label(zweig["text"], 16)
 		unter.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1399,12 +1458,9 @@ func _skill_karte(sk: Dictionary, farbe: Color) -> Control:
 	var gelernt := Skills.hat(id)
 	var grund := Skills.grund(id, spiel.skillpunkte)
 	var karte := PanelContainer.new()
-	var stil := StyleBoxFlat.new()
-	stil.bg_color = farbe.darkened(0.55) if gelernt else Color(0.14, 0.2, 0.16)
-	stil.border_color = farbe if gelernt or grund == "" else Color(0.3, 0.35, 0.32)
-	stil.set_border_width_all(3)
-	stil.set_corner_radius_all(10)
-	stil.set_content_margin_all(8)
+	var offen := gelernt or grund == ""
+	var stil := Stil.karte(farbe.lerp(Color.WHITE, 0.72) if gelernt else (Stil.KARTE if offen else Color(0.93, 0.87, 0.76)),
+		farbe if offen else Color(0.8, 0.72, 0.58), 9)
 	karte.add_theme_stylebox_override("panel", stil)
 	var zeile := HBoxContainer.new()
 	zeile.add_theme_constant_override("separation", 8)
@@ -1413,15 +1469,16 @@ func _skill_karte(sk: Dictionary, farbe: Color) -> Control:
 	bild.custom_minimum_size = Vector2(46, 46)
 	bild.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	bild.draw.connect(func():
-		bild.draw_circle(Vector2(23, 23), 22, farbe if gelernt else Color(0.25, 0.3, 0.27))
-		Symbole.zeichne(bild, sk["symbol"], Vector2(23, 24), 0.85, Color.WHITE))
+		bild.draw_circle(Vector2(23, 23), 23, farbe.darkened(0.35) if offen else Color(0.62, 0.54, 0.43), true, -1.0, true)
+		bild.draw_circle(Vector2(23, 22), 21, farbe if offen else Color(0.75, 0.67, 0.55), true, -1.0, true)
+		Symbole.zeichne(bild, sk["symbol"] if offen else "schloss", Vector2(23, 22), 0.82))
 	zeile.add_child(bild)
 	var rechts := VBoxContainer.new()
 	rechts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rechts.add_theme_constant_override("separation", 2)
 	zeile.add_child(rechts)
 	var name := _label("%s  (%d)" % [sk["name"], sk["kosten"]], 19)
-	name.add_theme_color_override("font_color", Color(1, 1, 1) if gelernt or grund == "" else Color(0.75, 0.78, 0.75))
+	name.add_theme_color_override("font_color", Stil.tinte(Color(1, 1, 1) if gelernt or grund == "" else Color(0.75, 0.78, 0.75)))
 	rechts.add_child(name)
 	var text := _label(sk["text"], 15)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1429,7 +1486,7 @@ func _skill_karte(sk: Dictionary, farbe: Color) -> Control:
 	rechts.add_child(text)
 	if gelernt:
 		var ok := _label("Gelernt", 17)
-		ok.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
+		ok.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 1.0, 0.6)))
 		rechts.add_child(ok)
 	elif grund == "":
 		var b := _knopf("Lernen", func():
@@ -1444,7 +1501,7 @@ func _skill_karte(sk: Dictionary, farbe: Color) -> Control:
 		rechts.add_child(b)
 	else:
 		var g := _label(grund, 15)
-		g.add_theme_color_override("font_color", Color(1.0, 0.7, 0.45))
+		g.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.7, 0.45)))
 		rechts.add_child(g)
 	return karte
 
@@ -1465,6 +1522,7 @@ func _baue_zoo_fenster() -> void:
 			zoo_neu_fuellen())
 		r.toggle_mode = true
 		r.custom_minimum_size = Vector2(170, 52)
+		Stil.reiter(r)
 		reiter.add_child(r)
 		zoo_reiter[id] = r
 	zoo_inhalt = VBoxContainer.new()
@@ -1491,7 +1549,7 @@ func _zoo_zeile(links: String, rechts: String, farbe := Color.WHITE, groesse := 
 	a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	z.add_child(a)
 	var b := _label(rechts, groesse)
-	b.add_theme_color_override("font_color", farbe)
+	b.add_theme_color_override("font_color", Stil.tinte(farbe))
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	z.add_child(b)
 	return z
@@ -1499,7 +1557,7 @@ func _zoo_zeile(links: String, rechts: String, farbe := Color.WHITE, groesse := 
 
 func _zoo_ueberschrift(text: String) -> Label:
 	var l := _label(text, 22)
-	l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	l.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35)))
 	return l
 
 
@@ -1524,43 +1582,58 @@ func _geld_text(betrag: int) -> String:
 
 
 func _zoo_finanzen() -> void:
+	var spalten := BoxContainer.new()
+	spalten.vertical = hochformat
+	spalten.add_theme_constant_override("separation", 14)
+	zoo_inhalt.add_child(spalten)
+	var seiten: Array = []
+	for i in 2:
+		var seite := VBoxContainer.new()
+		seite.add_theme_constant_override("separation", 6)
+		seite.custom_minimum_size.x = 560 if i == 0 else 480
+		spalten.add_child(_karte(seite, Stil.KARTE, Stil.KARTE_RAND, 14))
+		seiten.append(seite)
+	zoo_spalte = seiten[0]
 	var farbe := Color(0.5, 1.0, 0.5) if spiel.geld >= 0 else Color(1.0, 0.45, 0.4)
-	zoo_inhalt.add_child(_zoo_zeile("Kontostand", "%d $" % spiel.geld, farbe, 24))
+	zoo_spalte.add_child(_zoo_zeile("Kontostand", "%d $" % spiel.geld, farbe, 24))
 	_zoo_pruefer()
-	zoo_inhalt.add_child(_zoo_ueberschrift("Preise"))
+	zoo_spalte.add_child(_zoo_ueberschrift("Preise"))
 	var namen := {"eintritt": "Eintritt", "essen": "Snack am Imbiss", "merch": "Souvenir"}
 	for art in ["eintritt", "essen", "merch"]:
 		var z := HBoxContainer.new()
 		z.add_theme_constant_override("separation", 8)
-		zoo_inhalt.add_child(z)
+		zoo_spalte.add_child(z)
 		var n := _label(namen[art], 20)
-		n.custom_minimum_size.x = 190
+		n.custom_minimum_size.x = 150
 		z.add_child(n)
 		var schritte: Array = [-5, -1, 1, 5] if art == "eintritt" else [-1, 1]
 		for st in schritte:
 			if st == schritte[schritte.size() / 2]:
 				var wert := _label("%d $" % spiel.preis(art), 22)
-				wert.custom_minimum_size.x = 80
+				wert.custom_minimum_size.x = 64
 				wert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				z.add_child(wert)
 			var schritt: int = st
 			var b := _knopf(("+%d" % schritt) if schritt > 0 else str(schritt), func():
 				spiel.preis_setzen(art, spiel.preis(art) + schritt)
 				zoo_neu_fuellen())
-			b.custom_minimum_size = Vector2(60, 46)
+			b.custom_minimum_size = Vector2(54, 44)
 			z.add_child(b)
 		var meinung: String = spiel.preis_meinung(art)
 		var m_farbe := {"sehr günstig": Color(0.5, 0.9, 1.0), "günstig": Color(0.6, 1.0, 0.6), "fair": Color(0.85, 1.0, 0.5),
 			"teuer": Color(1.0, 0.75, 0.3), "viel zu teuer": Color(1.0, 0.4, 0.35)}
-		var ml := _label("Gäste finden das: %s" % meinung, 18)
-		ml.add_theme_color_override("font_color", m_farbe[meinung])
+		var ml := _label("%s" % meinung, 18)
+		ml.add_theme_color_override("font_color", Stil.tinte(m_farbe[meinung]))
 		z.add_child(ml)
-	var tipp := _label("Fairer Eintritt im Moment: etwa %d $. Er steigt mit glücklichen Tieren, vielen Arten und einem Aquariat.\nTeurer Eintritt = mehr Geld pro Gast, aber weniger Gäste und schlechtere Laune." % roundi(spiel.fairer_preis("eintritt")), 17)
-	tipp.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
-	zoo_inhalt.add_child(tipp)
-	zoo_inhalt.add_child(_zoo_ueberschrift("Einnahmen und Ausgaben"))
+	var tipp := _label("Fairer Eintritt im Moment: etwa %d $. Er steigt mit glücklichen Tieren, vielen Arten und einem Aquariat. Teurer Eintritt = mehr Geld pro Gast, aber weniger Gäste und schlechtere Laune." % roundi(spiel.fairer_preis("eintritt")), 17)
+	tipp.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.85, 0.8)))
+	tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tipp.custom_minimum_size.x = 400
+	zoo_spalte.add_child(tipp)
+	zoo_spalte = seiten[1]
+	zoo_spalte.add_child(_zoo_ueberschrift("Einnahmen und Ausgaben"))
 	var kopf := _zoo_zeile("", "heute          gestern", Color(0.8, 0.8, 0.8), 17)
-	zoo_inhalt.add_child(kopf)
+	zoo_spalte.add_child(kopf)
 	var summe_h := 0
 	var summe_g := 0
 	for k in spiel.KONTEN:
@@ -1569,46 +1642,48 @@ func _zoo_finanzen() -> void:
 		summe_h += h
 		summe_g += g
 		var z := HBoxContainer.new()
-		zoo_inhalt.add_child(z)
+		zoo_spalte.add_child(z)
 		var n := _label(spiel.KONTO_NAMEN[k], 19)
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		z.add_child(n)
 		for betrag in [h, g]:
 			var l := _label(_geld_text(betrag), 19)
-			l.custom_minimum_size.x = 130
+			l.custom_minimum_size.x = 105
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if betrag > 0 else (Color(1.0, 0.6, 0.5) if betrag < 0 else Color(0.7, 0.7, 0.7)))
+			l.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 1.0, 0.6) if betrag > 0 else (Color(1.0, 0.6, 0.5) if betrag < 0 else Color(0.7, 0.7, 0.7))))
 			z.add_child(l)
 	var sz := HBoxContainer.new()
-	zoo_inhalt.add_child(sz)
+	zoo_spalte.add_child(sz)
 	var sn := _label("Gewinn", 21)
 	sn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sz.add_child(sn)
 	for betrag in [summe_h, summe_g]:
 		var l := _label(_geld_text(betrag), 21)
-		l.custom_minimum_size.x = 130
+		l.custom_minimum_size.x = 105
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		l.add_theme_color_override("font_color", Color(0.5, 1.0, 0.5) if betrag >= 0 else Color(1.0, 0.45, 0.4))
+		l.add_theme_color_override("font_color", Stil.tinte(Color(0.5, 1.0, 0.5) if betrag >= 0 else Color(1.0, 0.45, 0.4)))
 		sz.add_child(l)
-	zoo_inhalt.add_child(_zoo_ueberschrift("Laufende Kosten pro Tag"))
+	zoo_spalte = seiten[0]
+	zoo_spalte.add_child(_zoo_ueberschrift("Laufende Kosten pro Tag"))
 	var futter: int = spiel.futter_pro_tag_gesamt()
 	var lohn: int = spiel.loehne_pro_tag()
 	var unterhalt: int = spiel.unterhalt_pro_tag()
-	zoo_inhalt.add_child(_zoo_zeile("Futter für alle Tiere (wenn immer satt)", "%d $" % futter, Color(1.0, 0.75, 0.6)))
-	zoo_inhalt.add_child(_zoo_zeile("Löhne für das Personal", "%d $" % lohn, Color(1.0, 0.75, 0.6)))
-	zoo_inhalt.add_child(_zoo_zeile("Unterhalt für Stände, Toiletten und Aquariat", "%d $" % unterhalt, Color(1.0, 0.75, 0.6)))
-	zoo_inhalt.add_child(_zoo_zeile("Zusammen", "%d $" % (futter + lohn + unterhalt), Color(1.0, 0.6, 0.5), 21))
+	zoo_spalte.add_child(_zoo_zeile("Futter für alle Tiere (wenn immer satt)", "%d $" % futter, Color(1.0, 0.75, 0.6)))
+	zoo_spalte.add_child(_zoo_zeile("Löhne für das Personal", "%d $" % lohn, Color(1.0, 0.75, 0.6)))
+	zoo_spalte.add_child(_zoo_zeile("Unterhalt für Gebäude und Gehege", "%d $" % unterhalt, Color(1.0, 0.75, 0.6)))
+	zoo_spalte.add_child(_zoo_zeile("Zusammen", "%d $" % (futter + lohn + unterhalt), Color(1.0, 0.6, 0.5), 21))
 
 
 ## Der Zoo-Prüfer: letzte Bewertung und Einladen.
 func _zoo_pruefer() -> void:
-	zoo_inhalt.add_child(_zoo_ueberschrift("Zoo-Prüfer"))
+	zoo_spalte.add_child(_zoo_ueberschrift("Zoo-Prüfer"))
 	if spiel.level < TierDaten.PRUEFER_LEVEL:
-		zoo_inhalt.add_child(_label("Ab Zoo-Level %d kommt ab und zu der Zoo-Prüfer und vergibt 1 bis 5 Sterne.\nGute Bewertungen bringen Geld und Erfahrung, schlechte kosten Strafe." % TierDaten.PRUEFER_LEVEL, 17))
+		zoo_spalte.add_child(_label("Ab Zoo-Level %d kommt ab und zu der Zoo-Prüfer und vergibt 1 bis 5 Sterne. Gute Bewertungen bringen Geld und Erfahrung, schlechte kosten Strafe." % TierDaten.PRUEFER_LEVEL, 17))
+		zoo_spalte.get_child(-1).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		return
 	var reihe := HBoxContainer.new()
 	reihe.add_theme_constant_override("separation", 12)
-	zoo_inhalt.add_child(reihe)
+	zoo_spalte.add_child(reihe)
 	var text := ""
 	if not spiel.pruefer.is_empty():
 		text = spiel.pruefer_anzeige()
@@ -1628,8 +1703,8 @@ func _zoo_pruefer() -> void:
 	reihe.add_child(knopf)
 	if grund != "" and spiel.pruefer.is_empty():
 		var g := _label(grund, 16)
-		g.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
-		zoo_inhalt.add_child(g)
+		g.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.85, 0.8)))
+		zoo_spalte.add_child(g)
 
 
 ## Fenster für einen kaputten Stand.
@@ -1659,9 +1734,7 @@ func _balken(wert: float, breite := 220.0, umgekehrt := false) -> ProgressBar:
 	balken.value = wert
 	balken.show_percentage = false
 	var gut := 1.0 - wert if umgekehrt else wert
-	var fuell := StyleBoxFlat.new()
-	fuell.bg_color = Color(0.9, 0.3, 0.2) if gut < 0.35 else (Color(0.95, 0.75, 0.2) if gut < 0.65 else Color(0.35, 0.8, 0.35))
-	fuell.set_corner_radius_all(4)
+	var fuell := Stil.balken_fuellung(Color(0.9, 0.3, 0.2) if gut < 0.35 else (Color(0.95, 0.75, 0.2) if gut < 0.65 else Color(0.35, 0.8, 0.35)))
 	balken.add_theme_stylebox_override("fill", fuell)
 	return balken
 
@@ -1692,11 +1765,11 @@ func _safari_fuellen() -> void:
 	oben.add_child(_balken(bericht["gras"], 260))
 	oben.add_child(_label("%d %%" % roundi(bericht["gras"] * 100.0), 20))
 	var zahlen := _label("Pflanzenfresser: %d     Fleischfresser: %d" % [bericht["pflanzen"], bericht["fleisch"]], 19)
-	zahlen.add_theme_color_override("font_color", Color(0.85, 0.9, 0.85))
+	zahlen.add_theme_color_override("font_color", Stil.tinte(Color(0.85, 0.9, 0.85)))
 	safari_inhalt.add_child(zahlen)
 	if safari_nummer >= 0 and w.staende.has(safari_nummer) and w.staende[safari_nummer].get("tierart", "") == "":
 		var leer := _label("Dieser Unterschlupf ist noch leer. Setze ein Tier aus der Kiste ein (Kiste > Einsetzen).", 18)
-		leer.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+		leer.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.4)))
 		safari_inhalt.add_child(leer)
 	var raster := GridContainer.new()
 	raster.columns = 5
@@ -1713,7 +1786,7 @@ func _safari_fuellen() -> void:
 		name_box.add_theme_constant_override("separation", 0)
 		name_box.add_child(_label(TierDaten.TIERE[b]["name"], 20))
 		var rolle := _label(Safari.rolle_name(b), 15)
-		rolle.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45) if Safari.fleischfresser(b) else Color(0.6, 0.95, 0.55))
+		rolle.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.55, 0.45) if Safari.fleischfresser(b) else Color(0.6, 0.95, 0.55)))
 		name_box.add_child(rolle)
 		name_box.custom_minimum_size.x = 170
 		raster.add_child(name_box)
@@ -1733,12 +1806,12 @@ func _safari_fuellen() -> void:
 		raster.add_child(holen)
 	for t in bericht["tipps"]:
 		var tipp := _label("• " + t, 18)
-		tipp.add_theme_color_override("font_color", Color(1.0, 0.8, 0.45))
+		tipp.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.8, 0.45)))
 		tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tipp.custom_minimum_size.x = 760
 		safari_inhalt.add_child(tipp)
 	var info := _label("Pflanzenfresser fressen Gras, Löwen jagen Zebras, Strauße, Büffel, Giraffen und Flamingos.\nSatte Paare bekommen Babys, wenn im Unterschlupf Platz ist. Hungrige Tiere wandern ab.", 15)
-	info.add_theme_color_override("font_color", Color(0.75, 0.8, 0.75))
+	info.add_theme_color_override("font_color", Stil.tinte(Color(0.75, 0.8, 0.75)))
 	safari_inhalt.add_child(info)
 
 
@@ -1779,13 +1852,11 @@ func zeige_pruefer(e: Dictionary) -> void:
 		balken.step = 0.01
 		balken.value = wert
 		balken.show_percentage = false
-		var fuell := StyleBoxFlat.new()
-		fuell.bg_color = Color(0.9, 0.3, 0.2) if wert < 0.5 else (Color(0.95, 0.75, 0.2) if wert < 0.8 else Color(0.35, 0.8, 0.35))
-		fuell.set_corner_radius_all(4)
+		var fuell := Stil.balken_fuellung(Color(0.9, 0.3, 0.2) if wert < 0.5 else (Color(0.95, 0.75, 0.2) if wert < 0.8 else Color(0.35, 0.8, 0.35)))
 		balken.add_theme_stylebox_override("fill", fuell)
 		raster.add_child(balken)
 		var tipp := _label(t["tipp"] if wert < 0.8 else "Prima!", 16)
-		tipp.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4) if wert < 0.8 else Color(0.6, 1.0, 0.6))
+		tipp.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.75, 0.4) if wert < 0.8 else Color(0.6, 1.0, 0.6)))
 		tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tipp.custom_minimum_size.x = 330
 		raster.add_child(tipp)
@@ -1797,7 +1868,7 @@ func zeige_pruefer(e: Dictionary) -> void:
 	else:
 		lohn = "Keine Belohnung diesmal."
 	var ll := _label(lohn, 21)
-	ll.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if e["geld"] >= 0 else Color(1.0, 0.5, 0.45))
+	ll.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35) if e["geld"] >= 0 else Color(1.0, 0.5, 0.45)))
 	pruefer_inhalt.add_child(ll)
 	# Fortschritt zum nächsten Skillpunkt
 	var sp_text := ""
@@ -1807,7 +1878,7 @@ func zeige_pruefer(e: Dictionary) -> void:
 		sp_text = "5-Sterne-Bewertungen bis zum nächsten Skillpunkt: %d von %d" % [e["fuenf_sterne"], Skills.FUENF_STERNE_PRO_PUNKT]
 	if sp_text != "":
 		var sl := _label(sp_text, 20)
-		sl.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
+		sl.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 0.85, 1.0)))
 		pruefer_inhalt.add_child(sl)
 	_oeffne(pruefer_fenster)
 
@@ -1815,17 +1886,17 @@ func zeige_pruefer(e: Dictionary) -> void:
 func _zoo_personal() -> void:
 	var w = spiel.welt
 	var kopf := _label("Personal auf der Karte \"%s\". Jede Karte braucht ihr eigenes Personal." % TierDaten.KARTEN[spiel.aktive_karte]["name"], 18)
-	kopf.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	kopf.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.85, 0.8)))
 	zoo_inhalt.add_child(kopf)
 	var hoechstens := LevelZiele.personal_max(spiel.level)
 	var hinweis := _label("Auf Zoo-Level %d kannst du bis zu %d von jeder Sorte einstellen." % [spiel.level, hoechstens], 17)
-	hinweis.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	hinweis.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.85, 0.8)))
 	zoo_inhalt.add_child(hinweis)
 	for typ in ["pfleger", "wartung", "fuehrer", "tierarzt"]:
 		var d: Dictionary = w.PERSONAL[typ]
 		var reihe := HBoxContainer.new()
 		reihe.add_theme_constant_override("separation", 12)
-		zoo_inhalt.add_child(reihe)
+		zoo_inhalt.add_child(_karte(reihe))
 		var bild := Control.new()
 		bild.custom_minimum_size = Vector2(60, 70)
 		var t: String = typ
@@ -1855,11 +1926,11 @@ func _zoo_personal() -> void:
 		reihe.add_child(spalte)
 		var anzahl: int = w.anzahl_personal(typ)
 		var titel := _label("%s   ·   %d angestellt   ·   %d $ pro Tag" % [d["name"], anzahl, d["lohn"]], 20)
-		titel.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
+		titel.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.9, 0.6)))
 		spalte.add_child(titel)
 		var text := _label(d["text"], 17)
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.custom_minimum_size.x = 440
+		text.custom_minimum_size.x = 380
 		spalte.add_child(text)
 		var plus := _knopf("Einstellen", func():
 			spiel.personal_einstellen(t)
@@ -1891,7 +1962,7 @@ func _zoo_personal() -> void:
 		tipps.append("Auf den Wegen liegen %d Stück Müll. Wartungsarbeiter und Mülleimer helfen." % stuecke)
 	if not tipps.is_empty():
 		var l := _label("\n".join(tipps), 18)
-		l.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+		l.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.75, 0.4)))
 		zoo_inhalt.add_child(l)
 	zoo_inhalt.add_child(_zoo_zeile("Löhne im ganzen Zoo", "%d $ pro Tag" % spiel.loehne_pro_tag(), Color(1.0, 0.7, 0.55), 20))
 
@@ -1909,14 +1980,12 @@ func _zoo_gaeste() -> void:
 	balken.max_value = 100
 	balken.value = z
 	balken.show_percentage = false
-	var fuell := StyleBoxFlat.new()
-	fuell.bg_color = Color(0.9, 0.3, 0.2) if z < 40 else (Color(0.95, 0.75, 0.2) if z < 70 else Color(0.35, 0.8, 0.35))
-	fuell.set_corner_radius_all(5)
+	var fuell := Stil.balken_fuellung(Color(0.9, 0.3, 0.2) if z < 40 else (Color(0.95, 0.75, 0.2) if z < 70 else Color(0.35, 0.8, 0.35)))
 	balken.add_theme_stylebox_override("fill", fuell)
 	zeile.add_child(balken)
 	zeile.add_child(_label("%d %%" % roundi(z), 22))
 	var erkl := _label("Zufriedene Gäste erzählen es weiter: Dann kommen mehr Besucher. Gäste brauchen Imbiss, Toiletten,\nBänke zum Ausruhen und saubere Wege. Glückliche Tiere, Deko und Zooführer machen gute Laune.", 17)
-	erkl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	erkl.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.85, 0.8)))
 	zoo_inhalt.add_child(erkl)
 	if not w.safari:
 		var platz := _zoo_zeile("Platz für Gäste (Toiletten, Imbisse, Bänke)", "%d / %d" % [w.gaeste.size(), w.gaeste_kapazitaet()])
@@ -1959,13 +2028,13 @@ func _zoo_gaeste() -> void:
 	liste.sort_custom(func(a, b): return a[1] > b[1])
 	if liste.is_empty():
 		var l := _label("Niemand beschwert sich. Die Gäste fühlen sich wohl!", 19)
-		l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
+		l.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 1.0, 0.6)))
 		zoo_inhalt.add_child(l)
 	for e in liste.slice(0, 4):
 		var k: String = e[0]
 		var reihe := HBoxContainer.new()
 		reihe.add_theme_constant_override("separation", 10)
-		zoo_inhalt.add_child(reihe)
+		zoo_inhalt.add_child(_karte(reihe, Stil.KARTE, Stil.KARTE_RAND, 5))
 		var bild := Control.new()
 		bild.custom_minimum_size = Vector2(36, 36)
 		var symbol: String = {"hunger": "hunger", "klo": "toilette", "muede": "muede", "muell": "muell", "teuer": "teuer", "traurig": "traurig", "eintritt": "teuer",
@@ -1999,7 +2068,7 @@ func auftraege_neu_fuellen() -> void:
 	# Zoo-Level mit Fortschrittsbalken
 	var bedarf := TierDaten.xp_fuer_level(spiel.level)
 	var lv := _label("Zoo-Level %d   –   %d von %d Erfahrung" % [spiel.level, spiel.xp, bedarf], 24)
-	lv.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
+	lv.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 0.9, 1.0)))
 	auftraege_liste.add_child(lv)
 	var balken := ProgressBar.new()
 	balken.custom_minimum_size = Vector2(760, 20)
@@ -2010,17 +2079,13 @@ func auftraege_neu_fuellen() -> void:
 	if spiel.level < TierDaten.MAX_LEVEL:
 		# Level-Ziele mit Häkchen
 		var ziel_kasten := PanelContainer.new()
-		var zstil := StyleBoxFlat.new()
-		zstil.bg_color = Color(0.16, 0.22, 0.32)
-		zstil.set_corner_radius_all(12)
-		zstil.set_content_margin_all(10)
-		ziel_kasten.add_theme_stylebox_override("panel", zstil)
+		ziel_kasten.add_theme_stylebox_override("panel", Stil.karte(Color(0.88, 0.94, 1.0), Color(0.6, 0.75, 0.9), 12))
 		auftraege_liste.add_child(ziel_kasten)
 		var zspalte := VBoxContainer.new()
 		zspalte.add_theme_constant_override("separation", 4)
 		ziel_kasten.add_child(zspalte)
 		var zt := _label("Ziele für Level %d (dazu brauchst du die volle Erfahrung):" % (spiel.level + 1), 21)
-		zt.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		zt.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35)))
 		zspalte.add_child(zt)
 		for z in spiel.level_ziele():
 			var zreihe := HBoxContainer.new()
@@ -2035,11 +2100,11 @@ func auftraege_neu_fuellen() -> void:
 					haken.draw_circle(m, 13, Color(0.3, 0.75, 0.3))
 					haken.draw_polyline(PackedVector2Array([m + Vector2(-6, 0), m + Vector2(-1, 5), m + Vector2(7, -6)]), Color.WHITE, 3.5)
 				else:
-					haken.draw_arc(m, 12, 0, TAU, 24, Color(0.75, 0.8, 0.85), 2.5))
+					haken.draw_arc(m, 12, 0, TAU, 24, Color(0.5, 0.6, 0.72), 2.5, true))
 			zreihe.add_child(haken)
 			var stand_text := "" if fertig_z else "   (%d / %d)" % [mini(z["wert"], z["ziel"]), z["ziel"]]
 			var zl := _label(z["text"] + stand_text, 19)
-			zl.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6) if fertig_z else Color(0.92, 0.92, 0.92))
+			zl.add_theme_color_override("font_color", Stil.tinte(Color(0.6, 1.0, 0.6) if fertig_z else Color(0.92, 0.92, 0.92)))
 			zl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			zl.custom_minimum_size.x = 700
 			zreihe.add_child(zl)
@@ -2055,12 +2120,8 @@ func auftraege_neu_fuellen() -> void:
 	for i in spiel.auftraege.size():
 		var a: Dictionary = spiel.auftraege[i]
 		var kasten := PanelContainer.new()
-		var stil := StyleBoxFlat.new()
 		var fertig: bool = a["stand"] >= a["ziel"]
-		stil.bg_color = Color(0.25, 0.4, 0.2) if fertig else Color(0.2, 0.28, 0.22)
-		stil.set_corner_radius_all(12)
-		stil.set_content_margin_all(10)
-		kasten.add_theme_stylebox_override("panel", stil)
+		kasten.add_theme_stylebox_override("panel", Stil.karte(Color(0.89, 0.97, 0.8), Color(0.56, 0.78, 0.38)) if fertig else Stil.karte())
 		auftraege_liste.add_child(kasten)
 		var reihe := HBoxContainer.new()
 		reihe.add_theme_constant_override("separation", 12)
@@ -2070,7 +2131,7 @@ func auftraege_neu_fuellen() -> void:
 		reihe.add_child(spalte)
 		spalte.add_child(_label(a["text"], 22))
 		var fort := _label("Fortschritt: %d / %d     Belohnung: %d $ und %d Erfahrung" % [a["stand"], a["ziel"], a["geld"], a["xp"]], 18)
-		fort.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if fertig else Color(0.8, 0.85, 0.8))
+		fort.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35) if fertig else Color(0.8, 0.85, 0.8)))
 		spalte.add_child(fort)
 		var index: int = i
 		var b := _knopf("Abholen!" if fertig else "Läuft...", func():
@@ -2113,7 +2174,7 @@ func markt_neu_fuellen() -> void:
 		reihe.add_child(_tier_bild(art, Vector2(80, 64), 1.5))
 		var s := TierDaten.seltenheit_von(art)
 		var text := _label("%s, %s  x%d\n%s, je %d $" % [TierDaten.name_von(art), TierDaten.geschlecht_name(art), anzahl[art], TierDaten.SELTENHEIT_NAMEN[s], TierDaten.preis_von(art)])
-		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[s]))
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reihe.add_child(text)
 		var art_kopie: String = art
@@ -2132,7 +2193,7 @@ func markt_neu_fuellen() -> void:
 			var platz := Control.new()
 			platz.custom_minimum_size = Vector2(190, 60)
 			reihe.add_child(platz)
-		markt_liste.add_child(reihe)
+		markt_liste.add_child(_karte(reihe, Stil.KARTE, _rand_farbe(s)))
 
 
 ## Fische aus dem Eimer im Markt verkaufen.
@@ -2146,7 +2207,7 @@ func _markt_fische() -> void:
 		reihe.add_child(_fisch_bild(art, Vector2(80, 64), 1.5))
 		var s := FischDaten.seltenheit_von(art)
 		var text := _label("%s  x%d  (Eimer)\n%s, je %d $" % [FischDaten.name_von(art), anzahl[art], TierDaten.SELTENHEIT_NAMEN[s], FischDaten.preis_von(art)])
-		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[s]))
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reihe.add_child(text)
 		var art_kopie: String = art
@@ -2158,7 +2219,7 @@ func _markt_fische() -> void:
 		var platz := Control.new()
 		platz.custom_minimum_size = Vector2(190, 60)
 		reihe.add_child(platz)
-		markt_liste.add_child(reihe)
+		markt_liste.add_child(_karte(reihe, Stil.KARTE, _rand_farbe(s)))
 
 
 func _baue_kiste() -> void:
@@ -2189,7 +2250,7 @@ func kiste_neu_fuellen() -> void:
 		reihe.add_child(_tier_bild(art, Vector2(90, 70), 1.6))
 		var s := TierDaten.seltenheit_von(art)
 		var text := _label("%s, %s  (%s)\nLebt in: %s" % [TierDaten.name_von(art), TierDaten.geschlecht_name(art), TierDaten.SELTENHEIT_NAMEN[s], TierDaten.biom_name(art)])
-		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[s]))
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reihe.add_child(text)
 		var index: int = i
@@ -2199,7 +2260,7 @@ func kiste_neu_fuellen() -> void:
 			b.text = "Karte\ngesperrt"
 			b.disabled = true
 		reihe.add_child(b)
-		kiste_liste.add_child(reihe)
+		kiste_liste.add_child(_karte(reihe, Stil.KARTE, _rand_farbe(s)))
 
 
 func _baue_album() -> void:
@@ -2235,7 +2296,7 @@ func album_neu_fuellen() -> void:
 		else:
 			kopf += "   –   Belohnung: goldenes Tier + %d $" % spiel.ALBUM_BELOHNUNG
 		var kopf_label := _label(kopf, 22)
-		kopf_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if spiel.album_belohnt[b] else Color(0.8, 0.95, 0.8))
+		kopf_label.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35) if spiel.album_belohnt[b] else Color(0.8, 0.95, 0.8)))
 		album_raster.add_child(kopf_label)
 		var raster := GridContainer.new()
 		raster.columns = album_spalten
@@ -2244,14 +2305,14 @@ func album_neu_fuellen() -> void:
 		for art in liste:
 			var bekannt: bool = spiel.entdeckt.has(art)
 			var zelle := VBoxContainer.new()
-			zelle.custom_minimum_size = Vector2(170, 0)
-			zelle.add_child(_tier_bild(art, Vector2(170, 76), 1.9, not bekannt))
+			zelle.custom_minimum_size = Vector2(160, 0)
+			zelle.add_child(_tier_bild(art, Vector2(160, 82), 1.7, not bekannt))
 			var s := TierDaten.seltenheit_von(art)
 			var text := _label(TierDaten.name_von(art) if bekannt else "???", 17)
 			text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5))
+			text.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5)))
 			zelle.add_child(text)
-			raster.add_child(zelle)
+			raster.add_child(_karte(zelle, Stil.KARTE if bekannt else Color(0.95, 0.89, 0.78), _rand_farbe(s) if bekannt else Stil.KARTE_RAND, 4))
 	# Meerestiere aus dem Aquariat
 	var kopf := "Ozean (Angeln):  %d von %d" % [spiel.fische_entdeckt.size(), FischDaten.FISCHE.size()]
 	if spiel.ozean_belohnt:
@@ -2259,7 +2320,7 @@ func album_neu_fuellen() -> void:
 	else:
 		kopf += "   –   Belohnung: %d $" % FischDaten.OZEAN_BELOHNUNG
 	var kopf_label := _label(kopf, 22)
-	kopf_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if spiel.ozean_belohnt else Color(0.6, 0.85, 1.0))
+	kopf_label.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35) if spiel.ozean_belohnt else Color(0.6, 0.85, 1.0)))
 	album_raster.add_child(kopf_label)
 	var raster := GridContainer.new()
 	raster.columns = album_spalten
@@ -2268,14 +2329,14 @@ func album_neu_fuellen() -> void:
 	for art in FischDaten.FISCHE:
 		var bekannt: bool = spiel.fische_entdeckt.has(art)
 		var zelle := VBoxContainer.new()
-		zelle.custom_minimum_size = Vector2(170, 0)
-		zelle.add_child(_fisch_bild(art, Vector2(170, 76), 1.9, not bekannt))
+		zelle.custom_minimum_size = Vector2(160, 0)
+		zelle.add_child(_fisch_bild(art, Vector2(160, 82), 1.7, not bekannt))
 		var s := FischDaten.seltenheit_von(art)
 		var text := _label(FischDaten.name_von(art) if bekannt else "???", 17)
 		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5))
+		text.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[s] if bekannt else Color(0.5, 0.5, 0.5)))
 		zelle.add_child(text)
-		raster.add_child(zelle)
+		raster.add_child(_karte(zelle, Stil.KARTE if bekannt else Color(0.95, 0.89, 0.78), _rand_farbe(s) if bekannt else Stil.KARTE_RAND, 4))
 	zaehler += spiel.fische_entdeckt.size()
 	album_titel.text = "Tier-Album: %d von %d Arten entdeckt" % [zaehler, TierDaten.TIERE.size() + FischDaten.FISCHE.size()]
 
@@ -2299,32 +2360,51 @@ func zeige_gehege_info(nummer: int) -> void:
 		info_titel.text = "Leeres Gehege  (0/%d)" % welt.gehege_plaetze(nummer)
 	else:
 		info_titel.text = "%s  ·  %s  (%d/%d)" % [TierDaten.TIERE[welt.gehege_art(nummer)]["name"], Lebensraum.name_von(welt.lebensraum(nummer)), tiere.size(), welt.gehege_plaetze(nummer)]
+	# Im Querformat stehen die Tiere neben der Pflege, im Hochformat darunter
+	var spalten := BoxContainer.new()
+	spalten.vertical = hochformat
+	spalten.add_theme_constant_override("separation", 16)
+	info_liste.add_child(spalten)
+	var links := VBoxContainer.new()
+	links.add_theme_constant_override("separation", 9)
+	spalten.add_child(links)
+	var rechts := VBoxContainer.new()
+	rechts.add_theme_constant_override("separation", 6)
+	rechts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not tiere.is_empty():
+		var alte_stelle: int = info_scroll.scroll_vertical if is_instance_valid(info_scroll) and info_fenster.visible else 0
+		info_scroll = ScrollContainer.new()
+		info_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		info_scroll.custom_minimum_size = Vector2(620, mini(tiere.size(), 6) * 82) if hochformat else Vector2(472, 470)
+		spalten.add_child(info_scroll)
+		info_scroll.add_child(rechts)
+		info_scroll.set_deferred.call_deferred("scroll_vertical", alte_stelle)
 	if not welt.gehege_sichtbar(nummer):
 		var warnung := _label("Kein Weg führt hierher! Baue einen Weg bis an den Zaun,\ndamit Gäste die Tiere sehen können.", 20)
-		warnung.add_theme_color_override("font_color", Color(1, 0.5, 0.4))
-		info_liste.add_child(warnung)
+		warnung.add_theme_color_override("font_color", Stil.tinte(Color(1, 0.5, 0.4)))
+		links.add_child(warnung)
 	if not tiere.is_empty():
 		var n: float = welt.neuheit(nummer)
 		var neu_label := _label("Neuheit: %d %%  ·  %s" % [roundi(n * 100.0), welt.neuheit_text(nummer)], 18)
-		neu_label.add_theme_color_override("font_color", Color(0.5, 1.0, 0.55) if n > 1.0 else (Color(1, 0.85, 0.4) if n > 0.65 else Color(1, 0.5, 0.4)))
-		info_liste.add_child(neu_label)
+		neu_label.add_theme_color_override("font_color", Stil.tinte(Color(0.5, 1.0, 0.55) if n > 1.0 else (Color(1, 0.85, 0.4) if n > 0.65 else Color(1, 0.5, 0.4))))
+		links.add_child(neu_label)
 	# Brut-Anbau
 	var brut_reihe := HBoxContainer.new()
 	brut_reihe.add_theme_constant_override("separation", 12)
-	info_liste.add_child(brut_reihe)
+	links.add_child(brut_reihe)
 	if welt.gehege[nummer]["brut"]:
 		var brut_spalte := VBoxContainer.new()
 		brut_spalte.add_theme_constant_override("separation", 4)
 		brut_reihe.add_child(brut_spalte)
 		var kopf := _label("Brut-Anbau", 20)
-		kopf.add_theme_color_override("font_color", Color(1.0, 0.6, 0.75))
+		kopf.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.6, 0.75)))
 		brut_spalte.add_child(kopf)
 		info_brut_text = _label("", 18)
-		info_brut_text.custom_minimum_size.x = 700
+		info_brut_text.custom_minimum_size.x = 600
 		info_brut_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		brut_spalte.add_child(info_brut_text)
 		info_brut_balken = ProgressBar.new()
-		info_brut_balken.custom_minimum_size = Vector2(700, 16)
+		info_brut_balken.custom_minimum_size = Vector2(600, 18)
 		info_brut_balken.show_percentage = false
 		info_brut_balken.max_value = 1.0
 		brut_spalte.add_child(info_brut_balken)
@@ -2337,56 +2417,51 @@ func zeige_gehege_info(nummer: int) -> void:
 		anbauen.custom_minimum_size = Vector2(190, 60)
 		anbauen.disabled = spiel.geld < int(bau["preis"]) or spiel.level < int(bau["level"])
 		brut_reihe.add_child(anbauen)
-		brut_reihe.add_child(_label("Mit einem Brut-Anbau bekommen Männchen und\nWeibchen derselben Art hier Babys.", 17))
+		brut_reihe.add_child(_label("Mit einem Brut-Anbau bekommen Männchen und Weibchen\nderselben Art hier Babys.", 17))
 	var gestalten_reihe := HBoxContainer.new()
 	gestalten_reihe.add_theme_constant_override("separation", 12)
-	info_liste.add_child(gestalten_reihe)
+	links.add_child(gestalten_reihe)
 	var gestalten := _knopf("Gehege\ngestalten", func(): spiel.gestalten_starten(nummer))
 	gestalten.custom_minimum_size = Vector2(190, 60)
-	var g_stil := StyleBoxFlat.new()
-	g_stil.bg_color = Color(0.3, 0.55, 0.28)
-	g_stil.set_corner_radius_all(12)
-	gestalten.add_theme_stylebox_override("normal", g_stil)
+	Stil.knopf_farbe(gestalten, Stil.BLAU)
 	gestalten_reihe.add_child(gestalten)
-	gestalten_reihe.add_child(_label("Boden malen, Bäume, Felsen, Teiche und Hütten aufstellen.\nJe besser es zu den Wünschen der Tiere passt, desto glücklicher sind sie.", 17))
+	gestalten_reihe.add_child(_label("Boden malen, Bäume, Felsen, Teiche und Hütten:\nJe besser es passt, desto glücklicher die Tiere.", 17))
 	if tiere.is_empty():
-		info_liste.add_child(_label("Noch leer. Setze ein Tier aus der Kiste ein: Das Gehege verwandelt\nsich dann in seinen Lebensraum. Hier wohnt immer nur eine Tierart."))
+		links.add_child(_label("Noch leer. Setze ein Tier aus der Kiste ein: Das Gehege verwandelt\nsich dann in seinen Lebensraum. Hier wohnt immer nur eine Tierart."))
 	else:
 		# Tierglück und Pflege
 		var g: Dictionary = welt.gehege[nummer]
 		var gl: int = welt.glueck(nummer)
 		var gl_reihe := HBoxContainer.new()
 		gl_reihe.add_theme_constant_override("separation", 12)
-		info_liste.add_child(gl_reihe)
+		links.add_child(gl_reihe)
 		var gl_text := _label("Glück: %d %%%s" % [gl, ("   (Deko +%d)" % roundi(welt.deko_bei(nummer) / 3.0)) if welt.deko_bei(nummer) > 0 else ""], 22)
-		gl_text.add_theme_color_override("font_color", Color(1.0 - gl / 100.0, 0.9, 0.3))
+		gl_text.add_theme_color_override("font_color", Stil.tinte(Color(1.0 - gl / 100.0, 0.9, 0.3)))
 		gl_reihe.add_child(gl_text)
 		var art_name: String = TierDaten.TIERE[welt.gehege_art(nummer)]["name"]
 		var gruppe_text: String = "lebt lieber allein" if welt.einzelgaenger(welt.gehege_art(nummer)) else "lebt gern in der Gruppe (3 oder mehr)"
 		var hinweis_gruppe := _label("%s %s" % [art_name, gruppe_text], 17)
-		hinweis_gruppe.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+		hinweis_gruppe.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.85, 0.8)))
 		gl_reihe.add_child(hinweis_gruppe)
 		# Bedürfnisse als Balken
 		var b: Dictionary = welt.beduerfnisse(nummer)
 		var raster := GridContainer.new()
-		raster.columns = 6
+		raster.columns = 4
 		raster.add_theme_constant_override("h_separation", 10)
 		raster.add_theme_constant_override("v_separation", 4)
-		info_liste.add_child(raster)
+		links.add_child(raster)
 		for k in welt.BEDUERFNIS_GEWICHT:
 			var wert: float = b[k]
 			var name_l := _label(welt.BEDUERFNIS_NAMEN[k], 18)
-			name_l.custom_minimum_size.x = 120
+			name_l.custom_minimum_size.x = 130
 			raster.add_child(name_l)
 			var balken := ProgressBar.new()
-			balken.custom_minimum_size = Vector2(110, 18)
+			balken.custom_minimum_size = Vector2(150, 20)
 			balken.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			balken.max_value = 1.0
 			balken.value = wert
 			balken.show_percentage = false
-			var fuell := StyleBoxFlat.new()
-			fuell.bg_color = Color(0.9, 0.3, 0.2) if wert < 0.4 else (Color(0.95, 0.75, 0.2) if wert < 0.75 else Color(0.35, 0.8, 0.35))
-			fuell.set_corner_radius_all(4)
+			var fuell := Stil.balken_fuellung(Color(0.9, 0.3, 0.2) if wert < 0.4 else (Color(0.95, 0.75, 0.2) if wert < 0.75 else Color(0.35, 0.8, 0.35)))
 			balken.add_theme_stylebox_override("fill", fuell)
 			raster.add_child(balken)
 		var problem: String = welt.groesstes_problem(nummer)
@@ -2401,28 +2476,29 @@ func zeige_gehege_info(nummer: int) -> void:
 				"krank": "Ein Tier ist krank! Rufe den Tierarzt, oder stelle einen ein (Zoo > Personal).",
 			}
 			var tipp := _label("Tipp: " + tipps[problem], 18)
-			tipp.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+			tipp.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.75, 0.4)))
 			tipp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			tipp.custom_minimum_size.x = 760
-			info_liste.add_child(tipp)
-		var pflege := HBoxContainer.new()
-		pflege.add_theme_constant_override("separation", 10)
-		info_liste.add_child(pflege)
+			tipp.custom_minimum_size.x = 600
+			links.add_child(tipp)
+		var pflege := HFlowContainer.new()
+		pflege.add_theme_constant_override("h_separation", 8)
+		pflege.add_theme_constant_override("v_separation", 8)
+		links.add_child(pflege)
 		var kosten_text := _label("Futter: %d $ pro Tag (ein voller Napf reicht einen halben Tag).   Lockt Gäste: %d %%" % [welt.futter_pro_tag(nummer), roundi(welt.gaeste_faktor(nummer) * 100)], 18)
-		kosten_text.add_theme_color_override("font_color", Color(0.85, 0.85, 0.75))
+		kosten_text.add_theme_color_override("font_color", Stil.tinte(Color(0.85, 0.85, 0.75)))
 		kosten_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info_liste.add_child(kosten_text)
+		links.add_child(kosten_text)
 		var fk: int = welt.fuetter_kosten(nummer)
 		var futter := _knopf("Füttern\n%d $" % fk if fk > 0 else "Satt", func():
 			spiel.gehege_fuettern(nummer)
 			zeige_gehege_info(nummer))
-		futter.custom_minimum_size = Vector2(150, 60)
+		futter.custom_minimum_size = Vector2(130, 60)
 		pflege.add_child(futter)
 		var mist: float = g["mist"]
 		var misten := _knopf("Ausmisten" if mist > 0.05 else "Sauber", func():
 			spiel.gehege_ausmisten(nummer)
 			zeige_gehege_info(nummer))
-		misten.custom_minimum_size = Vector2(150, 60)
+		misten.custom_minimum_size = Vector2(130, 60)
 		misten.disabled = mist <= 0.05
 		pflege.add_child(misten)
 		if welt.kranke_im_gehege(nummer) > 0:
@@ -2436,7 +2512,7 @@ func zeige_gehege_info(nummer: int) -> void:
 			var spiel_knopf := _knopf("Spielzeug\n%d $" % TierDaten.SPIELZEUG_PREIS, func():
 				spiel.gehege_spielzeug(nummer)
 				zeige_gehege_info(nummer))
-			spiel_knopf.custom_minimum_size = Vector2(150, 60)
+			spiel_knopf.custom_minimum_size = Vector2(130, 60)
 			if spiel.level < TierDaten.SPIELZEUG_LEVEL:
 				spiel_knopf.text = "Spielzeug\nab Level %d" % TierDaten.SPIELZEUG_LEVEL
 				spiel_knopf.disabled = true
@@ -2445,7 +2521,7 @@ func zeige_gehege_info(nummer: int) -> void:
 			var automat := _knopf("Futterautomat\n%d $" % TierDaten.AUTOMAT_PREIS, func():
 				spiel.gehege_automat(nummer)
 				zeige_gehege_info(nummer))
-			automat.custom_minimum_size = Vector2(190, 60)
+			automat.custom_minimum_size = Vector2(160, 60)
 			if spiel.level < TierDaten.AUTOMAT_LEVEL:
 				automat.text = "Futterautomat\nab Level %d" % TierDaten.AUTOMAT_LEVEL
 				automat.disabled = true
@@ -2454,7 +2530,7 @@ func zeige_gehege_info(nummer: int) -> void:
 		var tier: Dictionary = tiere[i]
 		var reihe := HBoxContainer.new()
 		reihe.add_theme_constant_override("separation", 10)
-		reihe.add_child(_tier_bild(tier["art"], Vector2(80, 60), 1.4))
+		reihe.add_child(_tier_bild(tier["art"], Vector2(72, 62), 1.35))
 		var s := TierDaten.seltenheit_von(tier["art"])
 		var zweite := "%s, lockt +%d" % [TierDaten.SELTENHEIT_NAMEN[s], TierDaten.wert_von(tier["art"])]
 		match tier["phase"]:
@@ -2462,60 +2538,92 @@ func zeige_gehege_info(nummer: int) -> void:
 				zweite = "Ist schwanger!"
 			"aufzucht":
 				zweite = "Zieht %d %s groß" % [tier["babys"].size(), "Junges" if tier["babys"].size() == 1 else "Junge"]
-		var text := _label("%s, %s\n%s" % [TierDaten.name_von(tier["art"]), TierDaten.geschlecht_name(tier["art"]), zweite], 20)
-		text.add_theme_color_override("font_color", Color(1.0, 0.6, 0.75) if tier["phase"] != "" else TierDaten.SELTENHEIT_FARBEN[s])
-		text.custom_minimum_size = Vector2(300, 0)
+		var text := _label("%s, %s\n%s" % [TierDaten.name_von(tier["art"]), TierDaten.geschlecht_name(tier["art"]), zweite], 17)
+		text.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.6, 0.75) if tier["phase"] != "" else TierDaten.SELTENHEIT_FARBEN[s]))
+		text.custom_minimum_size = Vector2(150, 0)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reihe.add_child(text)
 		var index: int = i
 		var beschaeftigt: bool = tier["phase"] != ""
-		var raus := _knopf("In die Kiste", func():
+		var raus := _knopf("In die\nKiste", func():
 			spiel.tier_aus_gehege(nummer, index, false)
 			zeige_gehege_info(nummer))
-		raus.custom_minimum_size = Vector2(170, 56)
+		raus.custom_minimum_size = Vector2(82, 58)
+		raus.add_theme_font_size_override("font_size", 16)
 		raus.disabled = beschaeftigt
 		reihe.add_child(raus)
 		var weg := _knopf("Verkaufen\n%d $" % TierDaten.preis_von(tier["art"]), func():
 			spiel.tier_aus_gehege(nummer, index, true)
 			zeige_gehege_info(nummer))
-		weg.custom_minimum_size = Vector2(150, 56)
+		weg.custom_minimum_size = Vector2(104, 58)
+		weg.add_theme_font_size_override("font_size", 16)
 		weg.disabled = beschaeftigt
 		reihe.add_child(weg)
-		info_liste.add_child(reihe)
+		rechts.add_child(_karte(reihe, Stil.KARTE, _rand_farbe(s), 5))
 	_oeffne(info_fenster)
+
+
+const HILFE := [
+	["hammer", "Gehege bauen", "Tippe auf \"Bauen\" und mal ein Gehege mit dem Finger auf die Wiese, in jeder Form, neben einem Weg. Über Gemaltes wischen = wegradieren. Dann oben auf \"Gehege bauen\" tippen."],
+	["kiste", "Tiere einsetzen", "Öffne die \"Kiste\" und setze deine Tiere ins Gehege. In jedem Gehege wohnt nur eine Tierart."],
+	["blume", "Gehege gestalten", "Tippe ein Gehege an und dann auf \"Gehege gestalten\": Boden, Bäume, Felsen, Teiche und Hütten. Passt es zu den Wünschen der Tiere, sind sie glücklicher."],
+	["herz", "Tiere pflegen", "Tiere brauchen Futter, Platz, Artgenossen, Beschäftigung und ein sauberes Gehege. Fehlt etwas, zeigen sie es in einer Gedankenblase. Futter kostet jeden Tag Geld."],
+	["kompass", "Expedition", "Lasso-Ritt: Finger halten, wischen, loslassen und in der Luft tippen. Seltene Tiere locken viel mehr Gäste an! Ab Level 3 kannst du auch angeln. Die Fische kommen ins Aquariat (Bauen, Spezial)."],
+	["gast", "Gäste", "Gäste zahlen Eintritt. Sie brauchen Imbiss, Toiletten, Bänke und Mülleimer: Erst sie schaffen Platz für mehr Gäste. Bei Regen und nachts kommen weniger."],
+	["stern", "Abwechslung", "Gehege werden mit der Zeit langweilig: Gestalte um, bring neue Tiere oder Babys! Ein Brut-Anbau am Gehege sorgt für Babys."],
+	["auftrag", "Level und Aufträge", "Sammle Erfahrung und schaffe die Level-Ziele unter \"Aufträge\". Jedes Level schaltet Neues frei. Die Gäste erwarten dann aber auch mehr Tierarten und Deko."],
+	["zoo", "Dein Zoo", "Unter \"Zoo\" stellst du Preise ein, stellst Personal ein und siehst Einnahmen und Ausgaben. Im \"Markt\" verkaufst du Tiere."],
+	["skill", "Prüfer und Skills", "Ab Level 3 kommen Überraschungen und der Zoo-Prüfer. Je 5 Bewertungen mit 5 Sternen geben einen Skillpunkt für den Skillbaum: neue Karten, Kleintierhaus, Gewächshaus und mehr."],
+	["karte", "Karten", "Bauernhof, Savanne, Eiswelt, Dschungel: Schalte sie mit Aufgaben, Skill und Geld frei. Verbinde sie mit einem Weg bis zum Tor."],
+	["pfote", "Safari in der Savanne", "Hier baust du Unterschlüpfe statt Gehege, die Tiere laufen frei herum. Male eine Jeep-Spur für die Gäste. Löwen jagen, Pflanzenfresser fressen Gras. Halte das Gleichgewicht!"],
+]
 
 
 func _baue_hilfe() -> void:
 	var teile := _fenster("So spielst du")
 	hilfe_fenster = teile[0]
 	var inhalt: VBoxContainer = teile[1]
-	var text := _label(
-		"1.  Tippe auf \"Bauen\" und mal ein Gehege mit dem Finger auf die Wiese, in jeder Form, neben einem Weg.\n     Über Gemaltes wischen = wegradieren. Dann oben auf \"Gehege bauen\" tippen.\n     Graspfade führen über die Wiese, unter \"Boden\" malst du Sand, Stein, Erde und mehr.\n" +
-		"2.  Öffne die \"Kiste\" und setze deine Tiere ins Gehege. Pro Gehege nur eine Tierart!\n" +
-		"     Gehege antippen, dann \"Gehege gestalten\": Boden malen, Bäume, Felsen, Teiche, Hütten.\n     Passt es zu den Wünschen der Tiere, sind sie glücklicher.\n" +
-		"3.  Gäste kommen durch den Eingang und zahlen Eintritt.\n" +
-		"4.  Expedition = Lasso-Ritt: Finger halten, wischen, loslassen und in der Luft tippen.\n" +
-		"5.  Seltene Tiere locken viel mehr Gäste an!\n" +
-		"6.  \"Karten\": Bauernhof, Savanne, Eiswelt, Dschungel. Freischalten mit Aufgaben, Skill und Geld.\n" +
-		"7.  Im \"Markt\" verkaufst du Tiere. Baue einen Brut-Anbau ans Gehege: Dort bekommen Paare Babys.\n" +
-		"8.  Tiere brauchen Futter, Platz, Artgenossen, Beschäftigung und ein sauberes Gehege (Gehege antippen).\n     Fehlt etwas, zeigen sie es in einer Gedankenblase. Futter kostet jeden Tag Geld.\n" +
-		"9.  Gäste brauchen Imbiss, Toiletten, Bänke und Mülleimer: Erst sie schaffen Platz für mehr Gäste.\n     Gehege werden mit der Zeit langweilig: Gestalte um, bring neue Tiere oder Babys!\n     Unter \"Zoo\" stellst du Preise ein, stellst Tierpfleger, Wartungsarbeiter und Zooführer ein und siehst Einnahmen und Ausgaben.\n" +
-		"10. Sammle Erfahrung und schaffe die Level-Ziele (unter \"Aufträge\"): Jedes Zoo-Level schaltet Neues frei.\n     Mit jedem Level erwarten die Gäste mehr Tierarten und mehr Deko.\n     Ab Level 3 passieren Überraschungen (kranke Tiere, Ausbrüche, Sturm) und der Zoo-Prüfer kommt.\n" +
-		"11. Ab Level 3: Angle Fische (Expedition) und zeige sie im Aquariat (Baumenü, Spezial).\n" +
-		"12. Tag, Nacht und Wetter: Bei Regen und nachts kommen weniger Gäste, ins Aquariat aber schon.\n" +
-		"13. Zoo-Prüfer: Je 5 Bewertungen mit 5 Sternen gibt es einen Skillpunkt für den \"Skills\"-Baum\n     (Expedition, Forschung, Tiere). So kommst du an neue Karten, das Kleintierhaus und das Gewächshaus.\n" +
-		"14. Die Savanne ist eine Safari: Baue Unterschlüpfe statt Gehege, die Tiere laufen frei herum.\n     Male eine Jeep-Spur, auf der die Gäste im Jeep fahren. Löwen jagen, Pflanzenfresser fressen Gras.\n     Halte das Ökosystem im Gleichgewicht (Unterschlupf antippen).\n\n" +
-		"Ziel: Sammle so viele verschiedene Tiere wie möglich.\n" +
-		"Bildschirm: Mit einem Finger verschieben, mit zwei Fingern zoomen.", 20)
-	hilfe_text = text
-	inhalt.add_child(text)
+	var ziel := _label("Ziel: Sammle so viele verschiedene Tiere wie möglich!  Ein Finger = verschieben, zwei Finger = zoomen.", 18)
+	ziel.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ziel.custom_minimum_size.x = 300
+	inhalt.add_child(ziel)
+	hilfe_scroll = ScrollContainer.new()
+	hilfe_scroll.custom_minimum_size = Vector2(1040, 430)
+	hilfe_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	inhalt.add_child(hilfe_scroll)
+	hilfe_raster = GridContainer.new()
+	hilfe_raster.columns = 2
+	hilfe_raster.add_theme_constant_override("h_separation", 10)
+	hilfe_raster.add_theme_constant_override("v_separation", 10)
+	hilfe_raster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hilfe_scroll.add_child(hilfe_raster)
+	for h in HILFE:
+		var zeile := HBoxContainer.new()
+		zeile.add_theme_constant_override("separation", 12)
+		var bild := _symbol_bild(h[0], 52.0)
+		if h[0] == "pfote":
+			bild.self_modulate = Color(0.95, 0.75, 0.45) # Weiß wäre auf der hellen Karte kaum zu sehen
+		zeile.add_child(bild)
+		var spalte := VBoxContainer.new()
+		spalte.add_theme_constant_override("separation", 0)
+		spalte.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		zeile.add_child(spalte)
+		spalte.add_child(_zoo_ueberschrift(h[1]))
+		var text := _label(h[2], 17)
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.custom_minimum_size.x = 405
+		spalte.add_child(text)
+		hilfe_raster.add_child(_karte(zeile, Stil.KARTE, Stil.KARTE_RAND, 10))
 	var reihe := HBoxContainer.new()
+	reihe.alignment = BoxContainer.ALIGNMENT_CENTER
 	reihe.add_theme_constant_override("separation", 20)
 	inhalt.add_child(reihe)
 	var los := _knopf("Los geht's!", func(): hilfe_fenster.visible = false)
-	los.custom_minimum_size = Vector2(220, 64)
+	los.custom_minimum_size = Vector2(240, 62)
 	reihe.add_child(los)
 	neu_knopf = _knopf("Neues Spiel", _neu_gedrueckt)
-	neu_knopf.custom_minimum_size = Vector2(260, 64)
+	neu_knopf.custom_minimum_size = Vector2(240, 62)
+	Stil.knopf_farbe(neu_knopf, Stil.ROT)
 	reihe.add_child(neu_knopf)
 
 
@@ -2785,17 +2893,19 @@ func aktualisieren() -> void:
 		if _safari_neu > 2.0:
 			_safari_neu = 0.0
 			_safari_fuellen()
-	gaeste_label.text = "Gäste: %d" % gaeste_jetzt
-	tiere_label.text = "Tiere: %d   Arten: %d/%d" % [anzahl, spiel.entdeckt.size() + spiel.fische_entdeckt.size(), TierDaten.TIERE.size() + FischDaten.FISCHE.size()]
+	gaeste_label.text = "%d" % gaeste_jetzt
+	tiere_label.text = str(anzahl)
+	arten_label.text = "%d/%d" % [spiel.entdeckt.size() + spiel.fische_entdeckt.size(), TierDaten.TIERE.size() + FischDaten.FISCHE.size()]
 	wetter_knopf.text = "%s   %s" % [spiel.uhrzeit(), spiel.wetter_name()]
 	if spiel.pruefer_anzeige() != "":
 		wetter_knopf.text += "   ·   " + spiel.pruefer_anzeige()
 	wetter_bild.queue_redraw()
-	attr_label.text = "Beliebtheit: %d" % spiel.beliebtheit_gesamt()
+	attr_label.text = "%d" % spiel.beliebtheit_gesamt()
 	if spiel.level < TierDaten.MAX_LEVEL and spiel.xp >= TierDaten.xp_fuer_level(spiel.level):
-		level_label.text = "Level %d  (Ziele!)" % spiel.level
+		level_label.text = "Level %d  Ziele!" % spiel.level
 	else:
-		level_label.text = "Level %d  (%d %%)" % [spiel.level, floori(100.0 * spiel.xp / TierDaten.xp_fuer_level(spiel.level))]
+		level_label.text = "Level %d" % spiel.level
+	level_balken.value = float(spiel.xp) / TierDaten.xp_fuer_level(spiel.level)
 	sterne_bild.queue_redraw()
 	var skill_bild: Control = skills_knopf.get_meta("symbol_bild")
 	if skill_bild.get_meta("zahl") != spiel.skillpunkte:
@@ -2843,15 +2953,15 @@ func aktualisieren() -> void:
 	angel_knopf.disabled = not angeln_erlaubt or _minispiel_aktiv() or spiel.geld < FischDaten.ANGEL_PREIS
 	angel_knopf.text = "Angeln" if angeln_erlaubt else "Ab Level %d" % FischDaten.ANGEL_LEVEL
 	if expedition_fenster.visible:
-		serie_label.text = "Lasso-Ritt: Reite auf einem Zoo-Tier. Finger halten = reiten, wischen = ausweichen, loslassen = springen, in der Luft tippen = Lasso. Reite ein wildes Tier 20 Sekunden, dann gehört es dir!"
+		serie_label.text = "Finger halten = reiten,  wischen = ausweichen,  loslassen = springen,  in der Luft tippen = Lasso.\nReite ein wildes Tier 20 Sekunden, dann gehört es dir!"
 		koeder_schalter.set_pressed_no_signal(spiel.koeder_an)
 		koeder_schalter.text = "Angelköder benutzen (%d)" % spiel.koeder
 		netz_schalter.set_pressed_no_signal(spiel.netz_an)
 		netz_schalter.text = "Netz mitnehmen (%d)" % spiel.netze
 		for stufe in 4:
-			tier_koeder_knoepfe[stufe].text = "%s-Köder\n%d $  (hast %d)" % [TierDaten.SELTENHEIT_NAMEN[stufe], spiel.TIER_KOEDER_PREIS[stufe], spiel.tier_koeder[stufe]]
+			tier_koeder_knoepfe[stufe].text = "%s\n%d $\nhast %d" % [TierDaten.SELTENHEIT_NAMEN[stufe], spiel.TIER_KOEDER_PREIS[stufe], spiel.tier_koeder[stufe]]
 			if stufe > TierDaten.hoechste_stufe():
-				tier_koeder_knoepfe[stufe].text = "%s-Köder\nSkill nötig" % TierDaten.SELTENHEIT_NAMEN[stufe]
+				tier_koeder_knoepfe[stufe].text = "%s\nSkill nötig" % TierDaten.SELTENHEIT_NAMEN[stufe]
 		for i in koeder_wahl_knoepfe.size():
 			var wahl := i - 1
 			var b := koeder_wahl_knoepfe[i]
@@ -2886,21 +2996,33 @@ func _oeffne(f: Control) -> void:
 	elif f == expedition_fenster:
 		for i in expedition_tierlisten.size():
 			var namen := []
-			for art in TierDaten.GEBIETE[i]["tiere"]:
-				namen.append(TierDaten.name_von(art) if spiel.entdeckt.has(art) else "???")
-			expedition_tierlisten[i].text = "Tiere: " + ", ".join(namen)
+			var alle: Array = TierDaten.GEBIETE[i]["tiere"]
+			for art in alle:
+				if spiel.entdeckt.has(art):
+					namen.append(TierDaten.name_von(art))
+			expedition_tierlisten[i].text = "%d von %d Tieren entdeckt%s" % [namen.size(), alle.size(), (": " + ", ".join(namen)) if not namen.is_empty() else ""]
 			if not spiel.freigeschaltet[i]:
-				expedition_tierlisten[i].text = "Gesperrt: Schalte die Karte unter \"Karten\" frei."
+				expedition_tierlisten[i].text = "Schalte die Karte unter \"Karten\" frei."
 		if spiel.level < FischDaten.ANGEL_LEVEL:
 			angel_liste.text = "Ab Zoo-Level %d. Die Fische kommen ins Aquariat." % FischDaten.ANGEL_LEVEL
 		else:
 			var namen := []
 			for art in FischDaten.FISCHE:
-				namen.append(FischDaten.name_von(art) if spiel.fische_entdeckt.has(art) else "???")
-			angel_liste.text = "Fische: " + ", ".join(namen)
+				if spiel.fische_entdeckt.has(art):
+					namen.append(FischDaten.name_von(art))
+			angel_liste.text = "%d von %d Fischen entdeckt%s" % [namen.size(), FischDaten.FISCHE.size(), (": " + ", ".join(namen)) if not namen.is_empty() else ""]
+		_neu_malen(expedition_raster)
 	elif f == aq_fenster:
 		_aquariat_aktualisieren()
 	f.visible = true
+
+
+## Alle gemalten Bilder darin neu malen (z.B. wenn eine Karte freigeschaltet wurde).
+func _neu_malen(c: Control) -> void:
+	c.queue_redraw()
+	for kind in c.get_children():
+		if kind is Control:
+			_neu_malen(kind)
 
 
 func schliesse_fenster() -> void:
@@ -2914,8 +3036,9 @@ func meldung(text: String, dauer := 3.0) -> void:
 		_wartende_meldung = [text, dauer] # erst nach dem Startbildschirm zeigen
 		return
 	# Zu lange Zeilen umbrechen, damit die Meldung auf den Bildschirm passt
-	meldung_label.text = _umbrechen(text, wurzel.size.x - 90.0, 24)
+	meldung_label.text = _umbrechen(text, wurzel.size.x - (90.0 if hochformat else 560.0), 21)
 	meldung_box.reset_size()
+	meldung_box.position.y = obere_leiste.size.y + (70.0 if hochformat else 6.0)
 	meldung_box.position.x = (wurzel.size.x - meldung_box.get_combined_minimum_size().x) / 2.0
 	meldung_box.visible = true
 	meldung_zeit = dauer
@@ -3015,7 +3138,7 @@ func _baue_reittier_wahl() -> void:
 	reittier_titel = teile[2]
 	var inhalt: VBoxContainer = teile[1]
 	var text := _label("Nur Tiere aus deinen Gehegen können mit. Sie kommen danach wieder nach Hause.", 18)
-	text.add_theme_color_override("font_color", Color(0.8, 0.9, 0.8))
+	text.add_theme_color_override("font_color", Stil.tinte(Color(0.8, 0.9, 0.8)))
 	inhalt.add_child(text)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(640, 420)
@@ -3043,7 +3166,7 @@ func zeige_reittier_wahl(gebiet: int, taeglich := false) -> void:
 		var feld := VBoxContainer.new()
 		feld.add_theme_constant_override("separation", 2)
 		feld.custom_minimum_size = Vector2(150, 0)
-		reittier_liste.add_child(feld)
+		reittier_liste.add_child(_karte(feld, Stil.KARTE, Stil.KARTE_RAND, 5))
 		feld.add_child(_tier_bild(art, Vector2(150, 90), 1.4))
 		var name := _label("%s\n%s" % [TierDaten.name_von(art).replace(" (schimmernd)", " *"), TierDaten.geschlecht_name(art)], 16)
 		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3060,15 +3183,12 @@ func _fisch_bild(art: String, groesse: Vector2, skala: float, unbekannt := false
 	var bild := Control.new()
 	bild.custom_minimum_size = groesse
 	bild.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if unbekannt:
+		bild.material = _schatten_material()
 	bild.draw.connect(func():
-		if unbekannt:
-			bild.draw_circle(bild.size / 2, min(bild.size.x, bild.size.y) * 0.3, Color(0.15, 0.2, 0.3))
-			bild.draw_string(ThemeDB.fallback_font, bild.size / 2 + Vector2(-bild.size.x / 2, 10), "?",
-				HORIZONTAL_ALIGNMENT_CENTER, bild.size.x, 30, Color(0.55, 0.65, 0.8))
-		else:
-			# Lange Fische etwas kleiner, damit sie ins Bild passen
-			var g: float = FischDaten.FISCHE[art]["groesse"] * (1.5 if art in ["hai", "rochen"] else 1.0)
-			FischDaten.zeichne(bild, art, bild.size / 2, skala * 0.9 / g, false))
+		# Lange Fische etwas kleiner, damit sie ins Bild passen
+		var g: float = FischDaten.FISCHE[art]["groesse"] * (1.5 if art in ["hai", "rochen"] else 1.0)
+		FischDaten.zeichne(bild, art, bild.size / 2, skala * 0.9 / g, false))
 	return bild
 
 
@@ -3082,11 +3202,7 @@ func _baue_wetter_anzeige() -> void:
 	wetter_knopf.focus_mode = Control.FOCUS_NONE
 	wetter_knopf.add_theme_font_size_override("font_size", 20)
 	for zustand in ["normal", "hover", "pressed", "hover_pressed"]:
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.1, 0.16, 0.12, 0.85) if zustand in ["normal", "hover"] else Color(0.2, 0.3, 0.22, 0.9)
-		st.set_corner_radius_all(14)
-		st.content_margin_left = 56
-		st.content_margin_right = 12
+		var st := Stil.schild(54)
 		wetter_knopf.add_theme_stylebox_override(zustand, st)
 	wetter_knopf.add_theme_color_override("font_pressed_color", Color.WHITE)
 	wetter_knopf.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
@@ -3111,7 +3227,7 @@ func _zeichne_wetter_symbol(c: CanvasItem, m: Vector2, g: float) -> void:
 		var himmels_pos := m + (Vector2(-5, -5) * g if w == "wolken" else Vector2.ZERO)
 		if nacht:
 			c.draw_circle(himmels_pos, 12 * g, Color(1.0, 0.95, 0.7))
-			c.draw_circle(himmels_pos + Vector2(6, -4) * g, 10 * g, Color(0.1, 0.16, 0.12))
+			c.draw_circle(himmels_pos + Vector2(6, -4) * g, 10 * g, Color(0.24, 0.14, 0.07))
 		else:
 			for k in 8:
 				var a := TAU * k / 8.0 + zeit * 0.5
@@ -3503,6 +3619,7 @@ func _baue_aquariat() -> void:
 	aq_titel.add_theme_color_override("font_color", Color(0.65, 0.9, 1.0))
 	titel_spalte.add_child(aq_titel)
 	aq_info = _label("", 19)
+	aq_info.add_theme_color_override("font_color", Color.WHITE)
 	titel_spalte.add_child(aq_info)
 	var angeln := _knopf("Angeln\n%d $" % FischDaten.ANGEL_PREIS, spiel.angeln_starten)
 	angeln.custom_minimum_size = Vector2(150, 68)
@@ -3539,19 +3656,21 @@ func _baue_haus() -> void:
 	haus_titel = teile[2]
 	var inhalt: VBoxContainer = teile[1]
 	haus_info = _label("", 18)
-	haus_info.add_theme_color_override("font_color", Color(0.75, 0.95, 0.75))
+	haus_info.add_theme_color_override("font_color", Stil.tinte(Color(0.75, 0.95, 0.75)))
 	inhalt.add_child(haus_info)
 	var raster := GridContainer.new()
 	raster.columns = 4
 	raster.add_theme_constant_override("h_separation", 10)
 	raster.add_theme_constant_override("v_separation", 10)
 	inhalt.add_child(raster)
+	haus_raster = raster
 	haus_plaetze.clear()
 	for i in Haeuser.PLAETZE:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(220, 150)
 		b.pressed.connect(func(): _haus_platz_getippt(i))
 		b.draw.connect(func(): _zeichne_haus_platz(b, i))
+		Stil.knopf_farbe(b, Stil.HOLZ_HELL)
 		raster.add_child(b)
 		haus_plaetze.append(b)
 	var unter := _label("Kaufen (kommt in den ersten freien Platz):", 18)
@@ -3560,6 +3679,7 @@ func _baue_haus() -> void:
 	scroll.custom_minimum_size = Vector2(920, 128)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	inhalt.add_child(scroll)
+	haus_scroll = scroll
 	haus_laden = HBoxContainer.new()
 	haus_laden.add_theme_constant_override("separation", 8)
 	scroll.add_child(haus_laden)
@@ -3589,6 +3709,7 @@ func zeige_haus(nummer: int) -> void:
 				meldung("%s %s!" % [Haeuser.name_von(haus, art), "eingezogen" if haus == "kleintierhaus" else "gepflanzt"], 2.0)
 			_haus_info_setzen())
 		b.custom_minimum_size = Vector2(150, 120)
+		Stil.kachel(b)
 		b.disabled = gesperrt
 		var bild := Control.new()
 		bild.custom_minimum_size = Vector2(150, 64)
@@ -3607,12 +3728,12 @@ func zeige_haus(nummer: int) -> void:
 		var name_label := _label(Haeuser.name_von(haus, art), 15)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		name_label.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[stufe])
+		name_label.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[stufe]))
 		spalte.add_child(name_label)
 		var preis_label := _label(("ab Level %d" % Haeuser.STUFE_LEVEL[stufe]) if gesperrt else ("%d $" % Haeuser.preis_von(haus, art)), 15)
 		preis_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		preis_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		preis_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		preis_label.add_theme_color_override("font_color", Stil.tinte(Color(1.0, 0.85, 0.35)))
 		spalte.add_child(preis_label)
 		b.add_child(spalte)
 		haus_laden.add_child(b)
@@ -3861,7 +3982,7 @@ func _zeige_becken_popup(i: int) -> void:
 		reihe.add_child(_fisch_bild(art, Vector2(80, 60), 1.4))
 		var s := FischDaten.seltenheit_von(art)
 		var text := _label("%s\n%s, lockt +%d" % [FischDaten.name_von(art), TierDaten.SELTENHEIT_NAMEN[s], FischDaten.wert_von(art)], 20)
-		text.add_theme_color_override("font_color", TierDaten.SELTENHEIT_FARBEN[s])
+		text.add_theme_color_override("font_color", Stil.tinte(TierDaten.SELTENHEIT_FARBEN[s]))
 		text.custom_minimum_size = Vector2(260, 0)
 		reihe.add_child(text)
 		var index: int = j
@@ -3875,11 +3996,11 @@ func _zeige_becken_popup(i: int) -> void:
 			_becken_geaendert())
 		weg.custom_minimum_size = Vector2(150, 56)
 		reihe.add_child(weg)
-		aq_popup_liste.add_child(reihe)
+		aq_popup_liste.add_child(_karte(reihe, Stil.KARTE, _rand_farbe(s), 5))
 	if fische.is_empty():
 		aq_popup_liste.add_child(_label("Dieses Becken ist noch leer."))
 	var ueberschrift := _label("Fische aus dem Eimer einsetzen:", 22)
-	ueberschrift.add_theme_color_override("font_color", Color(0.65, 0.9, 1.0))
+	ueberschrift.add_theme_color_override("font_color", Stil.tinte(Color(0.65, 0.9, 1.0)))
 	aq_popup_liste.add_child(ueberschrift)
 	if spiel.fisch_eimer.is_empty():
 		aq_popup_liste.add_child(_label("Dein Eimer ist leer. Geh angeln (Expedition oder Knopf oben)!", 20))
@@ -3943,13 +4064,19 @@ func _bildschirm_geaendert() -> void:
 	album_spalten = 3 if hoch else 5
 	aq_raster.columns = 2 if hoch else 3
 	for r in bau_reiter.values():
-		r.custom_minimum_size.x = 122 if hoch else 150
+		r.custom_minimum_size.x = 101 if hoch else 150
 	# Breite Fenster im Hochformat schmaler und höher anordnen
-	for sp in expedition_spalten:
-		sp.custom_minimum_size.x = 430 if hoch else 640
 	album_scroll.custom_minimum_size = Vector2(580, 900) if hoch else Vector2(920, 460)
-	hilfe_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if hoch else TextServer.AUTOWRAP_OFF
-	hilfe_text.custom_minimum_size.x = 640 if hoch else 0
+	hilfe_raster.columns = 1 if hoch else 2
+	hilfe_scroll.custom_minimum_size = Vector2(590, 900) if hoch else Vector2(1040, 430)
+	expedition_raster.columns = 1 if hoch else 2
+	karten_scroll.custom_minimum_size = Vector2(645, 860) if hoch else Vector2(960, 470)
+	skills_spalten.vertical = hoch
+	skills_scroll.custom_minimum_size = Vector2(600, 900) if hoch else Vector2(1130, 470)
+	haus_raster.columns = 2 if hoch else 4
+	for b in haus_plaetze:
+		b.custom_minimum_size.x = 295 if hoch else 220
+	haus_scroll.custom_minimum_size.x = 600 if hoch else 920
 	if album_fenster.visible:
 		album_neu_fuellen()
 	_leisten_anordnen.call_deferred()
@@ -3984,6 +4111,7 @@ func _leisten_anordnen() -> void:
 ## So sieht man nie den Moment, in dem Godot die Größe noch ausrechnet (das flackerte).
 func _fenster_einpassen() -> void:
 	var platz: Vector2 = wurzel.size - Vector2(24, 24)
+	abdunkeln.visible = fenster.any(func(f): return f.visible)
 	for f in fenster:
 		var mitte: Control = f if f is CenterContainer else f.get_child(1)
 		var inhalt: Control = mitte.get_child(0)
@@ -4022,7 +4150,7 @@ func _geld_zaehlen(delta: float) -> void:
 		if absf(ziel - _geld_anzeige) < 1.0:
 			_geld_anzeige = ziel
 	_geld_puls = max(0.0, _geld_puls - delta * 2.5)
-	geld_label.text = "Geld: %d $" % roundi(_geld_anzeige)
+	geld_label.text = "%d $" % roundi(_geld_anzeige)
 	geld_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3).lerp(Color(0.6, 1.0, 0.5), _geld_puls))
 
 
@@ -4084,12 +4212,12 @@ func _baue_titel() -> void:
 		if not _wartende_meldung.is_empty():
 			meldung(_wartende_meldung[0], _wartende_meldung[1])
 			_wartende_meldung = [])
-	knopf.add_theme_font_size_override("font_size", 34)
-	knopf.custom_minimum_size = Vector2(280, 90)
+	knopf.add_theme_font_size_override("font_size", 40)
+	knopf.custom_minimum_size = Vector2(300, 96)
 	knopf.set_anchors_preset(Control.PRESET_CENTER)
-	knopf.offset_left = -140
-	knopf.offset_right = 140
-	knopf.offset_top = -20
+	knopf.offset_left = -150
+	knopf.offset_right = 150
+	knopf.offset_top = -26
 	knopf.offset_bottom = 70
 	titel_bildschirm.add_child(knopf)
 
@@ -4097,68 +4225,115 @@ func _baue_titel() -> void:
 func _zeichne_titel() -> void:
 	var z := titel_bildschirm
 	var g: Vector2 = z.size
+	var hoch := g.x < g.y
 	var zeit := Time.get_ticks_msec() / 1000.0
 	var schrift := ThemeDB.fallback_font
-	# Himmel mit Verlauf
-	var streifen := 24
-	for i in streifen:
-		var t := i / float(streifen)
-		z.draw_rect(Rect2(0, g.y * t, g.x, g.y / streifen + 1), Color(0.45, 0.75, 1.0).lerp(Color(0.85, 0.95, 1.0), t))
-	# Sonne mit Strahlen
-	var sonne := Vector2(g.x * 0.82, g.y * 0.16)
+	# Himmel: oben blau, unten warm
+	var fy := g.y * (0.7 if hoch else 0.74) # hier steht der Zaun
+	var mitte_y := fy * 0.62
+	var blau := Color(0.32, 0.68, 0.98)
+	var hell := Color(0.72, 0.91, 1.0)
+	var warm := Color(1.0, 0.94, 0.78)
+	z.draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(g.x, 0), Vector2(g.x, mitte_y), Vector2(0, mitte_y)]), PackedColorArray([blau, blau, hell, hell]))
+	z.draw_polygon(PackedVector2Array([Vector2(0, mitte_y), Vector2(g.x, mitte_y), Vector2(g.x, fy), Vector2(0, fy)]), PackedColorArray([hell, hell, warm, warm]))
+	# Sonne mit weichem Schein und Strahlen
+	var sonne := Vector2(g.x * 0.84, g.y * (0.13 if hoch else 0.17))
+	for i in 24:
+		z.draw_circle(sonne, 170 - i * 5, Color(1.0, 0.95, 0.65, 0.022))
 	for i in 12:
-		var w := TAU * i / 12.0 + zeit * 0.2
-		z.draw_line(sonne + Vector2.from_angle(w) * 60, sonne + Vector2.from_angle(w) * 85, Color(1.0, 0.85, 0.3, 0.8), 6)
-	z.draw_circle(sonne, 50, Color(1.0, 0.86, 0.3))
-	# Wolken ziehen vorbei
-	for i in 3:
-		var x := fposmod(zeit * (14 + i * 6) + i * 420.0, g.x + 300) - 150
-		var y := g.y * (0.1 + i * 0.09)
-		for k in 4:
-			z.draw_circle(Vector2(x + k * 32, y + (8 if k % 3 == 0 else 0)), 30 - (k % 2) * 6, Color(1, 1, 1, 0.9))
-	# Hügel
-	var huegel := PackedVector2Array()
-	huegel.append(Vector2(0, g.y))
-	for i in 25:
-		var x := g.x * i / 24.0
-		huegel.append(Vector2(x, g.y * 0.62 + sin(i * 0.7) * 30))
-	huegel.append(Vector2(g.x, g.y))
-	z.draw_colored_polygon(huegel, Color(0.45, 0.72, 0.35))
-	z.draw_rect(Rect2(0, g.y * 0.72, g.x, g.y * 0.28), Color(0.4, 0.66, 0.3))
-	# Zaun
-	var fy := g.y * 0.7
-	z.draw_line(Vector2(0, fy - 22), Vector2(g.x, fy - 22), Color(0.55, 0.35, 0.18), 6)
-	z.draw_line(Vector2(0, fy - 8), Vector2(g.x, fy - 8), Color(0.55, 0.35, 0.18), 6)
-	var x := 20.0
+		var r := Vector2.from_angle(TAU * i / 12.0 + zeit * 0.12)
+		var q := Vector2(-r.y, r.x) * 9.0
+		z.draw_colored_polygon(PackedVector2Array([sonne + r * 62 + q, sonne + r * (92 + 6 * sin(zeit * 2.0 + i)), sonne + r * 62 - q]), Color(1.0, 0.8, 0.25))
+	z.draw_circle(sonne, 54, Color(1.0, 0.72, 0.2), true, -1.0, true)
+	z.draw_circle(sonne, 49, Color(1.0, 0.87, 0.35), true, -1.0, true)
+	# Wolken ziehen vorbei, unten etwas grauer
+	for i in 4:
+		var wx := fposmod(zeit * (9 + i * 4) + i * 390.0, g.x + 360) - 180
+		var wy := g.y * (0.07 + (i * 37 % 4) * 0.075)
+		var wg := 0.8 + (i % 3) * 0.25
+		for lage in 2:
+			for b in [[-46, 6, 22], [-20, -8, 30], [14, -14, 34], [44, 2, 24], [0, 8, 26]]:
+				z.draw_circle(Vector2(wx + b[0] * wg, wy + (b[1] + (7 if lage == 0 else 0)) * wg), b[2] * wg, Color(0.78, 0.88, 0.97) if lage == 0 else Color.WHITE)
+	# Drei Hügelketten mit Bäumen
+	for k in 3:
+		var farbe: Color = [Color(0.62, 0.84, 0.62), Color(0.5, 0.77, 0.42), Color(0.42, 0.7, 0.33)][k]
+		var punkte := PackedVector2Array([Vector2(0, g.y)])
+		for i in 33:
+			punkte.append(_huegel_punkt(k, i / 32.0, g.x, fy))
+		punkte.append(g)
+		z.draw_colored_polygon(punkte, farbe)
+		if k == 0:
+			continue
+		var anzahl := 5 if hoch else 9
+		for i in anzahl:
+			var t := (i + 0.25 + Landschaft.h(i, k, 71) * 0.5) / anzahl
+			_titel_baum(z, int(Landschaft.h(i, k, 72) * 4.0) % 4, _huegel_punkt(k, t, g.x, fy) + Vector2(0, 8), 0.7 + k * 0.45, sin(zeit * 1.1 + i * 1.7 + k))
+	z.draw_rect(Rect2(0, fy - 14, g.x, g.y - fy + 14), Color(0.48, 0.75, 0.35))
+	z.draw_rect(Rect2(0, fy + 74, g.x, g.y - fy - 74), Color(0.42, 0.69, 0.31))
+	# Holzzaun
+	var holz := Color(0.6, 0.4, 0.22)
+	for dy in [-30, -10]:
+		z.draw_rect(Rect2(0, fy + dy - 6, g.x, 13), Stil.HOLZ_DUNKEL)
+		z.draw_rect(Rect2(0, fy + dy - 4, g.x, 9), holz)
+		z.draw_rect(Rect2(0, fy + dy - 4, g.x, 3), holz.lightened(0.2))
+	var x := 24.0
 	while x < g.x:
-		z.draw_rect(Rect2(x - 5, fy - 36, 10, 40), Color(0.5, 0.32, 0.16))
-		x += 70.0
-	# Tiere hüpfen vor dem Zaun
+		z.draw_colored_polygon(PackedVector2Array([Vector2(x - 10, fy + 8), Vector2(x - 10, fy - 44), Vector2(x, fy - 56), Vector2(x + 10, fy - 44), Vector2(x + 10, fy + 8)]), Stil.HOLZ_DUNKEL)
+		z.draw_colored_polygon(PackedVector2Array([Vector2(x - 7, fy + 6), Vector2(x - 7, fy - 43), Vector2(x, fy - 51), Vector2(x + 7, fy - 43), Vector2(x + 7, fy + 6)]), holz.lightened(0.06))
+		x += 86.0
+	# Gras und Blumen
+	for i in 60:
+		var p := Vector2(Landschaft.h(i, 1, 81) * g.x, fy + 22 + Landschaft.h(i, 2, 81) * (g.y - fy - 26))
+		if i % 3 > 0:
+			Landschaft._buschel(z, p, Color(0.33, 0.58, 0.25), 1.8)
+			continue
+		for k in 5:
+			z.draw_circle(p + Vector2.from_angle(TAU * k / 5.0) * 4.6, 3.6, [Color.WHITE, Color(1, 0.6, 0.72), Color(1, 0.88, 0.35), Color(0.75, 0.65, 1.0)][i / 3 % 4])
+		z.draw_circle(p, 2.9, Color(1, 0.7, 0.2))
+	# Tiere hüpfen vor dem Zaun: im Hochformat in zwei Reihen
 	var tiere := ["kuh", "loewe", "walross", "elefant", "panda", "giraffe", "nilpferd", "affe"]
-	var anzahl := 5 if g.x < g.y else 8
-	for i in anzahl:
-		var art: String = tiere[i]
-		var px := g.x * (i + 0.5) / anzahl
-		var hops := absf(sin(zeit * 3.0 + i * 0.9)) * 18.0
-		var skala := 2.6 if g.x < g.y else 2.4
-		TierDaten.zeichne_tier(z, art, Vector2(px, fy + 50 - hops), skala, i % 2 == 0, false)
-	# Logo
-	var titel := "Wildpark Wunderland"
-	var groesse := 92 if g.x > g.y else 64
-	var wackeln := sin(zeit * 1.5) * 4.0
-	var oben := g.y * (0.3 if g.x > g.y else 0.26)
-	if g.x < g.y:
+	if hoch:
+		tiere = ["kuh", "elefant", "loewe", "panda", "giraffe", "nilpferd", "affe", "walross"]
+	for i in tiere.size():
+		var px := g.x * (i + 0.5) / 8.0
+		var py := fy + 52.0
+		if hoch:
+			px = g.x * ((i + 0.5) / 4.0 if i < 4 else (i - 4 + 0.5) / 4.0)
+			py = fy + (44.0 if i < 4 else 44.0 + (g.y - fy) * 0.5)
+		TierDaten.zeichne_tier(z, tiere[i], Vector2(px, py - absf(sin(zeit * 3.0 + i * 0.9)) * 16.0), 2.5, i % 2 == 0, false)
+	# Logo: zwei Wörter in zwei Farben mit dickem Rand
+	var groesse := 92 if hoch else 100
+	var oben := g.y * (0.25 if hoch else 0.3) + sin(zeit * 1.5) * 4.0
+	var woerter := [["Wildpark", Color(1.0, 0.82, 0.25)], ["Wunderland", Color(0.62, 0.92, 0.38)]]
+	var breiten := []
+	for w in woerter:
+		breiten.append(schrift.get_string_size(w[0], HORIZONTAL_ALIGNMENT_LEFT, -1, groesse).x)
+	var stellen := [Vector2((g.x - breiten[0]) / 2.0, oben), Vector2((g.x - breiten[1]) / 2.0, oben + 92)]
+	if not hoch:
+		var links: float = (g.x - breiten[0] - breiten[1] - 28.0) / 2.0
+		stellen = [Vector2(links, oben), Vector2(links + breiten[0] + 28.0, oben)]
+	for lage in [[30, Color(0.15, 0.08, 0.03, 0.35), 10], [30, Color(1.0, 0.98, 0.9), 0], [18, Stil.HOLZ_DUNKEL, 0]]:
 		for k in 2:
-			var zeile: String = ["Wildpark", "Wunderland"][k]
-			var y := oben + k * 80 + wackeln
-			z.draw_string_outline(schrift, Vector2(0, y + 6), zeile, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 18, Color(0.3, 0.15, 0.05, 0.5))
-			z.draw_string_outline(schrift, Vector2(0, y), zeile, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 16, Color(0.45, 0.22, 0.08))
-			z.draw_string(schrift, Vector2(0, y), zeile, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, Color(1.0, 0.82, 0.25) if k == 0 else Color(0.55, 0.9, 0.4))
-	else:
-		var y := oben + wackeln
-		z.draw_string_outline(schrift, Vector2(0, y + 6), titel, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 20, Color(0.3, 0.15, 0.05, 0.5))
-		z.draw_string_outline(schrift, Vector2(0, y), titel, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, 18, Color(0.45, 0.22, 0.08))
-		z.draw_string(schrift, Vector2(0, y), titel, HORIZONTAL_ALIGNMENT_CENTER, g.x, groesse, Color(1.0, 0.82, 0.25))
-	var unter := oben + (190 if g.x < g.y else 70)
-	z.draw_string_outline(schrift, Vector2(0, unter), "Baue deinen eigenen Zoo!", HORIZONTAL_ALIGNMENT_CENTER, g.x, 30, 8, Color(0.1, 0.25, 0.45))
+			z.draw_string_outline(schrift, stellen[k] + Vector2(0, lage[2]), woerter[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, groesse, lage[0], lage[1])
+	for k in 2:
+		z.draw_string(schrift, stellen[k] + Vector2(0, 4), woerter[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, groesse, woerter[k][1].darkened(0.25))
+		z.draw_string(schrift, stellen[k], woerter[k][0], HORIZONTAL_ALIGNMENT_LEFT, -1, groesse, woerter[k][1])
+	var unter := oben + (170 if hoch else 74)
+	z.draw_string_outline(schrift, Vector2(0, unter), "Baue deinen eigenen Zoo!", HORIZONTAL_ALIGNMENT_CENTER, g.x, 30, 10, Color(0.1, 0.3, 0.55))
 	z.draw_string(schrift, Vector2(0, unter), "Baue deinen eigenen Zoo!", HORIZONTAL_ALIGNMENT_CENTER, g.x, 30, Color.WHITE)
+
+
+func _huegel_punkt(k: int, t: float, breite: float, fy: float) -> Vector2:
+	return Vector2(breite * t, fy - [150.0, 100.0, 48.0][k] + sin(t * [9.0, 7.0, 11.0][k] + k * 2.1) * [34.0, 26.0, 14.0][k])
+
+
+func _titel_baum(z: CanvasItem, art: int, p: Vector2, g: float, wind: float) -> void:
+	var karte: Dictionary = TierDaten.KARTEN[0]
+	var t := BildSpeicher.hole("baum|0|%d" % art, Vector2i(340, 360), Vector2(170, 310), 2.0,
+		func(c: CanvasItem): Landschaft.zeichne_baum_art(c, 0, karte, art, Vector2(0, -14), 1.0, 0.0, 0.0, 0.0), true, true)
+	if t.is_empty():
+		Landschaft.zeichne_baum_art(z, 0, karte, art, p - Vector2(0, 14 * g), g, 0.0, 0.0, 0.0)
+	else:
+		BildSpeicher.zeichne(z, t, p, g, false, -wind * 0.05)
+
+

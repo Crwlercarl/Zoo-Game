@@ -214,6 +214,44 @@ static func zeichne_boden(z: CanvasItem, typ: String, r: Rect2, x: int, y: int, 
 				z.draw_rect(Rect2(o, Vector2(5, s)), ufer)
 
 
+## Weicher Übergang: Der Boden quillt in runden Tupfern ein Stück auf die Nachbarkachel.
+static func zeichne_uebergang(z: CanvasItem, typ: String, o: Vector2, s: float, richtung: Vector2, nr: int) -> void:
+	var farbe: Color = BODEN.get(typ, BODEN["gras"])["farbe"]
+	var m := o + Vector2(s, s) * 0.5 + richtung * s * 0.5
+	var quer := Vector2(-richtung.y, richtung.x)
+	for k in 4:
+		var r := 7.0 + Landschaft.h(nr, k, 21) * 7.0
+		var p := m + quer * s * (-0.38 + k * 0.25) - richtung * 3.0
+		z.draw_texture_rect(_tupfer(), Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, farbe.darkened(0.04))
+
+
+static var _tupfer_bild: ImageTexture
+
+## Ein weißer Kreis als Bild: viel schneller gemalt als ein echter Kreis.
+static func _tupfer() -> ImageTexture:
+	if _tupfer_bild == null:
+		var b := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+		for y in 48:
+			for x in 48:
+				b.set_pixel(x, y, Color(1, 1, 1, clampf(23.5 - Vector2(x - 23.5, y - 23.5).length(), 0.0, 1.0)))
+		_tupfer_bild = ImageTexture.create_from_image(b)
+	return _tupfer_bild
+
+
+## Wie zeichne_objekt, aber aus einem fertigen Bild mit Umriss (schneller und schöner).
+static func zeichne_objekt_bild(z: CanvasItem, typ: String, f: Vector2, zeit: float, nr: int) -> void:
+	var sorte: int = nr % {"laubbaum": 3, "busch": 2, "bambus": 4}.get(typ, 1)
+	var t := BildSpeicher.hole("ding|%s|%d" % [typ, sorte], Vector2i(340, 380), Vector2(170, 330), 2.0,
+		func(c: CanvasItem): zeichne_objekt(c, typ, Vector2.ZERO, 1.0, -sorte * 0.7 / 1.1, sorte), true, true)
+	if t.is_empty():
+		zeichne_objekt(z, typ, f, 1.0, zeit, nr)
+		return
+	var wind := 0.0
+	if typ in ["laubbaum", "nadelbaum", "akazie", "urwaldbaum", "bambus", "busch"]:
+		wind = -sin(zeit * 1.1 + nr * 0.7) * 2.5 / 60.0
+	BildSpeicher.zeichne(z, t, f, 1.0, false, wind)
+
+
 ## Ein Ding im Gehege, aufrecht gemalt. "f" = Fußpunkt auf dem Bildschirm.
 static func zeichne_objekt(z: CanvasItem, typ: String, f: Vector2, g: float, zeit: float, nr: int) -> void:
 	var wind := sin(zeit * 1.1 + nr * 0.7) * 2.5 * g

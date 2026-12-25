@@ -90,6 +90,7 @@ var gestalten_werkzeug := "boden:gras" # z.B. "boden:sand", "objekt:felsen", "en
 
 
 func _ready() -> void:
+	Stil.schrift_laden()
 	randomize()
 	add_child(TierBilder.new())
 	add_child(BildSpeicher.new())

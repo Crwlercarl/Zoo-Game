@@ -81,6 +81,8 @@ var _felder := {} # Art -> Schritte bis zum nächsten Stand dieser Art (über We
 var _felder_alt := true
 
 var _schrift: Font
+var _schild_stil: StyleBoxFlat
+var _schilder := {} # [Farbe, Rand] -> StyleBoxFlat
 var _boden: Node2D # eigene Ebene für Gras und Wege, wird nur bei Änderungen neu gemalt
 var _boden_stand := -1
 const BODEN_TEILE := Vector2i(2, 2)
@@ -93,6 +95,7 @@ var _boden_neu := false # muss neu gemalt werden, sobald die Karte sichtbar ist
 
 func _ready() -> void:
 	_schrift = ThemeDB.fallback_font
+	_schild_stil = Stil.flaeche(Color.BLACK, 10, Color(0.86, 0.66, 0.42, 0.9), 2)
 	_boden = Node2D.new()
 	_boden.show_behind_parent = true
 	_boden.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -2581,7 +2584,7 @@ func _hecke_teile(liste: Array, karte: Dictionary) -> void:
 		var schnee := biom == 2
 		liste.append([tiefe(m), func():
 			var t := BildSpeicher.hole("hecke|%d" % biom, Vector2i(220, 180), Vector2(110, 120), 2.0,
-				func(z: CanvasItem): _zeichne_hecke(z, Vector2.ZERO, 1.0, krone, krone2, schnee))
+				func(z: CanvasItem): _zeichne_hecke(z, Vector2.ZERO, 1.0, krone, krone2, schnee), true, true)
 			if t.is_empty():
 				_zeichne_hecke(self, bild(m), g, krone, krone2, schnee)
 			else:
@@ -2602,7 +2605,7 @@ func _zeichne_baum(p: Vector2i, m: Vector2, g: float, karte: Dictionary, zeit: f
 	var art := Landschaft.baum_art(biom, p)
 	var b := biom
 	var t := BildSpeicher.hole("baum|%d|%d" % [biom, art], Vector2i(340, 360), Vector2(170, 310), 2.0,
-		func(z: CanvasItem): Landschaft.zeichne_baum_art(z, b, karte, art, Vector2(0, -14), 1.0, 0.0, 0.0, 0.0))
+		func(z: CanvasItem): Landschaft.zeichne_baum_art(z, b, karte, art, Vector2(0, -14), 1.0, 0.0, 0.0, 0.0), true, true)
 	if t.is_empty():
 		Landschaft.zeichne_baum(self, biom, karte, p, m - Vector2(0, 14 * g), g, zeit)
 		return
@@ -2637,6 +2640,17 @@ func _zeichne_gehege_boden(nummer: int, zeit: float) -> void:
 			draw_rect(Rect2(k, Vector2(KACHEL, 10)), Color(0, 0, 0, 0.12))
 		if i % n == 0 or form[i - 1] == 0:
 			draw_rect(Rect2(k, Vector2(10, KACHEL)), Color(0, 0, 0, 0.12))
+		# Verschiedene Böden gehen rund ineinander über (Wasser hat sein eigenes Ufer)
+		if boden[i] == "wasser":
+			continue
+		for schritt in [[1, i % n < n - 1, Vector2.RIGHT], [n, i / n < hoch - 1, Vector2.DOWN]]:
+			var j: int = i + schritt[0]
+			if schritt[1] and form[j] == 1 and boden[j] != boden[i] and boden[j] != "wasser":
+				# Mal quillt der eine, mal der andere Boden über
+				if boden[i] > boden[j]:
+					Gestaltung.zeichne_uebergang(self, boden[i], k, KACHEL, schritt[2], nummer * 97 + i)
+				else:
+					Gestaltung.zeichne_uebergang(self, boden[j], k + schritt[2] * KACHEL, KACHEL, -schritt[2], nummer * 97 + i)
 	# Mist: je schmutziger, desto mehr Häufchen
 	var haufen := floori(float(d["mist"]) * 9.0 * d["teile"].size() / 16.0)
 	for h in haufen:
@@ -2676,7 +2690,7 @@ func _gehege_teile(nummer: int, liste: Array, zeit: float) -> void:
 		var typ: String = d["objekte"][i]
 		var m := mitte_von(kachel_im_gehege(nummer, i))
 		var nr: int = nummer * 31 + i
-		liste.append([tiefe(m), func(): Gestaltung.zeichne_objekt(self, typ, bild(m), 1.0, zeit, nr)])
+		liste.append([tiefe(m), func(): Gestaltung.zeichne_objekt_bild(self, typ, bild(m), zeit, nr)])
 	# Tiere
 	for tier in d["tiere"]:
 		var t: Dictionary = tier
@@ -2703,8 +2717,8 @@ func _zaun_stueck(liste: Array, p: Vector2, q: Vector2, holz: Color) -> void:
 	var m := (p + q) * 0.5
 	liste.append([tiefe(m) - 0.5, func():
 		# Ein Zaunstück ist immer gleich: einmal als Bild malen, für die andere Richtung spiegeln
-		var t := BildSpeicher.hole("zaun|%s" % holz.to_html(), Vector2i(200, 160), Vector2(30, 80), 2.0,
-			func(z: CanvasItem): _zeichne_zaun(z, Vector2.ZERO, Vector2(KACHEL, KACHEL * 0.5), holz))
+		var t := BildSpeicher.hole("zaun|%s" % holz.to_html(), Vector2i(200, 170), Vector2(30, 84), 2.0,
+			func(z: CanvasItem): _zeichne_zaun(z, Vector2.ZERO, Vector2(KACHEL, KACHEL * 0.5), holz), true, true)
 		if t.is_empty():
 			_zeichne_zaun(self, bild(p), bild(q), holz)
 		else:
@@ -2713,13 +2727,15 @@ func _zaun_stueck(liste: Array, p: Vector2, q: Vector2, holz: Color) -> void:
 
 static func _zeichne_zaun(z: CanvasItem, p: Vector2, q: Vector2, holz: Color) -> void:
 	var h := ZAUN_HOEHE
-	z.draw_line(p + Vector2(0, -h * 0.35), q + Vector2(0, -h * 0.35), holz.darkened(0.05), 4)
-	z.draw_line(p + Vector2(0, -h * 0.8), q + Vector2(0, -h * 0.8), holz.lightened(0.08), 4)
-	z.draw_line(p + Vector2(0, -h * 0.8 - 1.5), q + Vector2(0, -h * 0.8 - 1.5), holz.lightened(0.3), 1.2)
-	for pfosten in [p, q, p.lerp(q, 0.5)]:
-		z.draw_line(pfosten + Vector2(2, 1), pfosten + Vector2(6, 3), Color(0, 0, 0, 0.18), 4)
-		z.draw_line(pfosten, pfosten + Vector2(0, -h), holz.darkened(0.25), 5)
-		z.draw_circle(pfosten + Vector2(0, -h), 2.8, holz.lightened(0.15))
+	for hoehe in [0.36, 0.76]:
+		var o := Vector2(0, -h * hoehe)
+		z.draw_line(p + o, q + o, holz.darkened(0.05), 5)
+		z.draw_line(p + o + Vector2(0, -1.4), q + o + Vector2(0, -1.4), holz.lightened(0.22), 1.8)
+	for pfosten in [p, p.lerp(q, 0.5), q]:
+		z.draw_line(pfosten + Vector2(2, 1), pfosten + Vector2(8, 4), Color(0, 0, 0, 0.18), 5)
+		z.draw_line(pfosten + Vector2(0, 1), pfosten + Vector2(0, -h), holz.darkened(0.08), 6.5)
+		z.draw_line(pfosten + Vector2(-1.6, 0), pfosten + Vector2(-1.6, -h), holz.lightened(0.16), 1.8)
+		z.draw_circle(pfosten + Vector2(0, -h), 3.6, holz.lightened(0.24))
 
 
 func _zeichne_napf(nummer: int, p: Vector2) -> void:
@@ -2768,7 +2784,7 @@ func _zeichne_gehege_schild(nummer: int) -> void:
 	var schild := "%d/%d  ·  %d %%" % [tiere.size(), gehege_plaetze(nummer), gl] if not tiere.is_empty() else "%d/%d" % [tiere.size(), gehege_plaetze(nummer)]
 	if not tiere.is_empty() and neuheit(nummer) > 1.05:
 		schild = "NEU!  " + schild
-	var schild_farbe := Color(0.2, 0.15, 0.1, 0.85)
+	var schild_farbe := Color(0.24, 0.14, 0.07, 0.88)
 	if not tiere.is_empty() and gl < 50:
 		var problem := groesstes_problem(nummer)
 		if problem != "":
@@ -2779,13 +2795,17 @@ func _zeichne_gehege_schild(nummer: int) -> void:
 		schild_farbe = Color(0.8, 0.1, 0.1, 0.92)
 	# Vorne links an der Zaunseite
 	var ecke := bild(Vector2(r.position.x * KACHEL + KACHEL * 1.0, r.end.y * KACHEL))
-	var box := Rect2(ecke + Vector2(-70, 6), Vector2(140, 26))
-	draw_rect(box, schild_farbe)
-	draw_string(_schrift, box.position + Vector2(0, 20), schild, HORIZONTAL_ALIGNMENT_CENTER, 140, 18, Color.WHITE)
+	var breite := maxf(96.0, _schrift.get_string_size(schild, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 26.0)
+	var hoch := 36.0 if not tiere.is_empty() else 27.0
+	var box := Rect2(ecke + Vector2(-breite / 2.0, 0), Vector2(breite, hoch))
+	_schild_stil.bg_color = schild_farbe
+	draw_style_box(_schild_stil, box)
+	draw_string(_schrift, box.position + Vector2(0, 19), schild, HORIZONTAL_ALIGNMENT_CENTER, breite, 17, Color.WHITE)
 	if not tiere.is_empty():
-		var bar := Rect2(box.position + Vector2(0, -6), Vector2(140, 5))
-		draw_rect(bar, Color(0, 0, 0, 0.4))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * gl / 100.0, bar.size.y)), Color(1.0 - gl / 100.0, 0.85, 0.2))
+		# Glücksbalken im Schild
+		var bar := Rect2(box.position + Vector2(12, 25), Vector2(breite - 24, 5))
+		draw_rect(bar, Color(0, 0, 0, 0.35))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * gl / 100.0, bar.size.y)), Color(0.95, 0.4, 0.25).lerp(Color(0.45, 0.9, 0.3), clampf((gl - 25) / 50.0, 0.0, 1.0)))
 
 
 ## Müll auf den Wegen: Papier, Dosen und Becher (flach, schon schräg gedreht).
@@ -3066,7 +3086,28 @@ func _kasten(pr: Rect2, hoehe: float, links: Color, rechts: Color, oben: Color) 
 	var deckel := PackedVector2Array([ecken[0] + hoch, ecken[1] + hoch, ecken[2] + hoch, ecken[3] + hoch])
 	if oben.a > 0.0:
 		draw_colored_polygon(deckel, oben)
+		_umriss([deckel[3], deckel[0], deckel[1]], false)
+	# Licht an der vorderen Ecke und dunkler Umriss wie bei den Tieren
+	draw_line(ecken[2], ecken[2] + hoch, links.lightened(0.25), 2.0)
+	_umriss([ecken[3] + hoch, ecken[3], ecken[2], ecken[1], ecken[1] + hoch, ecken[2] + hoch])
 	return deckel
+
+
+## Dunkler Rand um eine Fläche, damit Gebäude zu den Tieren und Bäumen passen.
+func _umriss(punkte: Array, zu := true, breite := 2.4) -> void:
+	var p := PackedVector2Array(punkte)
+	if zu:
+		p.append(p[0])
+	draw_polyline(p, Color(0.2, 0.12, 0.08), breite, true)
+
+
+## Ein Schild mit runden Ecken und Text, "m" ist die Mitte.
+func _schild(m: Vector2, text: String, breite: float, grund: Color, rand: Color, farbe: Color, groesse := 15) -> void:
+	var stil := Stil.flaeche(grund, 7, rand, 2) if not _schilder.has([grund, rand]) else _schilder[[grund, rand]] as StyleBoxFlat
+	_schilder[[grund, rand]] = stil
+	var hoch := groesse + 11.0
+	draw_style_box(stil, Rect2(m - Vector2(breite, hoch) / 2.0, Vector2(breite, hoch)))
+	draw_string(_schrift, m + Vector2(-breite / 2.0, groesse * 0.36), text, HORIZONTAL_ALIGNMENT_CENTER, breite, groesse, farbe)
 
 
 func _zeichne_tor(p: Vector2i, text: String, offen: bool) -> void:
@@ -3095,9 +3136,10 @@ func _zeichne_tor(p: Vector2i, text: String, offen: bool) -> void:
 			draw_line(a, a + (unten_r - unten_l) * 0.12, Color.WHITE, 8)
 	var breite := 200.0
 	var mitte := (l + r) * 0.5 + Vector2(0, -30)
-	draw_rect(Rect2(mitte - Vector2(breite / 2, 14), Vector2(breite, 26)), farbe.darkened(0.15))
-	draw_rect(Rect2(mitte - Vector2(breite / 2, 14), Vector2(breite, 26)), Color(1, 0.9, 0.6, 0.6), false, 2.0)
-	draw_string(_schrift, mitte + Vector2(-breite / 2, 6), text, HORIZONTAL_ALIGNMENT_CENTER, breite, 16, Color.WHITE)
+	breite = _schrift.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 34.0
+	for x in [-0.3, 0.3]:
+		draw_line(mitte + Vector2(breite * x, 8), mitte + Vector2(breite * x, 26), Color(0.2, 0.12, 0.08), 3)
+	_schild(mitte, text, breite, farbe.darkened(0.12), Color(1, 0.88, 0.58), Color.WHITE, 17)
 
 
 ## Unter jedem Stand: gepflasterter Platz bzw. Beet (flach, schon schräg gedreht).
@@ -3162,7 +3204,7 @@ func _zeichne_toilette(pr: Rect2) -> void:
 	for p in deckel:
 		dach.append(p + (p - (deckel[0] + deckel[2]) * 0.5) * 0.15)
 	draw_colored_polygon(dach, Color(0.25, 0.42, 0.7))
-	draw_polyline(dach + PackedVector2Array([dach[0]]), Color(0.18, 0.3, 0.52), 2.0)
+	_umriss(dach)
 	# Tür auf der linken Wand
 	var e := raute(innen)
 	var a: Vector2 = e[3].lerp(e[2], 0.3)
@@ -3227,9 +3269,8 @@ func _zeichne_kiosk(pr: Rect2, daten: Dictionary) -> void:
 		draw_colored_polygon(PackedVector2Array([p0, p1, (p0 + p1) * 0.5 + Vector2(0, 9)]), (farbe if i % 2 == 0 else Color(0.97, 0.95, 0.9)).darkened(0.15))
 	# Schild auf dem Dach
 	var mitte := (dach[0] + dach[2]) * 0.5 + dh + Vector2(0, -12)
-	draw_rect(Rect2(mitte + Vector2(-46, -12), Vector2(92, 22)), Color(0.98, 0.95, 0.85))
-	draw_rect(Rect2(mitte + Vector2(-46, -12), Vector2(92, 22)), farbe.darkened(0.3), false, 2.0)
-	draw_string(_schrift, mitte + Vector2(-46, 5), daten.get("schild", ""), HORIZONTAL_ALIGNMENT_CENTER, 92, 15, farbe.darkened(0.4))
+	_umriss([dach[0] + dh, dach[1] + dh, dach[2] + dh, dach[3] + dh])
+	_schild(mitte, daten.get("schild", ""), 104, Color(1.0, 0.97, 0.88), farbe.darkened(0.45), farbe.darkened(0.45), 15)
 
 
 ## Kleiner Verkaufswagen mit Sonnenschirm (Eis, Getränke, Popcorn, Ballons).
@@ -3311,8 +3352,9 @@ func _zeichne_restaurant(pr: Rect2, daten: Dictionary) -> void:
 		draw_line(deckel[3].lerp(deckel[2], t), first_l.lerp(first_r, t), farbe.darkened(0.25), 1.5)
 	# Schild über der Tür
 	var schild := mitte + Vector2(0, -52)
-	draw_rect(Rect2(schild + Vector2(-60, -11), Vector2(120, 22)), Color(0.2, 0.15, 0.12))
-	draw_string(_schrift, schild + Vector2(-60, 5), daten.get("schild", ""), HORIZONTAL_ALIGNMENT_CENTER, 120, 14, Color(1, 0.85, 0.4))
+	_umriss([deckel[3], deckel[2], deckel[1], first_r, first_l])
+	_umriss([deckel[2], first_r], false)
+	_schild(schild, daten.get("schild", ""), 124, Color(0.24, 0.16, 0.12), Color(1, 0.85, 0.4), Color(1, 0.85, 0.4), 14)
 	# Terrasse: Tische mit Schirmen
 	for k in 2:
 		var g := pr.position + Vector2(pr.size.x * (0.3 + k * 0.4), pr.size.y * 0.83)
@@ -3357,8 +3399,15 @@ func _zeichne_kleintierhaus(pr: Rect2, nummer: int, zeit: float) -> void:
 		draw_colored_polygon(PackedVector2Array([dach[i], dach[(i + 1) % 4], spitze]), Color(0.3, 0.55, 0.28).darkened(0.12 * ((i + 1) % 2)))
 	# Schild und Schmetterlinge
 	var schild := e[3].lerp(e[2], 0.5) + Vector2(0, -66)
-	draw_rect(Rect2(schild + Vector2(-58, -10), Vector2(116, 20)), Color(0.98, 0.95, 0.85))
-	draw_string(_schrift, schild + Vector2(-58, 5), "KLEINTIERE", HORIZONTAL_ALIGNMENT_CENTER, 116, 13, Color(0.3, 0.45, 0.2))
+	# Ziegelreihen, helle Kante und Umriss
+	for t in [0.25, 0.5, 0.75]:
+		draw_line(dach[3].lerp(spitze, t), dach[2].lerp(spitze, t), Color(0.22, 0.42, 0.2), 2.0)
+		draw_line(dach[2].lerp(spitze, t), dach[1].lerp(spitze, t), Color(0.2, 0.38, 0.18), 2.0)
+	draw_line(dach[2], spitze, Color(0.5, 0.76, 0.44), 3.0)
+	draw_line(dach[3], spitze, Color(0.42, 0.68, 0.38), 2.0)
+	draw_line(dach[1], spitze, Color(0.36, 0.6, 0.33), 2.0)
+	_umriss([dach[3], dach[2], dach[1], dach[0] if dach[0].y < spitze.y else spitze])
+	_schild(schild, "KLEINTIERE", 118, Color(1.0, 0.97, 0.88), Color(0.25, 0.4, 0.18), Color(0.25, 0.4, 0.18), 14)
 	for k in 2:
 		var bp := spitze + Vector2(sin(zeit * 0.8 + k * 3.0) * 40, -10 + cos(zeit * 1.1 + k) * 12)
 		var schlag: float = absf(sin(zeit * 9.0 + k))
@@ -3467,15 +3516,13 @@ func _zeichne_stand_schild(nummer: int) -> void:
 			var f := fmod(t * 0.5 + i * 0.25, 1.0)
 			draw_circle(km + Vector2(sin(i * 2.0 + t) * 8.0, -30 - f * 50), 8 + f * 10, Color(0.35, 0.35, 0.38, 0.55 * (1.0 - f)))
 		var sm := km + Vector2(0, -95)
-		draw_rect(Rect2(sm + Vector2(-56, -13), Vector2(112, 26)), Color(0.95, 0.55, 0.1, 0.95))
-		draw_string(_schrift, sm + Vector2(-56, 7), "Kaputt!", HORIZONTAL_ALIGNMENT_CENTER, 112, 18, Color.WHITE)
+		_schild(sm, "Kaputt!", 112, Color(0.95, 0.55, 0.1), Color(0.45, 0.22, 0.05), Color.WHITE, 18)
 		return
 	if daten.has("deko") or daten.get("safari", "") == "nur" or rect_am_weg(stand["rect"]):
 		return
 	var r: Rect2i = stand["rect"]
 	var m := bild((Vector2(r.position) + Vector2(r.size) * 0.5) * KACHEL) + Vector2(0, -90)
-	draw_rect(Rect2(m + Vector2(-60, -12), Vector2(120, 24)), Color(0.8, 0.1, 0.1, 0.92))
-	draw_string(_schrift, m + Vector2(-60, 6), "Kein Weg!", HORIZONTAL_ALIGNMENT_CENTER, 120, 16, Color.WHITE)
+	_schild(m, "Kein Weg!", 120, Color(0.82, 0.15, 0.12), Color(1, 0.85, 0.75), Color.WHITE, 16)
 
 
 func _zeichne_deko(art: String, pr: Rect2, zeit: float) -> void:

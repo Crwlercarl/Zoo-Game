@@ -1,125 +1,24 @@
 class_name Symbole
 extends RefCounted
-## Kleine gemalte Symbole für die Knöpfe der unteren Leiste (etwa 30 Pixel groß).
+## Symbole für Knöpfe und Anzeigen (Bilder im Ordner "symbole") und kleine Bedürfnis-Bilder.
 
 
-static func zeichne(z: CanvasItem, symbol: String, m: Vector2, g: float, farbe: Color) -> void:
-	var dunkel := Color(0, 0, 0, 0.25)
-	match symbol:
-		"auge":
-			var auge := PackedVector2Array()
-			for i in 17:
-				var w := TAU * i / 16.0
-				auge.append(m + Vector2(cos(w) * 15, sin(w) * 8 * (1.0 if sin(w) > 0 else 1.0)) * g)
-			z.draw_colored_polygon(auge, farbe)
-			z.draw_circle(m, 6 * g, Color(0.25, 0.55, 0.85))
-			z.draw_circle(m, 3 * g, Color(0.08, 0.08, 0.1))
-			z.draw_circle(m + Vector2(-2, -2) * g, 1.3 * g, Color.WHITE)
-		"hammer":
-			z.draw_set_transform(m, -0.6, Vector2(g, g))
-			z.draw_rect(Rect2(Vector2(-2.5, -6), Vector2(5, 22)), Color(0.75, 0.5, 0.25))
-			z.draw_rect(Rect2(Vector2(-11, -14), Vector2(22, 9)), farbe)
-			z.draw_rect(Rect2(Vector2(-11, -8), Vector2(22, 3)), dunkel)
-			z.draw_set_transform(Vector2.ZERO)
-		"karte":
-			var o := m + Vector2(-15, -11) * g
-			var teile := [0.0, 10.0, 20.0]
-			for i in 3:
-				var x: float = teile[i]
-				var f := farbe if i != 1 else farbe.darkened(0.15)
-				z.draw_colored_polygon(PackedVector2Array([o + Vector2(x, (2 if i == 1 else 0)) * g, o + Vector2(x + 10, (0 if i == 1 else 2)) * g,
-					o + Vector2(x + 10, (22 if i == 1 else 24)) * g, o + Vector2(x, (24 if i == 1 else 22)) * g]), f)
-			z.draw_line(o + Vector2(4, 16) * g, o + Vector2(14, 8) * g, Color(0.9, 0.3, 0.2), 2)
-			z.draw_line(o + Vector2(14, 8) * g, o + Vector2(24, 14) * g, Color(0.9, 0.3, 0.2), 2)
-			z.draw_circle(o + Vector2(24, 14) * g, 3 * g, Color(0.9, 0.3, 0.2))
-		"zoo":
-			# Münzstapel und Namensschild
-			for i in 3:
-				var c := m + Vector2(-6, 8 - i * 5) * g
-				z.draw_rect(Rect2(c - Vector2(9, 2.5) * g, Vector2(18, 5) * g), Color(0.95, 0.75, 0.2))
-				z.draw_rect(Rect2(c - Vector2(9, 2.5) * g, Vector2(18, 5) * g), Color(0.7, 0.5, 0.1), false, 1.0)
-			z.draw_circle(m + Vector2(8, -2) * g, 9 * g, Color(0.98, 0.82, 0.25))
-			z.draw_arc(m + Vector2(8, -2) * g, 9 * g, 0, TAU, 16, Color(0.7, 0.5, 0.1), 1.5)
-			z.draw_string(ThemeDB.fallback_font, m + Vector2(2, 3) * g, "$", HORIZONTAL_ALIGNMENT_LEFT, -1, int(13 * g), Color(0.55, 0.38, 0.05))
-		"kompass":
-			z.draw_circle(m, 14 * g, farbe)
-			z.draw_arc(m, 14 * g, 0, TAU, 24, dunkel, 2)
-			z.draw_colored_polygon(PackedVector2Array([m + Vector2(0, -11) * g, m + Vector2(4, 0) * g, m + Vector2(-4, 0) * g]), Color(0.9, 0.25, 0.2))
-			z.draw_colored_polygon(PackedVector2Array([m + Vector2(0, 11) * g, m + Vector2(4, 0) * g, m + Vector2(-4, 0) * g]), Color(0.35, 0.35, 0.4))
-			z.draw_circle(m, 2 * g, Color(0.2, 0.2, 0.2))
-		"kiste":
-			var r := Rect2(m + Vector2(-15, -11) * g, Vector2(30, 23) * g)
-			z.draw_rect(r, Color(0.78, 0.52, 0.26))
-			z.draw_rect(r, Color(0.45, 0.28, 0.12), false, 2.5)
-			z.draw_line(r.position + Vector2(0, r.size.y / 2), r.end - Vector2(0, r.size.y / 2), Color(0.45, 0.28, 0.12), 2)
-			z.draw_line(r.position + Vector2(3, 3) * g, r.end - Vector2(3, 3) * g, Color(0.55, 0.36, 0.16), 2.5)
-			z.draw_circle(m + Vector2(0, -3) * g, 3 * g, farbe)
-			z.draw_circle(m + Vector2(-4, -6) * g, 1.6 * g, farbe)
-			z.draw_circle(m + Vector2(4, -6) * g, 1.6 * g, farbe)
-		"markt":
-			# Einkaufswagen
-			z.draw_line(m + Vector2(-16, -10) * g, m + Vector2(-11, -10) * g, farbe, 3)
-			z.draw_colored_polygon(PackedVector2Array([m + Vector2(-11, -8) * g, m + Vector2(15, -8) * g, m + Vector2(11, 4) * g, m + Vector2(-7, 4) * g]), farbe)
-			z.draw_line(m + Vector2(-7, 4) * g, m + Vector2(-5, 8) * g, farbe, 2.5)
-			z.draw_line(m + Vector2(-5, 8) * g, m + Vector2(12, 8) * g, farbe, 2.5)
-			z.draw_circle(m + Vector2(-3, 12) * g, 2.8 * g, farbe)
-			z.draw_circle(m + Vector2(10, 12) * g, 2.8 * g, farbe)
-			z.draw_circle(m + Vector2(2, -12) * g, 4.5 * g, Color(1.0, 0.82, 0.25))
-		"auftrag":
-			var r := Rect2(m + Vector2(-11, -13) * g, Vector2(22, 27) * g)
-			z.draw_rect(r, farbe)
-			z.draw_rect(Rect2(m + Vector2(-5, -16) * g, Vector2(10, 6) * g), Color(0.6, 0.6, 0.65))
-			for i in 3:
-				var y := (-4 + i * 7) * g
-				z.draw_line(m + Vector2(-7, y), m + Vector2(-4, y + 3 * g), Color(0.2, 0.65, 0.3), 2)
-				z.draw_line(m + Vector2(-4, y + 3 * g), m + Vector2(-1, y - 2 * g), Color(0.2, 0.65, 0.3), 2)
-				z.draw_line(m + Vector2(2, y), m + Vector2(8, y), dunkel, 2)
-		"album":
-			z.draw_rect(Rect2(m + Vector2(-14, -12) * g, Vector2(28, 24) * g), Color(0.75, 0.3, 0.25))
-			z.draw_rect(Rect2(m + Vector2(-12, -10) * g, Vector2(11, 20) * g), farbe)
-			z.draw_rect(Rect2(m + Vector2(1, -10) * g, Vector2(11, 20) * g), farbe)
-			z.draw_circle(m + Vector2(-6.5, -2) * g, 3.5 * g, Color(0.95, 0.65, 0.25))
-			z.draw_circle(m + Vector2(6.5, 2) * g, 3.5 * g, Color(0.4, 0.7, 0.95))
-			z.draw_line(m + Vector2(0, -12) * g, m + Vector2(0, 12) * g, Color(0.5, 0.2, 0.15), 2)
-		"stern":
-			var punkte := PackedVector2Array()
-			for i in 10:
-				var w := -PI / 2 + TAU * i / 10.0
-				punkte.append(m + Vector2(cos(w), sin(w)) * (15.0 if i % 2 == 0 else 6.5) * g)
-			z.draw_colored_polygon(punkte, Color(1.0, 0.8, 0.2))
-			z.draw_polyline(punkte + PackedVector2Array([punkte[0]]), Color(0.7, 0.45, 0.05), 1.5)
-		"skill":
-			# Ein kleiner Baum aus Kreisen, die mit Linien verbunden sind
-			var wurzel := m + Vector2(0, 12) * g
-			var mitte := m + Vector2(0, 0) * g
-			var links := m + Vector2(-11, -11) * g
-			var rechts := m + Vector2(11, -11) * g
-			var oben := m + Vector2(0, -14) * g
-			for paar in [[wurzel, mitte], [mitte, links], [mitte, rechts], [mitte, oben]]:
-				z.draw_line(paar[0], paar[1], farbe, 2.5)
-			for p in [wurzel, mitte]:
-				z.draw_circle(p, 4.5 * g, farbe)
-			z.draw_circle(links, 4.5 * g, Color(0.95, 0.62, 0.2))
-			z.draw_circle(oben, 4.5 * g, Color(0.35, 0.65, 0.95))
-			z.draw_circle(rechts, 4.5 * g, Color(0.45, 0.8, 0.35))
-		"pfote":
-			z.draw_circle(m + Vector2(0, 5) * g, 8 * g, farbe)
-			for p in [Vector2(-9, -5), Vector2(-3, -11), Vector2(3, -11), Vector2(9, -5)]:
-				z.draw_circle(m + p * g, 3.8 * g, farbe)
-		"kolben":
-			# Forschung: ein Glaskolben mit blauer Flüssigkeit
-			z.draw_rect(Rect2(m + Vector2(-3.5, -15) * g, Vector2(7, 10) * g), farbe)
-			z.draw_colored_polygon(PackedVector2Array([m + Vector2(-3.5, -6) * g, m + Vector2(3.5, -6) * g,
-				m + Vector2(13, 12) * g, m + Vector2(-13, 12) * g]), farbe)
-			z.draw_colored_polygon(PackedVector2Array([m + Vector2(-7, 1) * g, m + Vector2(7, 1) * g,
-				m + Vector2(11, 10) * g, m + Vector2(-11, 10) * g]), Color(0.3, 0.6, 0.95))
-			z.draw_circle(m + Vector2(-2, 5) * g, 1.6 * g, Color(1, 1, 1, 0.8))
-		"blume":
-			for i in 5:
-				var w := TAU * i / 5.0
-				z.draw_circle(m + Vector2(cos(w), sin(w)) * 7 * g + Vector2(0, -3) * g, 5 * g, Color(1.0, 0.5, 0.65))
-			z.draw_circle(m + Vector2(0, -3) * g, 4 * g, Color(1.0, 0.82, 0.25))
-			z.draw_line(m + Vector2(0, 4) * g, m + Vector2(0, 15) * g, Color(0.3, 0.65, 0.3), 2.5)
+## Bild aus dem Ordner "symbole" (gemerkt, damit es nur einmal geladen wird).
+static var _bilder := {}
+
+
+static func bild(symbol: String) -> Texture2D:
+	if not _bilder.has(symbol):
+		var pfad := "res://symbole/%s.svg" % symbol
+		_bilder[symbol] = load(pfad) if ResourceLoader.exists(pfad) else null
+	return _bilder[symbol]
+
+
+## Malt ein Symbol mittig auf m. Bei g = 1 ist es 36 Pixel groß.
+static func zeichne(z: CanvasItem, symbol: String, m: Vector2, g: float) -> void:
+	var b := bild(symbol)
+	if b:
+		z.draw_texture_rect(b, Rect2(m - Vector2(18, 18) * g, Vector2(36, 36) * g), false)
 
 
 ## Kleine Bilder für Bedürfnisse (Tiere und Gäste), etwa 24 Pixel groß.

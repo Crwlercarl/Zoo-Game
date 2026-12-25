@@ -7,6 +7,8 @@ var spiel # das Hauptspiel (hauptspiel.gd)
 var _himmel: Node2D # Dunkelheit und Wolken-Farbe
 var _licht: Node2D # Laternen (werden aufaddiert, damit sie leuchten)
 var _regen: Node2D # Tropfen, Flocken und Blitze
+var _weich := _verlauf(Color.WHITE, Color(1, 1, 1, 0), 0.1, 0.5) # weicher runder Fleck
+var _rand := _verlauf(Color(0.1, 0.07, 0.02, 0.0), Color(0.1, 0.07, 0.02, 0.3), 0.55, 0.72) # dunkler Bildrand
 var _tropfen: Array = [] # je [x, y, Tempo, Länge] mit x und y zwischen 0 und 1
 var _blitz := 0.0
 var _blitz_timer := 6.0
@@ -56,6 +58,8 @@ func _auf_bildschirm(welt_pos: Vector2) -> Vector2:
 func _zeichne_himmel() -> void:
 	var flaeche := Rect2(Vector2.ZERO, _bildschirm())
 	var dunkel: float = spiel.dunkelheit()
+	_wolkenschatten(1.0 - dunkel)
+	_himmel.draw_texture_rect(_rand, flaeche, false)
 	# Wolken machen alles etwas grauer
 	match spiel.wetter:
 		"wolken":
@@ -73,6 +77,37 @@ func _zeichne_himmel() -> void:
 	# Nacht
 	if dunkel > 0.0:
 		_himmel.draw_rect(flaeche, Color(0.02, 0.04, 0.16, 0.62 * dunkel))
+
+
+## Weiche Schatten von Wolken ziehen langsam über die Karte.
+func _wolkenschatten(staerke: float) -> void:
+	if staerke <= 0.05 or not spiel.wetter in ["sonne", "wolken"]:
+		return
+	var zeit := Time.get_ticks_msec() / 1000.0
+	var zoom: float = spiel.kamera.zoom.x
+	var sicht := Rect2(Vector2.ZERO, _bildschirm())
+	var farbe := Color(0.05, 0.12, 0.2, 0.2 * staerke)
+	for i in 6:
+		var pos := Vector2(fposmod(i * 911.0 + zeit * 22.0, 4600.0) - 2300.0, fposmod(i * 577.0 + zeit * 7.0, 2300.0))
+		for b in [[-150, 20, 300], [90, -20, 380], [260, 50, 260]]:
+			var g := Vector2(b[2], b[2] * 0.5) * 1.5 * zoom
+			var r := Rect2(_auf_bildschirm(pos + Vector2(b[0], b[1])) - g / 2.0, g)
+			if r.intersects(sicht):
+				_himmel.draw_texture_rect(_weich, r, false, farbe)
+
+
+static func _verlauf(innen: Color, aussen: Color, ab: float, radius: float) -> GradientTexture2D:
+	var t := GradientTexture2D.new()
+	t.width = 128
+	t.height = 128
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(0.5 + radius, 0.5)
+	t.gradient = Gradient.new()
+	t.gradient.set_color(0, innen)
+	t.gradient.set_color(1, aussen)
+	t.gradient.set_offset(0, ab)
+	return t
 
 
 func _zeichne_licht() -> void:

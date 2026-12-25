@@ -341,38 +341,61 @@ static func zeichne_baum_art(z: CanvasItem, biom: int, karte: Dictionary, art: i
 
 
 static func _laubbaum(z: CanvasItem, f: Vector2, g: float, wind: float, krone: Color, krone2: Color, obst: bool) -> void:
-	z.draw_rect(Rect2(f + Vector2(-5, -26) * g, Vector2(10, 26) * g), Color(0.45, 0.3, 0.15))
-	z.draw_line(f + Vector2(-2, -20) * g, f + Vector2(-2, -4) * g, Color(0.35, 0.22, 0.1), 2)
-	var k := f + Vector2(wind, -40 * g)
-	z.draw_circle(k, 24 * g, krone.darkened(0.1))
-	z.draw_circle(k + Vector2(-12, 4) * g, 15 * g, krone)
-	z.draw_circle(k + Vector2(12, 3) * g, 15 * g, krone)
-	z.draw_circle(k + Vector2(-5, -9) * g, 15 * g, krone2)
-	z.draw_circle(k + Vector2(-9, -12) * g, 6 * g, krone2.lightened(0.15))
+	var holz := Color(0.5, 0.33, 0.18)
+	z.draw_colored_polygon(PackedVector2Array([f + Vector2(-9, 1) * g, f + Vector2(-4.5, -8) * g, f + Vector2(-4, -30) * g,
+		f + Vector2(5, -30) * g, f + Vector2(5.5, -8) * g, f + Vector2(9, 1) * g]), holz)
+	z.draw_line(f + Vector2(3, -24) * g, f + Vector2(4, -3) * g, holz.darkened(0.25), 3 * g)
+	_krone(z, f + Vector2(wind, -43 * g), g, krone, krone2)
 	if obst:
-		for i in 5:
-			var a := TAU * i / 5.0 + 0.4
-			z.draw_circle(k + Vector2(cos(a) * 14, sin(a) * 11) * g, 3.2 * g, Color(0.9, 0.2, 0.15))
+		for i in 6:
+			var a := TAU * i / 6.0 + 0.4
+			var p := f + Vector2(wind, -42 * g) + Vector2(cos(a) * 17, sin(a) * 13) * g
+			z.draw_circle(p, 3.6 * g, Color(0.88, 0.18, 0.14))
+			z.draw_circle(p + Vector2(-1, -1.2) * g, 1.1 * g, Color(1, 0.7, 0.6))
+
+
+## Wolkige Baumkrone: dunkle Blätter unten, helle oben links, dazu kleine Blatt-Tupfer.
+static func _krone(z: CanvasItem, k: Vector2, g: float, krone: Color, krone2: Color) -> void:
+	var dunkel := krone.darkened(0.18)
+	for b in [[-17, 7, 13], [0, 11, 14], [17, 7, 13], [-20, -5, 12], [20, -5, 12], [-10, -16, 13], [10, -16, 13]]:
+		z.draw_circle(k + Vector2(b[0], b[1]) * g, b[2] * g, dunkel)
+	z.draw_circle(k, 20 * g, dunkel)
+	for b in [[-14, 1, 12], [3, 3, 13], [14, -3, 10], [-6, -13, 13], [9, -13, 10]]:
+		z.draw_circle(k + Vector2(b[0], b[1]) * g, b[2] * g, krone.lerp(krone2, 0.35))
+	for b in [[-13, -5, 8], [-3, -16, 9], [8, -13, 6], [-1, -4, 6]]:
+		z.draw_circle(k + Vector2(b[0], b[1]) * g, b[2] * g, krone2.lightened(0.06))
+	for b in [[-9, -18], [-17, -7], [2, -20], [12, -8], [-4, -7], [5, 3], [-11, 5]]:
+		z.draw_circle(k + Vector2(b[0], b[1]) * g, 2.2 * g, krone2.lightened(0.25))
 
 
 static func _birke(z: CanvasItem, f: Vector2, g: float, wind: float) -> void:
 	z.draw_rect(Rect2(f + Vector2(-3.5, -40) * g, Vector2(7, 40) * g), Color(0.95, 0.95, 0.92))
+	z.draw_rect(Rect2(f + Vector2(1.5, -40) * g, Vector2(2, 40) * g), Color(0.8, 0.8, 0.78))
 	for i in 4:
-		z.draw_line(f + Vector2(-3.5, -8 - i * 9) * g, f + Vector2(1, -8 - i * 9) * g, Color(0.2, 0.2, 0.2), 2)
-	var k := f + Vector2(wind, -48 * g)
-	for i in 5:
-		var a := TAU * i / 5.0
-		z.draw_circle(k + Vector2(cos(a) * 10, sin(a) * 12) * g, 11 * g, Color(0.45, 0.7, 0.3) if i % 2 == 0 else Color(0.55, 0.78, 0.35))
+		z.draw_line(f + Vector2(-3.5, -8 - i * 9) * g, f + Vector2(1, -8 - i * 9) * g, Color(0.25, 0.23, 0.22), 2 * g)
+	var k := f + Vector2(wind, -50 * g)
+	for b in [[0, 10, 12], [-10, 4, 10], [10, 4, 10], [-8, -9, 11], [8, -9, 11], [0, -18, 10]]:
+		z.draw_circle(k + Vector2(b[0], b[1]) * g, b[2] * g, Color(0.42, 0.66, 0.28))
+	for b in [[-5, 4, 9], [6, 1, 8], [-5, -11, 9], [3, -18, 7]]:
+		z.draw_circle(k + Vector2(b[0], b[1]) * g, b[2] * g, Color(0.54, 0.77, 0.34))
+	for b in [[-8, 1], [2, -5], [-6, -14], [3, -21], [8, 0], [-1, 8]]:
+		z.draw_circle(k + Vector2(b[0], b[1]) * g, 2.0 * g, Color(0.72, 0.88, 0.48))
 
 
 static func _busch(z: CanvasItem, f: Vector2, g: float, krone: Color, krone2: Color, wind: float, beeren: bool) -> void:
 	var w := wind * 0.4
-	z.draw_circle(f + Vector2(-12 + w, -8) * g, 13 * g, krone)
-	z.draw_circle(f + Vector2(12 + w, -8) * g, 13 * g, krone)
-	z.draw_circle(f + Vector2(w, -16) * g, 16 * g, krone2)
+	z.draw_circle(f + Vector2(-14 + w, -8) * g, 12 * g, krone.darkened(0.12))
+	z.draw_circle(f + Vector2(14 + w, -8) * g, 12 * g, krone.darkened(0.12))
+	z.draw_circle(f + Vector2(w, -9) * g, 13 * g, krone.darkened(0.12))
+	z.draw_circle(f + Vector2(w, -17) * g, 14 * g, krone)
+	z.draw_circle(f + Vector2(-9 + w, -12) * g, 9 * g, krone.lerp(krone2, 0.6))
+	z.draw_circle(f + Vector2(-2 + w, -21) * g, 8 * g, krone2)
+	z.draw_circle(f + Vector2(10 + w, -13) * g, 6 * g, krone2)
 	if beeren:
-		for i in 4:
-			z.draw_circle(f + Vector2(-10 + i * 7 + w, -12 + (i % 2) * 6) * g, 2.5 * g, Color(0.55, 0.25, 0.75))
+		for i in 5:
+			var p := f + Vector2(-14 + i * 7 + w, -11 - (i % 2) * 8) * g
+			z.draw_circle(p, 2.8 * g, Color(0.6, 0.28, 0.8))
+			z.draw_circle(p + Vector2(-0.8, -0.9) * g, 0.9 * g, Color(0.9, 0.75, 1.0))
 
 
 static func _akazie(z: CanvasItem, f: Vector2, g: float, wind: float, krone: Color, krone2: Color) -> void:
@@ -428,16 +451,16 @@ static func _palme(z: CanvasItem, f: Vector2, g: float, zeit: float) -> void:
 
 
 static func _urwaldbaum(z: CanvasItem, f: Vector2, g: float, wind: float, krone: Color, krone2: Color) -> void:
-	z.draw_rect(Rect2(f + Vector2(-6, -30) * g, Vector2(12, 30) * g), Color(0.4, 0.28, 0.15))
-	z.draw_line(f + Vector2(-6, 0) * g, f + Vector2(-12, 4) * g, Color(0.4, 0.28, 0.15), 3)
-	z.draw_line(f + Vector2(6, 0) * g, f + Vector2(12, 4) * g, Color(0.4, 0.28, 0.15), 3)
-	var k := f + Vector2(wind, -44 * g)
-	z.draw_circle(k, 27 * g, krone)
-	z.draw_circle(k + Vector2(-14, -6) * g, 16 * g, krone2)
-	z.draw_circle(k + Vector2(14, -2) * g, 14 * g, krone2)
+	var holz := Color(0.45, 0.31, 0.17)
+	z.draw_colored_polygon(PackedVector2Array([f + Vector2(-14, 3) * g, f + Vector2(-5, -9) * g, f + Vector2(-5, -32) * g,
+		f + Vector2(6, -32) * g, f + Vector2(6, -9) * g, f + Vector2(14, 3) * g, f + Vector2(0, -2) * g]), holz)
+	z.draw_line(f + Vector2(4, -28) * g, f + Vector2(4, -6) * g, holz.darkened(0.25), 3 * g)
+	var k := f + Vector2(wind, -48 * g)
+	_krone(z, k, g * 1.12, krone, krone2)
 	# Lianen
-	z.draw_line(k + Vector2(-16, 10) * g, k + Vector2(-17, 34) * g, Color(0.25, 0.5, 0.2), 2)
-	z.draw_line(k + Vector2(12, 14) * g, k + Vector2(13, 30) * g, Color(0.25, 0.5, 0.2), 2)
+	for l in [[-17, 12, 24], [13, 15, 16], [-5, 18, 12]]:
+		z.draw_line(k + Vector2(l[0], l[1]) * g, k + Vector2(l[0], l[1] + l[2]) * g, Color(0.32, 0.6, 0.25), 2.5 * g)
+		z.draw_circle(k + Vector2(l[0], l[1] + l[2]) * g, 2.6 * g, Color(0.4, 0.7, 0.3))
 
 
 static func _farn_busch(z: CanvasItem, f: Vector2, g: float, farbe: Color, zeit: float) -> void:

@@ -86,12 +86,12 @@ const GEBIETE := [
 const KARTEN := [
 	{"name": "Bauernhof-Land", "preis": 0, "eltern": -1,
 		"eingang": Vector2i(15, 21), "tore": {Vector2i(29, 10): 1, Vector2i(15, 0): 2},
-		"gras": [Color(0.42, 0.68, 0.33), Color(0.39, 0.64, 0.31)], "aussen": Color(0.25, 0.45, 0.22),
+		"gras": [Color(0.5, 0.74, 0.34), Color(0.45, 0.69, 0.31)], "aussen": Color(0.29, 0.51, 0.25),
 		"gehege": Color(0.5, 0.72, 0.35), "baum": [Color(0.16, 0.42, 0.18), Color(0.22, 0.52, 0.22)], "baum_form": 0},
 	{"name": "Savanne", "preis": 2500, "level": 4, "eltern": 0,
 		"aufgaben": [["arten", 0, 3], ["glueck", 0, 3]],
 		"eingang": Vector2i(0, 10), "tore": {Vector2i(15, 0): 3},
-		"gras": [Color(0.8, 0.72, 0.42), Color(0.77, 0.69, 0.4)], "aussen": Color(0.55, 0.47, 0.25),
+		"gras": [Color(0.87, 0.77, 0.44), Color(0.83, 0.72, 0.4)], "aussen": Color(0.55, 0.47, 0.25),
 		"gehege": Color(0.88, 0.78, 0.48), "baum": [Color(0.38, 0.5, 0.2), Color(0.45, 0.58, 0.24)], "baum_form": 1},
 	{"name": "Eiswelt", "preis": 6000, "level": 7, "eltern": 0,
 		"aufgaben": [["arten", 0, 5], ["arten", 1, 3], ["oeko", 1, 70]],
@@ -101,7 +101,7 @@ const KARTEN := [
 	{"name": "Dschungel", "preis": 12000, "level": 10, "eltern": 1,
 		"aufgaben": [["arten", 2, 4], ["glueck", 2, 3], ["arten", -1, 12]],
 		"eingang": Vector2i(15, 21), "tore": {},
-		"gras": [Color(0.22, 0.5, 0.25), Color(0.2, 0.46, 0.23)], "aussen": Color(0.1, 0.28, 0.12),
+		"gras": [Color(0.29, 0.58, 0.28), Color(0.25, 0.52, 0.25)], "aussen": Color(0.1, 0.28, 0.12),
 		"gehege": Color(0.3, 0.58, 0.3), "baum": [Color(0.08, 0.32, 0.12), Color(0.15, 0.45, 0.15)], "baum_form": 3},
 ]
 

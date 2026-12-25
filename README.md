@@ -127,6 +127,9 @@ Dein Spielstand bleibt erhalten.
 | `scripts/safari.gd` | Die Safari-Regeln: wer wen jagt, wie viel Gras Tiere fressen, wie schnell Babys kommen. Hier kannst du das Ökosystem leichter oder schwerer machen. |
 | `scripts/level_ziele.gd` | Die Ziele für jedes Zoo-Level. Hier kannst du sie leichter oder schwerer machen. |
 | `scripts/oberflaeche.gd` | Knöpfe, Fenster, das Fang- und das Angel-Minispiel und die Innenansicht des Aquariats. |
+| `scripts/stil.gd` | Das Aussehen der Menüs: Farben, Knöpfe, Fensterrahmen und Schrift. Hier kannst du die Farben ändern. |
+| `symbole/` | Die kleinen Bilder auf den Knöpfen (SVG). |
+| `fonts/` | Die Schrift Fredoka (freie Lizenz, siehe `OFL.txt`). |
 | `scripts/ritt.gd` | Der Lasso-Ritt: Reiten, Springen, Lasso, Bocken und Hindernisse. |
 | `.github/workflows/android-apk.yml` | Baut automatisch die APK für Android. |
 
